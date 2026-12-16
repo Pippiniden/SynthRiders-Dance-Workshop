@@ -1,0 +1,404 @@
+/*
+ * The main tool's screen: load a song, check the tempo, set reach / height / limits,
+ * build one map per difficulty with DanceComposer, preview it and export a .synth.
+ */
+(function () {
+  'use strict';
+  const D = window.DanceDictionary, W = window.SynthWriter, L = window.DanceLayout;
+  const C = window.DanceComposer, S = window.SongAnalysis;
+  const $ = (s) => document.querySelector(s);
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+  const state = {
+    file: null,            // { name, bytes, ext }
+    an: null,              // { buffer, A, candidates, snd }
+    tempo: { bpm: 120, phase: 0, nudge: 0, db: 'auto' },
+    grid: null,            // SongAnalysis.beatGrid result
+    seed: 1,
+    results: {},           // difficulty -> { scale, notes, comp, objects, problems }
+    tab: null,
+  };
+
+  // ---- settings ------------------------------------------------------------------
+  const sliders = {
+    spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`,
+    side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`,
+    minMove: (v) => `${v} cm`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
+  };
+  for (const id of Object.keys(sliders)) {
+    const el = $('#' + id), out = $('#' + id + 'Out');
+    const show = () => { out.textContent = sliders[id](el.value); };
+    show();
+    el.addEventListener('input', () => { show(); id === 'nudge' ? onTempoChange() : schedule(); });
+  }
+  const settings = () => ({
+    diffs: [...document.querySelectorAll('[data-diff]')].filter((c) => c.checked).map((c) => c.dataset.diff),
+    adjust: { spread: $('#spread').value / 100, height: $('#height').value / 100, lift: +$('#lift').value },
+    limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value },
+    minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
+  });
+  document.querySelectorAll('[data-diff]').forEach((c) => c.addEventListener('change', schedule));
+  $('#walls').addEventListener('change', schedule);
+  $('#btnSeed').addEventListener('click', () => { state.seed++; $('#seedOut').textContent = state.seed; schedule(); });
+
+  // ---- loading -----------------------------------------------------------------------
+  const setStatus = (text, p) => { $('#status').textContent = text; if (p != null) $('#prog').style.width = `${(p * 100).toFixed(1)}%`; };
+  $('#file').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (f) await load(await f.arrayBuffer(), f.name);
+  });
+
+  async function load(bytes, name) {
+    stopPlay();
+    const ext = (name.match(/\.([a-z0-9]+)$/i) || [, 'ogg'])[1].toLowerCase();
+    state.file = { name, bytes, ext };
+    $('#title').value = name.replace(/\.[^.]+$/, '');
+    setStatus('曲を読み込んでいます…', 0);
+    try {
+      state.an = await S.analyzeFile(bytes, (p) => setStatus('曲を解析しています…', p));
+    } catch (err) {
+      setStatus(`読み込めませんでした（${err.message}）。別の形式のファイルを試してください。`, 0);
+      return;
+    }
+    const info = audioInfo(new Uint8Array(bytes), ext, state.an.buffer);
+    state.file.rate = info.rate; state.file.channels = info.channels;
+    $('#fileInfo').textContent = `${name}（${mmss(state.an.buffer.duration)}、${info.rate} Hz）` +
+      (ext === 'ogg' ? '' : '　※ OGG 以外は、ゲームで再生できるか未確認です');
+    const c = state.an.candidates[0] || { bpm: 120, phase: 0 };
+    state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto' };
+    $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto';
+    renderCandidates();
+    $('#tempoSec').hidden = $('#settingsSec').hidden = $('#resultSec').hidden = false;
+    setStatus('解析しました。', 1);
+    onTempoChange();
+  }
+
+  function renderCandidates() {
+    const box = $('#cands'); box.innerHTML = '';
+    for (const c of state.an.candidates.slice(0, 4)) {
+      const b = document.createElement('button');
+      b.textContent = `${c.bpm}`;
+      b.title = 'この BPM にする';
+      b.addEventListener('click', () => { state.tempo.bpm = c.bpm; state.tempo.phase = c.phase; $('#bpm').value = c.bpm; onTempoChange(); });
+      box.appendChild(b);
+    }
+  }
+  $('#bpm').addEventListener('change', () => {
+    const bpm = +$('#bpm').value;
+    if (!(bpm >= 40 && bpm <= 300) || !state.an) return;
+    state.tempo.bpm = bpm; state.tempo.phase = S.phaseFor(state.an.A, bpm);
+    onTempoChange();
+  });
+  $('#downbeat').addEventListener('change', () => { state.tempo.db = $('#downbeat').value; onTempoChange(); });
+
+  function onTempoChange() {
+    if (!state.an) return;
+    const t = state.tempo;
+    t.nudge = +$('#nudge').value;
+    state.grid = S.beatGrid(state.an.A, state.an.snd, t.bpm, t.phase, t.nudge, t.db === 'auto' ? null : +t.db);
+    if (t.db === 'auto') $('#downbeat').options[0].textContent = `自動（${state.grid.downbeat + 1}）`;
+    if (clickOn) startClicks();
+    schedule();
+  }
+
+  // sample rate / channels from the file header (the decoded buffer is resampled)
+  function audioInfo(b, ext, buffer) {
+    const fallback = { rate: buffer.sampleRate, channels: buffer.numberOfChannels };
+    try {
+      if (ext === 'ogg') {
+        for (let i = 0; i < Math.min(b.length - 16, 4096); i++) {
+          if (b[i] === 1 && String.fromCharCode(...b.slice(i + 1, i + 7)) === 'vorbis') {
+            return { channels: b[i + 11], rate: b[i + 12] | b[i + 13] << 8 | b[i + 14] << 16 | b[i + 15] << 24 };
+          }
+        }
+      } else if (ext === 'wav') {
+        for (let i = 12; i < b.length - 16; i++) {
+          if (String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]) === 'fmt ') {
+            return { channels: b[i + 10] | b[i + 11] << 8, rate: b[i + 12] | b[i + 13] << 8 | b[i + 14] << 16 | b[i + 15] << 24 };
+          }
+        }
+      } else if (ext === 'mp3') {
+        let i = 0;
+        if (String.fromCharCode(b[0], b[1], b[2]) === 'ID3') i = 10 + ((b[6] & 127) << 21 | (b[7] & 127) << 14 | (b[8] & 127) << 7 | (b[9] & 127));
+        for (; i < b.length - 4; i++) {
+          if (b[i] === 0xff && (b[i + 1] & 0xe0) === 0xe0) {
+            const ver = (b[i + 1] >> 3) & 3, si = (b[i + 2] >> 2) & 3, mode = b[i + 3] >> 6;
+            const base = [11025, 12000, 8000][si];
+            if (base == null || ver === 1) continue;
+            return { rate: base * (ver === 3 ? 4 : ver === 2 ? 2 : 1), channels: mode === 3 ? 1 : 2 };
+          }
+        }
+      }
+    } catch (e) { /* fall back */ }
+    return fallback;
+  }
+
+  // ---- building ----------------------------------------------------------------------
+  let timer = null, version = 0;
+  function schedule() { clearTimeout(timer); timer = setTimeout(build, 150); }
+
+  async function build() {
+    if (!state.grid) return;
+    const v = ++version, st = settings(), g = state.grid;
+    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat };
+    const phaseTick = Math.round(g.offset * g.bpm / 60 * W.TICKS_PER_BEAT);
+    const results = {};
+    for (const diff of st.diffs) {
+      setStatus(`${diff} を組み立てています…`);
+      await tick();
+      if (v !== version) return;
+      const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
+      const scale = { x: pl.x, y: pl.y, dy: pl.dy };
+      const comp = C.compose(song, { difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2 });
+      const objects = L.toObjects([comp.item], scale, phaseTick);
+      results[diff] = { scale, notes: pl.notes, comp, objects, problems: L.checkWalls(objects) };
+    }
+    if (v !== version) return;
+    state.results = results;
+    if (!results[state.tab]) state.tab = st.diffs[0] || null;
+    setStatus(st.diffs.length ? '譜面ができました。' : '難易度を1つ以上選んでください。');
+    renderTabs(); renderResult();
+  }
+
+  function renderTabs() {
+    const box = $('#tabs'); box.innerHTML = '';
+    for (const d of Object.keys(state.results)) {
+      const b = document.createElement('button');
+      b.textContent = d; b.className = d === state.tab ? 'on' : '';
+      b.addEventListener('click', () => { state.tab = d; renderTabs(); renderResult(); });
+      box.appendChild(b);
+    }
+    $('#btnExport').disabled = !Object.keys(state.results).length;
+  }
+
+  const secOfBeat = (b) => state.grid.offset + b * 60 / state.grid.bpm;
+  const COLORS = { 静か: '--quiet', 普通: '--normal', 盛り上がり: '--loud', くり返し: '--copy', 壁: '--wall', 休み: '--rest' };
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  function renderResult() {
+    const r = state.results[state.tab];
+    const rows = $('#rows'); rows.innerHTML = '';
+    if (!r) return;
+    const k = r.comp.danceStep;
+    for (const ph of r.comp.phrases) {
+      const tr = document.createElement('tr');
+      tr.dataset.t = secOfBeat(ph.start);
+      tr.dataset.t1 = secOfBeat(ph.start + ph.beats * k);
+      const color = cssVar(COLORS[ph.label] || '--rest');
+      tr.innerHTML = `<td class="t">${mmss(+tr.dataset.t)}</td><td><span class="tag" style="background:${color};color:${ph.label === '休み' ? 'var(--muted)' : '#fff'}">${ph.label}</span></td><td>${ph.moves.join('、') || '—'}</td>`;
+      tr.querySelector('.t').addEventListener('click', () => seek(+tr.dataset.t));
+      rows.appendChild(tr);
+    }
+    const o = r.objects, notes = o.filter((x) => !x.wall);
+    const rails = notes.filter((x) => x.nodes).length, walls = o.length - notes.length;
+    $('#stats').textContent = `ノーツ ${notes.length}（うちレール ${rails}）・壁 ${walls}・BPM ${state.grid.bpm}` +
+      (k > 1 ? '（2拍で1カウント）' : '') +
+      `・届く範囲 横${Math.round(r.scale.x * 13.65)}cm×縦${Math.round(r.scale.y * 13.65)}cm`;
+    const msgs = $('#msgs'); msgs.innerHTML = '';
+    const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
+    for (const n of r.notes) add(n, 'warn');
+    for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
+    if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
+    if (!msgs.children.length) add('チェック（頭の前・目の高さ・両手の間隔・速さ・壁のルール）はすべて通りました。');
+    prepareView(r);
+    drawStrip(); drawView();
+  }
+
+  // ---- section strip and front view --------------------------------------------------
+  const strip = $('#strip'), view = $('#view');
+  function drawStrip() {
+    const r = state.results[state.tab]; if (!r || !state.an) return;
+    const dpr = window.devicePixelRatio || 1, w = strip.clientWidth, h = 54;
+    strip.width = w * dpr; strip.height = h * dpr;
+    const g = strip.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const dur = state.an.buffer.duration, x = (s) => s / dur * w, k = r.comp.danceStep;
+    for (const ph of r.comp.phrases) {
+      const a = secOfBeat(ph.start), b = secOfBeat(ph.start + ph.beats * k);
+      g.fillStyle = cssVar(COLORS[ph.label] || '--rest');
+      g.fillRect(x(a) + 0.5, 8, Math.max(1, x(b) - x(a) - 1), h - 16);
+    }
+    g.fillStyle = cssVar('--ink');
+    for (const o of r.objects) if (o.wall) g.fillRect(x(o.tick / 64 * 60 / state.grid.bpm) - 0.5, 2, 1.5, 6);
+    const t = songTime();
+    g.fillStyle = cssVar('--accent'); g.fillRect(x(t) - 1, 0, 2, h);
+  }
+  strip.addEventListener('click', (e) => {
+    if (!state.an) return;
+    const rect = strip.getBoundingClientRect();
+    seek((e.clientX - rect.left) / rect.width * state.an.buffer.duration);
+  });
+
+  let viewData = null;
+  function prepareView(r) {
+    const sec = (t) => t / 64 * 60 / state.grid.bpm;
+    viewData = r.objects.map((o) => o.wall
+      ? { wall: o.wall, t: sec(o.tick) }
+      : { hand: o.hand, t: sec(o.head.tick), x: o.head.x, y: o.head.y, nodes: o.nodes && o.nodes.map((n) => ({ t: sec(n.tick), x: n.x, y: n.y })) });
+  }
+  const HAND_COLOR = { R: '--right', L: '--left', B: '--both' };
+  function drawView() {
+    const g = view.getContext('2d'), W2 = view.width, U = W2 / 20, cx = W2 / 2, cy = W2 / 2 + U;
+    const px = (x) => cx + x * U, py = (y) => cy - y * U;
+    g.fillStyle = '#191b22'; g.fillRect(0, 0, W2, W2);
+    // limits
+    const st = settings();
+    g.strokeStyle = 'rgba(255,255,255,.18)'; g.setLineDash([6, 6]); g.lineWidth = 1.5;
+    const sx = L.cm(st.limits.side), ty = L.cm(st.limits.top), by = L.cm(st.limits.bottom);
+    g.strokeRect(px(-sx), py(ty), sx * 2 * U, (ty + by) * U);
+    g.beginPath(); g.arc(px(L.HEAD.x), py(L.HEAD.y), L.HEAD.r * U, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+    if (!viewData) return;
+    const T = songTime(), AHEAD = 1.2;
+    let wallText = null;
+    for (const o of viewData) {
+      if (o.wall) { if (o.t >= T - 0.1 && o.t <= T + AHEAD) wallText = o.wall; continue; }
+      const end = o.nodes ? o.nodes[o.nodes.length - 1].t : o.t;
+      if (end < T - 0.05 || o.t > T + AHEAD) continue;
+      const col = cssVar(HAND_COLOR[o.hand]);
+      if (o.nodes) {
+        g.strokeStyle = col; g.globalAlpha = 0.75; g.lineWidth = 5; g.beginPath();
+        let first = true;
+        for (const n of [{ t: o.t, x: o.x, y: o.y }, ...o.nodes]) {
+          if (n.t < T - 0.05 || n.t > T + AHEAD) continue;
+          first ? g.moveTo(px(n.x), py(n.y)) : g.lineTo(px(n.x), py(n.y)); first = false;
+        }
+        g.stroke(); g.globalAlpha = 1;
+      }
+      if (o.t >= T - 0.05) {
+        const near = 1 - Math.min(1, Math.max(0, (o.t - T) / AHEAD));
+        g.fillStyle = col; g.globalAlpha = 0.25 + 0.75 * near;
+        g.beginPath(); g.arc(px(o.x), py(o.y), 6 + 16 * near, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+      }
+    }
+    if (wallText) {
+      const name = { right: '右の壁 → 左へ傾ける', left: '左の壁 → 右へ傾ける', crouch: 'しゃがむ壁', center: '中央の壁', angle_right: '斜めの壁', angle_left: '斜めの壁' }[wallText];
+      g.fillStyle = cssVar('--wall'); g.font = `${U * 0.9}px system-ui`; g.textAlign = 'center';
+      g.fillText(name, cx, U * 1.2);
+    }
+  }
+
+  // ---- playback -----------------------------------------------------------------------
+  const P = { ac: null, src: null, t0: 0, cursor: 0, raf: 0 };
+  const ensureAC = () => { if (!P.ac) P.ac = new (window.AudioContext || window.webkitAudioContext)(); return P.ac; };
+  function songTime() { return P.src ? P.ac.currentTime - P.t0 : P.cursor; }
+  function play(from = P.cursor) {
+    if (!state.an) return;
+    stopPlay(true);
+    const ac = ensureAC();
+    const s = ac.createBufferSource(); s.buffer = state.an.buffer; s.connect(ac.destination);
+    s.start(0, Math.max(0, from)); P.src = s; P.t0 = ac.currentTime - from;
+    s.onended = () => { if (P.src === s) { P.src = null; P.cursor = 0; $('#btnPlay').textContent = '再生'; } };
+    $('#btnPlay').textContent = '停止';
+    if (clickOn) startClicks();
+    loop();
+  }
+  function stopPlay(keep) {
+    if (P.src) { const s = P.src; P.src = null; if (!keep) P.cursor = P.ac.currentTime - P.t0; try { s.stop(); } catch (e) { /* already stopped */ } }
+    stopClicks();
+    $('#btnPlay').textContent = '再生';
+  }
+  function seek(t) { P.cursor = Math.max(0, t); if (P.src) play(P.cursor); else { drawStrip(); drawView(); highlight(); } }
+  $('#btnPlay').addEventListener('click', () => (P.src ? stopPlay() : play()));
+  function loop() {
+    cancelAnimationFrame(P.raf);
+    const step = () => {
+      const t = songTime();
+      $('#clock').textContent = mmss(t);
+      drawStrip(); drawView(); highlight();
+      if (P.src) P.raf = requestAnimationFrame(step);
+    };
+    step();
+  }
+  let lastRow = null;
+  function highlight() {
+    const t = songTime();
+    const row = [...document.querySelectorAll('#rows tr')].find((r) => t >= +r.dataset.t && t < +r.dataset.t1);
+    if (row === lastRow) return;
+    if (lastRow) lastRow.classList.remove('now');
+    if (row) { row.classList.add('now'); if (P.src) row.scrollIntoView({ block: 'nearest' }); }
+    lastRow = row;
+  }
+
+  // click track to check the tempo
+  let clickOn = false, clickNodes = [];
+  function stopClicks() { for (const n of clickNodes) { try { n.stop(); } catch (e) { /* done */ } } clickNodes = []; }
+  function startClicks() {
+    stopClicks();
+    if (!P.src || !state.grid) return;
+    const ac = P.ac, p = 60 / state.grid.bpm, now = songTime();
+    let b = Math.max(0, Math.ceil((now - state.grid.offset) / p));
+    for (let i = 0; i < 400; i++, b++) {
+      const t = state.grid.offset + b * p;
+      if (t > state.an.buffer.duration) break;
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = b % 4 === 0 ? 1500 : 1000;
+      g.gain.setValueAtTime(0.25, P.t0 + t); g.gain.exponentialRampToValueAtTime(0.001, P.t0 + t + 0.05);
+      o.connect(g); g.connect(ac.destination); o.start(P.t0 + t); o.stop(P.t0 + t + 0.06);
+      clickNodes.push(o);
+    }
+  }
+  $('#btnClick').addEventListener('click', () => {
+    clickOn = !clickOn;
+    $('#btnClick').textContent = clickOn ? 'クリック音を止める' : 'クリック音で確かめる';
+    if (clickOn) { if (!P.src) play(); else startClicks(); } else stopClicks();
+  });
+
+  // ---- export -------------------------------------------------------------------------
+  async function buildZip() {
+    const diffs = Object.keys(state.results);
+    if (!diffs.length) return null;
+    const title = $('#title').value.trim() || 'Dance Map';
+    const cover = await makeCover(title);
+    const audioName = `song.${state.file.ext}`;
+    const meta = {
+      name: title, artist: $('#artist').value.trim() || 'Unknown', mapper: $('#mapper').value.trim(),
+      bpm: state.grid.bpm, audioName, audioRate: state.file.rate, audioChannels: state.file.channels,
+      coverName: 'cover.png', coverBase64: base64(cover),
+    };
+    const difficulties = {};
+    for (const d of diffs) difficulties[d] = state.results[d].objects;
+    const zip = W.buildSynth({ meta, difficulties, audio: new Uint8Array(state.file.bytes), cover, durationSeconds: state.an.buffer.duration });
+    return { zip, title, diffs };
+  }
+  $('#btnExport').addEventListener('click', async () => {
+    const built = await buildZip();
+    if (!built) return;
+    const { zip, title, diffs } = built;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([zip], { type: 'application/octet-stream' }));
+    a.download = `${title.replace(/[\\/:*?"<>|]/g, '_')}.synth`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    setStatus(`${a.download} を書き出しました（${diffs.join('・')}）。`);
+  });
+  function base64(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  async function makeCover(title) {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 512, 512);
+    grad.addColorStop(0, '#2b1d4f'); grad.addColorStop(1, '#c2410c');
+    g.fillStyle = grad; g.fillRect(0, 0, 512, 512);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 44px system-ui, sans-serif';
+    const words = [...title]; let line = '', y = 230; const lines = [];
+    for (const ch of words) { if (g.measureText(line + ch).width > 440) { lines.push(line); line = ''; } line += ch; }
+    lines.push(line);
+    lines.slice(0, 3).forEach((l, i) => g.fillText(l, 256, y + i * 54 - (Math.min(3, lines.length) - 1) * 27));
+    g.font = '24px system-ui, sans-serif'; g.globalAlpha = 0.8; g.fillText('Dance Workshop', 256, 470);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  window.addEventListener('resize', () => { drawStrip(); });
+
+  window.DanceWorkshopState = state;   // for checking from the browser console
+  window.DanceWorkshopBuildZip = buildZip;
+
+  // for testing: index.html?src=<url of an audio file on the same server>
+  const src = new URLSearchParams(location.search).get('src');
+  if (src) fetch(src).then((r) => r.arrayBuffer()).then((b) => load(b, src.split('/').pop()));
+})();
