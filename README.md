@@ -10,3 +10,7 @@
 - **構成**：サビには曲ごとの決めの振りを毎回入れる
 
 対象は通常の Rhythm モードです。
+
+## ダンス辞書
+
+ポーズ・動き・フレーズの辞書は [docs/dictionary.md](docs/dictionary.md) にまとめています。`dictionary/preview.html` をブラウザで開くと、一つずつ動きをアニメーションで確認できます。

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ダンス辞書プレビュー</title>
+<style>
+  :root { --bg:#f7f7f5; --panel:#fff; --ink:#222; --muted:#777; --line:#ddd; --accent:#3b6fd8;
+          --R:#e5484d; --L:#1fa7b8; --B:#d79b00; --warn:#c2410c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; color:var(--ink); background:var(--bg); }
+  .app { display:grid; grid-template-columns: 300px 1fr; height:100vh; }
+  aside { background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; padding:12px 0; }
+  aside h2 { font-size:12px; color:var(--muted); margin:14px 16px 4px; letter-spacing:.05em; }
+  .item { display:flex; justify-content:space-between; gap:8px; padding:5px 16px; cursor:pointer; }
+  .item:hover { background:#f0f3fa; }
+  .item.sel { background:#e3ebfb; }
+  .item .tag { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .item .tag .w { color:var(--warn); }
+  main { padding:16px 20px; overflow-y:auto; }
+  .bar { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-bottom:12px; }
+  .bar label { display:flex; gap:6px; align-items:center; }
+  .bar input[type=number] { width:64px; }
+  button { padding:5px 14px; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; font:inherit; }
+  canvas { background:#fff; border:1px solid var(--line); border-radius:8px; display:block; max-width:100%; }
+  h1 { font-size:20px; margin:14px 0 2px; }
+  .meta { color:var(--muted); margin-bottom:8px; }
+  .legend span { margin-right:14px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:-1px; }
+  table { border-collapse:collapse; margin-top:8px; }
+  td { padding:2px 14px 2px 0; }
+  .warn { color:var(--warn); }
+  .ok { color:#15803d; }
+  .note { color:var(--muted); font-size:12px; margin-top:16px; max-width:720px; }
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 35vh auto; }
+    aside { border-right:0; border-bottom:1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside id="list"></aside>
+  <main>
+    <div class="bar">
+      <button id="play">一時停止</button>
+      <label>BPM <input id="bpm" type="number" value="150" min="60" max="240"></label>
+      <label><input id="mirror" type="checkbox"> 左右反転</label>
+      <label>横の届く範囲 <input id="sx" type="number" value="5" step="0.5" min="1" max="10"> マス</label>
+      <label>縦 <input id="sy" type="number" value="3" step="0.5" min="1" max="10"> マス</label>
+    </div>
+    <canvas id="cv" width="640" height="460"></canvas>
+    <div class="legend meta">
+      <span><i style="background:var(--R)"></i>右手</span>
+      <span><i style="background:var(--L)"></i>左手</span>
+      <span><i style="background:var(--B)"></i>両手ノーツ</span>
+      <span>○ ノーツ（数字は拍）　線 レール　点線の枠 サンプル譜面で使われていた範囲　灰色の円 頭（視界をふさぐ範囲）</span>
+    </div>
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+    <div id="desc"></div>
+    <table id="checks"></table>
+    <p class="note">プレイヤーから見た正面図です（右手が右）。1マス＝13.65cm。届く範囲・頭の範囲・速さはどれも仮の値で、Questで確かめる必要があります。</p>
+  </main>
+</div>
+<script src="dance-dictionary.js"></script>
+<script>
+'use strict';
+const D = window.DanceDictionary;
+const GRID_M = 0.1365;
+const HEAD = { x: 0, y: 2, r: 1.5 };      // grid units, provisional
+const SAMPLE_RANGE = { x: 5, y: 3.25 };    // what the sample maps used
+const SOURCE_JA = { cheer:'チア', parapara:'パラパラ', locking:'ロッキング', popping:'ポッピング', tutting:'タッティング', waacking:'ワッキング', wotagei:'ヲタ芸' };
+const ENERGY_JA = { low:'静か', mid:'普通', high:'盛り上がり' };
+
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const PX = 40, OX = cv.width / 2, OY = cv.height / 2 + 20;
+
+// ---- items --------------------------------------------------------------
+const items = [
+  ...D.poses.map((p) => ({ type: 'pose', data: p })),
+  ...D.moves.map((m) => ({ type: 'move', data: m })),
+  ...D.phrases.map((p) => ({ type: 'phrase', data: p })),
+];
+const SECTION = { pose: 'ポーズ（チアの型）', move: '動き', phrase: '8カウントのフレーズ（例）' };
+
+function expand(item, mirror) {
+  if (item.type === 'pose') {
+    const r = D.resolvePose(item.data, mirror, 1);
+    return { beats: 1, R: r.R ? [r.R] : [], L: r.L ? [r.L] : [], B: r.B ? [r.B] : [] };
+  }
+  if (item.type === 'move') {
+    const r = D.resolveMove(item.data, mirror);
+    return { beats: r.beats, R: r.R ? [r.R] : [], L: r.L ? [r.L] : [], B: r.B ? [r.B] : [] };
+  }
+  return D.expandPhrase(item.data, mirror);
+}
+
+// ---- geometry -----------------------------------------------------------
+function catmull(p0, p1, p2, p3, u) {
+  const u2 = u * u, u3 = u2 * u;
+  return 0.5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u3);
+}
+// position of a point on a rail at beat t (t inside the rail)
+function railAt(track, t) {
+  const P = track.points;
+  let i = 0;
+  while (i < P.length - 2 && t > P[i + 1][0]) i++;
+  const a = P[i], b = P[i + 1];
+  const u = b[0] === a[0] ? 0 : Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0])));
+  if (track.interp === 'linear') return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+  const p0 = P[Math.max(0, i - 1)], p3 = P[Math.min(P.length - 1, i + 2)];
+  return [catmull(p0[1], a[1], b[1], p3[1], u), catmull(p0[2], a[2], b[2], p3[2], u)];
+}
+// hand position at beat t: on a rail, or moving freely (straight line) between hits
+function handAt(tracks, t) {
+  for (const tr of tracks) {
+    if (tr.kind === 'rail' && t >= tr.points[0][0] && t <= tr.points[tr.points.length - 1][0]) return railAt(tr, t);
+  }
+  const keys = [];
+  for (const tr of tracks) {
+    if (tr.kind === 'rail') { keys.push(tr.points[0], tr.points[tr.points.length - 1]); }
+    else keys.push(...tr.points);
+  }
+  if (!keys.length) return null;
+  keys.sort((a, b) => a[0] - b[0]);
+  if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (t <= b[0]) {
+      const u = b[0] === a[0] ? 1 : (t - a[0]) / (b[0] - a[0]);
+      return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+    }
+  }
+  const z = keys[keys.length - 1];
+  return [z[1], z[2]];
+}
+const toGrid = (p, s) => [p[0] * s.x, p[1] * s.y];
+const toPx = (g) => [OX + g[0] * PX, OY - g[1] * PX];
+
+// ---- checks -------------------------------------------------------------
+const FAST_MS = 4;  // m/s, provisional "too fast" line
+const handTracks = (ex, h) => ex[h].concat(ex.B);
+
+function check(ex, scale, bpm) {
+  const res = { head: [], range: [], speed: {}, minGap: Infinity };
+  const step = 1 / 48, secPerBeat = 60 / bpm;
+  const active = { R: new Map(), L: new Map() };  // beat (in 1/48) -> grid position while on a note or rail
+  const onPath = (h, g, t) => {
+    if (Math.hypot(g[0] - HEAD.x, g[1] - HEAD.y) < HEAD.r) res.head.push(`${h} ${t.toFixed(2)}拍`);
+    if (Math.abs(g[0]) > SAMPLE_RANGE.x + 0.05 || Math.abs(g[1]) > SAMPLE_RANGE.y + 0.05) res.range.push(`${h} ${t.toFixed(2)}拍`);
+    if (active[h]) active[h].set(Math.round(t * 48), g);
+  };
+  for (const h of ['R', 'L', 'B']) {
+    for (const tr of ex[h]) {
+      if (tr.kind === 'notes') tr.points.forEach((p) => onPath(h, toGrid([p[1], p[2]], scale), p[0]));
+      else {
+        const t0 = tr.points[0][0], t1 = tr.points[tr.points.length - 1][0];
+        for (let t = t0; t <= t1 + 1e-9; t += step) onPath(h, toGrid(railAt(tr, t), scale), t);
+      }
+    }
+  }
+  for (const h of ['R', 'L']) {
+    const tracks = handTracks(ex, h);
+    if (!tracks.length) continue;
+    let prev = null, vmax = 0;
+    for (let t = 0; t <= ex.beats + 1e-9; t += step) {
+      const g = toGrid(handAt(tracks, t), scale);
+      if (prev) vmax = Math.max(vmax, Math.hypot(g[0] - prev[0], g[1] - prev[1]) * GRID_M / (step * secPerBeat));
+      prev = g;
+    }
+    res.speed[h] = vmax;
+  }
+  for (const [k, a] of active.R) {
+    const b = active.L.get(k);
+    if (b) res.minGap = Math.min(res.minGap, Math.hypot(a[0] - b[0], a[1] - b[1]));
+  }
+  const uniq = (a) => [...new Set(a.map((s) => s.split(' ')[0]))];
+  res.headHands = uniq(res.head);
+  res.rangeHands = uniq(res.range);
+  res.fast = Object.values(res.speed).some((v) => v > FAST_MS);
+  res.warn = res.head.length > 0 || res.range.length > 0 || res.minGap < 1 || res.fast;
+  return res;
+}
+
+// ---- state --------------------------------------------------------------
+let sel = items.find((i) => i.data.id === 'arm_circle_out');
+let playing = true, beat = 0, last = performance.now();
+const settings = () => ({ bpm: +$('bpm').value || 150, mirror: $('mirror').checked, scale: { x: +$('sx').value || 5, y: +$('sy').value || 3 } });
+
+function renderList() {
+  const s = settings();
+  let html = '', cur = '';
+  for (const it of items) {
+    if (it.type !== cur) { cur = it.type; html += `<h2>${SECTION[cur]}</h2>`; }
+    const c = check(expand(it, false), s.scale, s.bpm);
+    const tag = it.type === 'phrase' ? `Lv${it.data.level}` : `${SOURCE_JA[it.data.source] || ''} Lv${it.data.level}`;
+    html += `<div class="item${it === sel ? ' sel' : ''}" data-id="${it.type}:${it.data.id}"><span>${it.data.name}</span>` +
+      `<span class="tag">${c.warn ? '<span class="w">⚠ </span>' : ''}${tag}</span></div>`;
+  }
+  $('list').innerHTML = html;
+}
+$('list').addEventListener('click', (e) => {
+  const el = e.target.closest('.item'); if (!el) return;
+  const [type, id] = el.dataset.id.split(':');
+  sel = items.find((i) => i.type === type && i.data.id === id);
+  beat = 0; renderList(); renderInfo();
+});
+
+function renderInfo() {
+  const s = settings(), d = sel.data, ex = expand(sel, s.mirror), c = check(ex, s.scale, s.bpm);
+  $('title').textContent = d.name;
+  const parts = [];
+  if (d.source) parts.push(SOURCE_JA[d.source]);
+  parts.push(`${ex.beats}拍`, `レベル${d.level}`);
+  if (d.energy) parts.push(ENERGY_JA[d.energy]);
+  $('meta').textContent = parts.join('　/　');
+  $('desc').textContent = d.desc || (sel.type === 'phrase'
+    ? '構成：' + d.steps.map((st) => (st.pose ? D.poseIndex[st.pose].name : D.moveIndex[st.move].name) + (st.mirror ? '（反転）' : '')).join(' → ')
+    : '');
+  const row = (k, v, bad) => `<tr><td>${k}</td><td class="${bad ? 'warn' : 'ok'}">${v}</td></tr>`;
+  const sp = Object.entries(c.speed).map(([h, v]) => `${h === 'R' ? '右' : '左'} ${v.toFixed(1)} m/秒`).join('、') || '—';
+  $('checks').innerHTML =
+    row('頭の前を通る', c.head.length ? `あり（${c.headHands.join('・')}）` : 'なし', c.head.length) +
+    row('サンプルより外', c.range.length ? `あり（${c.rangeHands.join('・')}）` : 'なし', c.range.length) +
+    row('両手の最小間隔（ノーツ・レール上）', isFinite(c.minGap) ? `${c.minGap.toFixed(1)}マス（${(c.minGap * GRID_M * 100).toFixed(0)}cm）` : '—', c.minGap < 1) +
+    row(`手の最高速度（BPM ${s.bpm}）`, sp + (c.fast ? `（${FAST_MS} m/秒超）` : ''), c.fast);
+}
+
+// ---- drawing ------------------------------------------------------------
+const COLOR = { R: '#e5484d', L: '#1fa7b8', B: '#d79b00' };
+function draw() {
+  const s = settings(), ex = expand(sel, s.mirror);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  // grid
+  ctx.lineWidth = 1;
+  for (let gx = -8; gx <= 8; gx++) {
+    ctx.strokeStyle = gx === 0 ? '#ccc' : '#f0f0f0';
+    const [x] = toPx([gx, 0]); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, cv.height); ctx.stroke();
+  }
+  for (let gy = -6; gy <= 6; gy++) {
+    ctx.strokeStyle = gy === 0 ? '#ccc' : '#f0f0f0';
+    const [, y] = toPx([0, gy]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke();
+  }
+  // sample range
+  const [rx0, ry0] = toPx([-SAMPLE_RANGE.x, SAMPLE_RANGE.y]);
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = '#999';
+  ctx.strokeRect(rx0, ry0, SAMPLE_RANGE.x * 2 * PX, SAMPLE_RANGE.y * 2 * PX);
+  ctx.setLineDash([]);
+  // head
+  const [hx, hy] = toPx([HEAD.x, HEAD.y]);
+  ctx.fillStyle = 'rgba(0,0,0,0.07)'; ctx.beginPath(); ctx.arc(hx, hy, HEAD.r * PX, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#999'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('頭', hx, hy + 4);
+
+  // tracks
+  for (const h of ['R', 'L', 'B']) {
+    for (const tr of ex[h]) {
+      ctx.strokeStyle = COLOR[h]; ctx.fillStyle = COLOR[h];
+      if (tr.kind === 'rail') {
+        const t0 = tr.points[0][0], t1 = tr.points[tr.points.length - 1][0];
+        ctx.globalAlpha = 0.55; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let t = t0; t <= t1 + 1e-9; t += 1 / 48) {
+          const [x, y] = toPx(toGrid(railAt(tr, t), s.scale));
+          t === t0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.stroke(); ctx.globalAlpha = 1;
+        drawNote(toPx(toGrid([tr.points[0][1], tr.points[0][2]], s.scale)), COLOR[h], tr.points[0][0]);
+      } else {
+        tr.points.forEach((p) => drawNote(toPx(toGrid([p[1], p[2]], s.scale)), COLOR[h], p[0]));
+      }
+    }
+  }
+  // hands
+  for (const h of ['R', 'L']) {
+    const tracks = handTracks(ex, h);
+    if (!tracks.length) continue;
+    const pos = handAt(tracks, beat);
+    const [x, y] = toPx(toGrid(pos, s.scale));
+    const off = h === 'R' ? 3 : -3;  // keep both dots visible when the hands meet
+    ctx.fillStyle = COLOR[h]; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x + off, y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.fillStyle = '#555'; ctx.textAlign = 'left'; ctx.font = '13px sans-serif';
+  ctx.fillText(`${Math.floor(beat) + 1} / ${ex.beats} 拍`, 12, 20);
+}
+function drawNote([x, y], color, b) {
+  ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = color; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(String(+(b + 1).toFixed(2)), x, y + 4);
+}
+
+function tick(now) {
+  const s = settings(), ex = expand(sel, s.mirror);
+  if (playing) {
+    beat += (now - last) / 1000 * s.bpm / 60;
+    const loop = ex.beats + (sel.type === 'pose' ? 0 : 0.5);
+    if (beat > loop) beat = 0;
+  }
+  last = now;
+  draw();
+  requestAnimationFrame(tick);
+}
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '一時停止' : '再生'; };
+for (const id of ['bpm', 'mirror', 'sx', 'sy']) $(id).addEventListener('input', () => { renderList(); renderInfo(); });
+renderList(); renderInfo(); requestAnimationFrame(tick);
+</script>
+</body>
+</html>
