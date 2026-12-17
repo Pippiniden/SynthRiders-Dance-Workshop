@@ -96,7 +96,8 @@
     }
 
     // ---- candidate moves -------------------------------------------------------------
-    const pool = D.moves.filter((m) => m.level <= cap && !EXCLUDE.has(m.id) && (m.id !== 'waack_alt' || difficulty === 'Expert'));
+    // set 'candidate': not tried on Quest yet, preview only
+    const pool = D.moves.filter((m) => m.set !== 'candidate' && m.level <= cap && !EXCLUDE.has(m.id) && (m.id !== 'waack_alt' || difficulty === 'Expert'));
     const cache = new Map();
     function info(id, mirror) {
       const key = id + (mirror ? '~' : '');

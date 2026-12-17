@@ -186,7 +186,7 @@ function renderList() {
   for (const it of items) {
     if (it.type !== cur) { cur = it.type; html += `<h2>${SECTION[cur]}</h2>`; }
     const c = check(expand(it, false), s.scale, s.bpm);
-    const tag = it.type === 'phrase' ? `Lv${it.data.level}` : `${SOURCE_JA[it.data.source] || ''} Lv${it.data.level}`;
+    const tag = it.type === 'phrase' ? `Lv${it.data.level}` : `${SOURCE_JA[it.data.source] || ''} Lv${it.data.level}` + (it.data.set === 'candidate' ? ' 候補' : '');
     html += `<div class="item${it === sel ? ' sel' : ''}" data-id="${it.type}:${it.data.id}"><span>${it.data.name}</span>` +
       `<span class="tag">${c.warn ? '<span class="w">⚠ </span>' : ''}${tag}</span></div>`;
   }
