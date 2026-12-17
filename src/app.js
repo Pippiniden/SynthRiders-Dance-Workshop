@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DanceDictionary, W = window.SynthWriter, L = window.DanceLayout;
-  const C = window.DanceComposer, S = window.SongAnalysis;
+  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration;
   const $ = (s) => document.querySelector(s);
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -24,7 +24,7 @@
 
   // ---- settings ------------------------------------------------------------------
   const sliders = {
-    spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`,
+    spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`, eye: (v) => `${v} cm`,
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
     f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
     f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'),
@@ -56,23 +56,55 @@
     const cs = get('countStep');
     return { countStep: cs === 'auto' || C.MIXED[cs] != null ? cs : +cs, phraseRest: +get('phraseRest'), maxHandSpeed: +get('maxHandSpeed'), maxLevel: +get('maxLevel') };
   };
-  // "the last comfortable step of the reach trial (trial 10)" -> the limit in cm.
-  // Same steps as tools/make-trial.js (REACH_DIRS).
-  const REACH_STEPS = {
+  // The numbers counted in the measuring map (src/calibration.js) or the reach trial
+  // (trial 10, the steps of tools/make-trial.js REACH_DIRS) -> the settings in cm.
+  const TRIAL10_STEPS = {
     side: [60, 75, 90, 105, 120, 135], diagUp: [50, 65, 80, 95, 110, 125], top: [30, 45, 60, 75, 90, 105],
     diagDown: [40, 55, 70, 85, 100, 115], bottom: [30, 45, 60, 75, 90, 105],
   };
-  for (const [id, steps] of Object.entries(REACH_STEPS)) {
-    const sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id);
-    sel.innerHTML = '<option value="">—</option>' + steps.map((v, i) => `<option value="${v}">${i + 1}番目（${v}cm）</option>`).join('');
-    const sync = () => { sel.value = steps.includes(+el.value) ? el.value : ''; };
-    sync();
+  const EYE_DEFAULT = 27;                         // cm: L.HEAD.y, provisional
+  const reachSteps = (id) => ($('#reachSource').value === 'trial10' ? TRIAL10_STEPS[id] : K.sectionIndex[id].steps);
+  const reachSyncs = [];
+  for (const s of K.SECTIONS) {
+    const id = s.id, sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id);
+    const fill = () => {
+      const steps = reachSteps(id);
+      sel.disabled = !steps;
+      sel.innerHTML = '<option value="">—</option>' + (steps || []).map((v, i) =>
+        `<option value="${i + 1}">${i + 1}番目${steps === s.steps ? `・${K.SOLFA[i]}` : ''}（${v}cm）</option>`).join('');
+      sync();
+    };
+    const sync = () => { const steps = reachSteps(id) || [], i = steps.indexOf(+el.value); sel.value = i >= 0 ? String(i + 1) : ''; };
+    reachSyncs.push(fill);
     el.addEventListener('input', sync);
-    sel.addEventListener('change', () => { if (!sel.value) return; el.value = sel.value; el.dispatchEvent(new Event('input')); });
+    sel.addEventListener('change', () => {
+      if (!sel.value) return;
+      el.value = reachSteps(id)[sel.value - 1]; el.dispatchEvent(new Event('input'));
+    });
   }
+  reachSyncs.forEach((f) => f());
+  $('#reachSource').addEventListener('change', () => reachSyncs.forEach((f) => f()));
+  // "fit": the limits, size, shift and eye height from the counted numbers
+  $('#btnFit').addEventListener('click', () => {
+    const values = {}, current = {};
+    for (const s of K.SECTIONS) {
+      const v = document.querySelector(`[data-reach="${s.id}"]`).value;
+      if (v) values[s.id] = reachSteps(s.id)[v - 1];
+      current[s.id] = +$('#' + s.id).value;
+    }
+    if (!Object.keys(values).length) { $('#fitOut').textContent = '番号を選んでください。'; return; }
+    const f = K.fit(values, current);
+    const set = (id, v) => { const el = $('#' + id); el.value = v; el.dispatchEvent(new Event('input')); };
+    for (const [id, v] of Object.entries(f.limits)) set(id, v);
+    set('spread', f.adjust.spread); set('height', f.adjust.height); set('lift', f.adjust.lift);
+    if (f.eye != null) set('eye', f.eye);
+    $('#fitOut').textContent = `広さ ${f.adjust.spread}%・縦の広さ ${f.adjust.height}%・高さ ${f.adjust.lift > 0 ? '+' : ''}${f.adjust.lift}cm` +
+      (f.eye != null ? `・目の高さ ${f.eye}cm` : '') + ' にしました。' + (f.notes.length ? ' ' + f.notes.join('。') + '。' : '');
+  });
   const settings = () => ({
     diffs: [...document.querySelectorAll('[data-diff]')].filter((c) => c.checked).map((c) => c.dataset.diff),
     adjust: { spread: $('#spread').value / 100, height: $('#height').value / 100, lift: +$('#lift').value },
+    eye: +$('#eye').value,
     limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value },
@@ -230,6 +262,7 @@
       if (v !== version) return;
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, st.limits);
+      if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
       const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
@@ -434,7 +467,8 @@
     const lx = Math.min(sx, Math.max(0, dd - by)), ly = Math.min(by, Math.max(0, dd - sx));
     const oct = [[-ux, ty], [ux, ty], [sx, uy], [sx, -ly], [lx, -by], [-lx, -by], [-sx, -ly], [-sx, uy]];
     g.beginPath(); oct.forEach(([x, y], i) => (i ? g.lineTo(px(x), py(y)) : g.moveTo(px(x), py(y)))); g.closePath(); g.stroke();
-    g.beginPath(); g.arc(px(L.HEAD.x), py(L.HEAD.y), L.HEAD.r * U, 0, Math.PI * 2); g.stroke();
+    const head = L.headOf(st.eye !== EYE_DEFAULT ? { eye: L.cm(st.eye) } : null);
+    g.beginPath(); g.arc(px(head.x), py(head.y), head.r * U, 0, Math.PI * 2); g.stroke();
     g.setLineDash([]);
     if (!viewData) return;
     const T = songTime(), AHEAD = 1.2;

@@ -142,20 +142,30 @@
       <div class="row" style="margin:6px 0"><button id="btnAllOn">全部オン</button><span class="hint">回数は、結果で選んでいる難易度のものです。灰色はその難易度で使えない動き（レベル・手の速さ）。✋ は片手の動き、● は黄色ノーツのある動き。</span></div>
       <div id="moves"></div>
     </details>
-    <h3 class="sub">届く範囲（試作10で測った番号から入れる）</h3>
+    <h3 class="sub">測定の結果（遊ぶ人に合わせる）</h3>
+    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>をQuestで遊び、区間ごとに数えた番号を選んでください（遊び方と各段階の距離は <a href="calibration/README.md">calibration/README.md</a>）。番号を選ぶとその上限がすぐに入ります。「この結果で合わせる」を押すと、広さ・縦の広さ・高さ・目の高さも届く範囲に合わせて決まります。</p>
     <div class="row reach">
+      <label>測った譜面 <select id="reachSource"><option value="measure">測定用の譜面（8段階）</option><option value="trial10">試作10（6段階）</option></select></label>
+    </div>
+    <div class="row reach" style="margin-top:6px">
+      <label>目の高さ <select data-reach="eye"></select></label>
       <label>真横 <select data-reach="side"></select></label>
       <label>斜め上 <select data-reach="diagUp"></select></label>
       <label>真上 <select data-reach="top"></select></label>
       <label>斜め下 <select data-reach="diagDown"></select></label>
       <label>真下 <select data-reach="bottom"></select></label>
     </div>
-    <p class="hint">「届く距離の測定」（試作10）で楽に届いた番号を選ぶと、下の上限に入ります。初期値は全部4番目です。上限の外に出るノーツは体の中心へ寄せます。両手を反対の方向へ同時に伸ばすときは体を傾けられないので、上限をこの割合まで縮めます（初期値90%）。</p>
+    <div class="row" style="margin-top:8px">
+      <button id="btnFit">この結果で合わせる</button>
+      <span class="hint" id="fitOut"></span>
+    </div>
+    <p class="hint">上限の外に出るノーツは体の中心へ寄せます。両手を反対の方向へ同時に伸ばすときは体を傾けられないので、上限をこの割合まで縮めます（初期値90%）。目の高さは、頭の前と目の高さのレールを避けるチェックに使います（初期値 27cm は仮の値）。</p>
     <h3 class="sub">位置と動き方</h3>
     <div class="grid">
       <label class="field"><span class="top">広さ <output id="spreadOut"></output></span><input type="range" id="spread" min="70" max="130" step="5" value="100"></label>
       <label class="field"><span class="top">縦の広さ <output id="heightOut"></output></span><input type="range" id="height" min="70" max="130" step="5" value="100"></label>
       <label class="field"><span class="top">高さ（上下にずらす） <output id="liftOut"></output></span><input type="range" id="lift" min="-20" max="20" step="1" value="0"></label>
+      <label class="field"><span class="top">目の高さ（体の中心から） <output id="eyeOut"></output></span><input type="range" id="eye" min="0" max="60" step="1" value="27"></label>
       <label class="field"><span class="top">横の上限（体の中心から） <output id="sideOut"></output></span><input type="range" id="side" min="60" max="135" step="5" value="105"></label>
       <label class="field"><span class="top">上の上限 <output id="topOut"></output></span><input type="range" id="top" min="30" max="105" step="5" value="75"></label>
       <label class="field"><span class="top">下の上限 <output id="bottomOut"></output></span><input type="range" id="bottom" min="30" max="105" step="5" value="75"></label>
@@ -212,6 +222,7 @@
 <script src="src/synth-writer.js"></script>
 <script src="src/layout.js"></script>
 <script src="src/composer.js"></script>
+<script src="src/calibration.js"></script>
 <script src="src/audio-analysis.js"></script>
 <script src="src/app.js"></script>
 </body>

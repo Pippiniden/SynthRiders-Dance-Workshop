@@ -61,6 +61,9 @@
     return { x, y, dy, notes };
   }
 
+  // the area in front of the face: HEAD, moved to the measured eye height if there is one
+  const headOf = (scale) => (scale && scale.eye != null ? Object.assign({}, HEAD, { y: scale.eye }) : HEAD);
+
   // ---- hand positions ----------------------------------------------------------
   const handTracks = (ex, h) => ex[h].concat(ex.B);
 
@@ -112,13 +115,16 @@
   /*
    * The checks of the dictionary preview, for an expanded phrase or move.
    * Returns { head, eye, fast, gap, vmax, box } (true = problem; box = extent in grid units).
+   * scale.eye (grid units, optional): the player's eye height, measured with the measuring
+   * map; the head area and the eye band follow it.
    */
   function measure(ex, scale, bpm) {
     const step = 1 / 24, secPerBeat = 60 / bpm;
+    const head = headOf(scale), band = { from: head.y - 0.8, to: head.y + 0.8 };
     const res = { head: false, eye: false, fast: false, gap: false, vmax: 0, box: { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity } };
     const active = { R: new Map(), L: new Map() };
     const on = (h, g, t) => {
-      if (Math.hypot(g[0] - HEAD.x, g[1] - HEAD.y) < HEAD.r) res.head = true;
+      if (Math.hypot(g[0] - head.x, g[1] - head.y) < head.r) res.head = true;
       const b = res.box;
       b.x0 = Math.min(b.x0, g[0]); b.x1 = Math.max(b.x1, g[0]); b.y0 = Math.min(b.y0, g[1]); b.y1 = Math.max(b.y1, g[1]);
       if (active[h]) active[h].set(Math.round(t * 24), g);
@@ -131,7 +137,7 @@
         for (let t = t0; t <= t1 + 1e-9; t += step) {
           const g = D.toGrid(tr, ...D.railAt(tr, t), scale);
           on(h, g, t); n++;
-          if (g[1] >= EYE_BAND.from && g[1] <= EYE_BAND.to) inEye++;
+          if (g[1] >= band.from && g[1] <= band.to) inEye++;
         }
         if (n && inEye / n > EYE_SHARE) res.eye = true;
       }
@@ -280,7 +286,7 @@
   }
 
   return {
-    GRID_M, HEAD, EYE_BAND, FAST_MS, BASE_SCALES, cm,
+    GRID_M, HEAD, EYE_BAND, FAST_MS, BASE_SCALES, cm, headOf,
     placement, handAt, handTracks, endsOf, measure, toObjects, checkWalls, reachFactor, limitScale, REACH_DEFAULTS,
   };
 });
