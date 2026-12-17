@@ -404,33 +404,113 @@
     // drop trailing rests, and the walls of a last phrase (the map must end with a note)
     while (phrases.length && phrases[phrases.length - 1].kind === 'rest') phrases.pop();
 
-    // a clear end: a final pose on the next downbeat, if the song is still playing
-    const steps = [];
-    let cursor = phrases.length ? phrases[0].start : start;
-    for (const ph of phrases) {
-      if (ph.start > cursor) steps.push({ rest: (ph.start - cursor) / k });
-      steps.push(...ph.steps);
-      cursor = ph.start + LEN * k;
+    const u0 = phrases.length ? phrases[0].start / k : start / k;   // where the item starts (units)
+    // every step in order with where it starts (units from the song's beat 0);
+    // pi / si: its phrase and its index there (-1 for the rests between phrases)
+    function flatten() {
+      const out = [];
+      let cursor = phrases.length ? phrases[0].start : start;
+      phrases.forEach((ph, pi) => {
+        if (ph.start > cursor) out.push({ st: { rest: (ph.start - cursor) / k }, at: cursor / k, pi: -1, si: -1 });
+        let at = ph.start / k;
+        ph.steps.forEach((st, si) => { out.push({ st, at, pi, si }); at += beatsOf(st); });
+        cursor = ph.start + LEN * k;
+      });
+      return { out, cursor };
     }
-    if (phrases.length && cursor <= endBeat) {
-      // a count later if the hands cannot get there in time
-      const fin = trimmedEnds(D.expandPhrase({ steps: [{ pose: 'high_v', beats: 1 }] }));
-      const tr = prev && phrases[phrases.length - 1].kind !== 'rest' ? check(prev, tail, { pose: 'high_v', beats: 1 }, fin, cursor / k) : null;
-      if (tr && (tr.fast || tr.sameSpot)) {
-        if (cursor + k <= endBeat) steps.push({ rest: 1 }, { pose: 'high_v', beats: 1 });
-      } else steps.push({ pose: 'high_v', beats: 1 });
+    // where the hands are after `before` (steps from the item start), as transition() wants it
+    function handsAfter(before) {
+      const last = before[before.length - 1];
+      if (!before.length || (last.rest && last.rest >= LEN)) return { prev: null, tail: [] };
+      let tl = [];
+      for (const st of before) tl = extend(tl, st);
+      return { prev: lastOf(trimmedEnds(D.expandPhrase({ steps: before })), u0), tail: tl };
     }
 
-    const ex = D.expandPhrase({ steps });
-    const item = { startBeat: phrases.length ? phrases[0].start : start, ex, walls: ex.walls, beatScale: k };
-    for (const ph of phrases) {
-      ph.label = ph.kind === 'rest' ? '休み'
-        : ph.kind === 'wall' ? '壁'
-        : (ph.kind === 'copy' ? 'くり返し' : LEVEL_NAMES[ph.level]);
-      ph.moves = ph.steps.filter((st) => st.move || st.body || st.pose).map(stepName);
+    // a clear end: a final pose on the next downbeat, if the song is still playing
+    const result = { phrases, steps: null, item: null, danceStep: k, danceBpm, stats, settings: { countStep, step, mixed, k, phraseRest, maxHandSpeed } };
+    function assemble(first) {
+      const { out, cursor } = flatten();
+      const steps = out.map((e) => e.st);
+      if (phrases.length && cursor <= endBeat) {
+        // a count later if the hands cannot get there in time
+        const fin = trimmedEnds(D.expandPhrase({ steps: [{ pose: 'high_v', beats: 1 }] }));
+        const h = first ? { prev, tail } : handsAfter(steps);
+        const tr = h.prev && phrases[phrases.length - 1].kind !== 'rest' ? check(h.prev, h.tail, { pose: 'high_v', beats: 1 }, fin, cursor / k) : null;
+        if (tr && (tr.fast || tr.sameSpot)) {
+          if (cursor + k <= endBeat) steps.push({ rest: 1 }, { pose: 'high_v', beats: 1 });
+        } else steps.push({ pose: 'high_v', beats: 1 });
+      }
+      const ex = D.expandPhrase({ steps });
+      result.steps = steps;
+      result.item = { startBeat: phrases.length ? phrases[0].start : start, ex, walls: ex.walls, beatScale: k };
+      for (const ph of phrases) {
+        ph.label = ph.kind === 'rest' ? '休み'
+          : ph.kind === 'wall' ? '壁'
+          : (ph.kind === 'copy' ? 'くり返し' : LEVEL_NAMES[ph.level]);
+        ph.moves = ph.steps.filter((st) => st.move || st.body || st.pose).map(stepName);
+      }
     }
+    assemble(true);
     stats.usable = pool.length; stats.available = pool0.length;
-    return { phrases, steps, item, danceStep: k, danceBpm, stats, settings: { countStep, step, mixed, k, phraseRest, maxHandSpeed } };
+
+    // ---- swapping a part by hand ------------------------------------------------------
+    // The parts that fit in place of step si of phrase pi: the same length (one move, or a
+    // 2-count move answered by its mirror), within the hand speed, and joining the step before
+    // and the step after by the same rules as the composer. Returns
+    // { length, options: [{ steps, name, ok, why }] } (ok ones first).
+    function swapOptions(pi, si) {
+      const ph = phrases[pi], cur = ph && ph.steps[si];
+      if (!cur || cur.rest || cur.body) return null;
+      const len = beatsOf(cur);
+      const S = cur.move ? (cur.stretch || 1) : ph.kind === 'wall' ? LEN / PHRASE : stretchOf(ph.level);
+      const { out } = flatten();
+      const idx = out.findIndex((e) => e.pi === pi && e.si === si);
+      const at = out[idx].at;
+      const { prev: p0, tail: t0 } = handsAfter(out.slice(0, idx).map((e) => e.st));
+      const next = out.slice(idx + 1).find((e) => !e.st.rest);
+      const seqs = [];
+      for (const m of S === 1 ? pool : poolSlow) {
+        for (const mirror of [false, true]) {
+          if (m.beats * S === len) seqs.push([sized({ move: m.id, mirror }, S)]);
+          else if (m.beats * S * 2 === len && m.beats <= 2) seqs.push([sized({ move: m.id, mirror }, S), sized({ move: m.id, mirror: !mirror }, S)]);
+        }
+      }
+      const same = (a, b) => a.length === 1 && a[0].move === b.move && !!a[0].mirror === !!b.mirror;
+      const options = [];
+      for (const seq of seqs) {
+        if (same(seq, cur)) continue;
+        let prv = p0, tl = t0, pos = at, why = null;
+        for (const st of seq) {
+          const it = info(st.move, st.mirror, S);
+          if (!it.ok) { why = '手が速すぎる'; break; }
+          if (prv && !check(prv, tl, st, it.ends, pos).ok) { why = pos === at ? '前の動きとつながらない' : '左右のつなぎ'; break; }
+          prv = mergeLast(prv, lastOf(it.ends, pos)); tl = extend(tl, st); pos += beatsOf(st);
+        }
+        if (!why && next) {
+          const e = trimmedEnds(D.expandPhrase({ steps: [next.st] }));
+          if (!check(prv, tl, next.st, e, next.at).ok) why = '次の動きとつながらない';
+        }
+        const m = D.moveIndex[seq[0].move];
+        options.push({ steps: seq, name: m.name + (seq.length > 1 ? '（左右で）' : seq[0].mirror ? '（左右逆）' : ''), group: m.group, set: m.set || '', ok: !why, why });
+      }
+      options.sort((a, b) => (b.ok - a.ok) || a.name.localeCompare(b.name, 'ja'));
+      return { length: len, current: stepName(cur) + (cur.mirror ? '（左右逆）' : ''), options };
+    }
+    // put `seq` in place of step si of phrase pi. all: also in the repeats of that part of the
+    // song (they share the steps); otherwise only here.
+    function swap(pi, si, seq, all = true) {
+      const ph = phrases[pi];
+      if (!ph || !ph.steps[si]) return false;
+      if (seq.reduce((n, st) => n + beatsOf(st), 0) !== beatsOf(ph.steps[si])) return false;
+      if (!all) ph.steps = ph.steps.slice();
+      ph.steps.splice(si, 1, ...seq.map((st) => Object.assign({}, st)));
+      assemble(false);
+      return true;
+    }
+    result.swapOptions = swapOptions;
+    result.swap = swap;
+    return result;
   }
 
   function stepName(st) {

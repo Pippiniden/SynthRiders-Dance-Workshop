@@ -50,6 +50,17 @@
   tr.now td { background: var(--accent-soft); }
   td.t { font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; color: var(--accent); }
   .tag { white-space: nowrap; display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; color: #fff; }
+  .parts .part { font: inherit; font-size: 13px; margin: 1px 4px 1px 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: #fff; display: inline-block; }
+  .parts button.part { cursor: pointer; }
+  .parts button.part:hover, .parts .part.on { border-color: var(--accent); background: #fff4ec; }
+  .parts span.part { color: var(--muted); border-style: dashed; }
+  .swaprow td { background: #fafafa; }
+  .swap .head { margin-bottom: 4px; }
+  .swap .all { display: block; margin: 2px 0 6px; font-size: 13px; }
+  .swap .opts > div { margin: 3px 0; }
+  .swap .g { display: inline-block; width: 4.5em; font-size: 12px; color: var(--muted); }
+  .swap .opts button { font: inherit; font-size: 13px; margin: 1px 3px 1px 0; padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+  .swap .opts button:hover { border-color: var(--accent); }
   .msgs { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
   .msgs li.warn { color: var(--warn); }
   .stats { font-size: 13px; color: var(--muted); }
@@ -161,7 +172,7 @@
     </div>
     <div class="result">
       <div>
-        <div class="table"><table><thead><tr><th>時刻</th><th>区間</th><th>動き</th></tr></thead><tbody id="rows"></tbody></table></div>
+        <div class="table"><table><thead><tr><th>時刻</th><th>区間</th><th>動き（押すと入れ替え）</th></tr></thead><tbody id="rows"></tbody></table></div>
         <ul id="msgs" class="msgs"></ul>
       </div>
       <div>

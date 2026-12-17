@@ -18,6 +18,8 @@
     seed: 1,
     results: {},           // difficulty -> { scale, notes, comp, objects, problems }
     tab: null,
+    edits: {},             // difficulty -> parts swapped by hand: [{ start, si, steps, all }]
+    open: null,            // the step whose swap list is shown: { pi, si }
   };
 
   // ---- settings ------------------------------------------------------------------
@@ -77,7 +79,7 @@
   }
   markRows();
   $('#walls').addEventListener('change', schedule);
-  $('#btnSeed').addEventListener('click', () => { state.seed++; $('#seedOut').textContent = state.seed; schedule(); });
+  $('#btnSeed').addEventListener('click', () => { state.seed++; state.edits = {}; $('#seedOut').textContent = state.seed; schedule(); });
 
   // ---- loading -----------------------------------------------------------------------
   const setStatus = (text, p) => { $('#status').textContent = text; if (p != null) $('#prog').style.width = `${(p * 100).toFixed(1)}%`; };
@@ -188,16 +190,66 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, st.limits);
       const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2 }, perDiff(diff)));
-      const objects = L.toObjects([comp.item], scale, phaseTick);
-      const notes = pl.notes.slice();
-      if (objects.pulled) notes.push(`上限の外に出るノーツ ${objects.pulled} 個を、体の中心へ寄せました（斜めの上限と、両手を反対に伸ばすところ）`);
-      results[diff] = { scale, notes, comp, objects, problems: L.checkWalls(objects) };
+      // parts swapped by hand stay, where the same spot still has a part of the same length
+      const kept = [];
+      for (const e of state.edits[diff] || []) {
+        const pi = comp.phrases.findIndex((ph) => ph.start === e.start && ph.kind !== 'rest');
+        if (pi >= 0 && comp.swap(pi, e.si, e.steps, e.all)) kept.push(e);
+      }
+      state.edits[diff] = kept;
+      results[diff] = finish({ scale, base: pl.notes, comp, phaseTick });
     }
     if (v !== version) return;
     state.results = results;
     if (!results[state.tab]) state.tab = st.diffs[0] || null;
     setStatus(st.diffs.length ? '譜面ができました。' : '難易度を1つ以上選んでください。');
     renderTabs(); renderResult(); renderDiffRows();
+  }
+
+  // objects and checks of a composed map (again after a part is swapped)
+  function finish(r) {
+    r.objects = L.toObjects([r.comp.item], r.scale, r.phaseTick);
+    r.notes = r.base.slice();
+    if (r.objects.pulled) r.notes.push(`上限の外に出るノーツ ${r.objects.pulled} 個を、体の中心へ寄せました（斜めの上限と、両手を反対に伸ばすところ）`);
+    r.problems = L.checkWalls(r.objects);
+    return r;
+  }
+
+  // ---- swapping a part by hand --------------------------------------------------------
+  const GROUP_JA = { hit: '突き出す', circle: '回す', trace: 'なぞる' };
+  function swapPanel(r, pi, si) {
+    const ph = r.comp.phrases[pi];
+    const o = r.comp.swapOptions(pi, si);
+    const box = document.createElement('div'); box.className = 'swap';
+    if (!o) { box.textContent = 'この部分は入れ替えられません（壁・休み）。'; return box; }
+    const shared = r.comp.phrases.some((q, i) => i !== pi && q.steps === ph.steps);
+    const ok = o.options.filter((x) => x.ok), ng = o.options.length - ok.length;
+    box.innerHTML = `<div class="head">「${o.current}」（${o.length * r.comp.danceStep}拍）と入れ替える動き：${ok.length} 個` +
+      (ng ? `<span class="hint">（ほかに ${ng} 個は前後の動きとつながらない・速すぎるので外しました）</span>` : '') + '</div>' +
+      (shared ? '<label class="all"><input type="checkbox" checked> 曲の同じ部分（くり返し）もまとめて変える</label>' : '');
+    const list = document.createElement('div'); list.className = 'opts';
+    for (const g of ['hit', 'circle', 'trace']) {
+      const items = ok.filter((x) => x.group === g);
+      if (!items.length) continue;
+      const row = document.createElement('div');
+      row.innerHTML = `<span class="g">${GROUP_JA[g]}</span>`;
+      for (const x of items) {
+        const b = document.createElement('button');
+        b.textContent = x.name + (x.set === 'onehand' ? ' ✋' : '');
+        b.addEventListener('click', () => {
+          const all = shared ? box.querySelector('.all input').checked : true;
+          if (!r.comp.swap(pi, si, x.steps, all)) return;
+          (state.edits[state.tab] = state.edits[state.tab] || []).push({ start: ph.start, si, steps: x.steps, all });
+          finish(r); state.open = null;
+          renderResult(); renderDiffRows();
+        });
+        row.appendChild(b);
+      }
+      list.appendChild(row);
+    }
+    box.appendChild(list);
+    if (!ok.length) box.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'ここに収まって前後とつながる動きがありません。' }));
+    return box;
   }
 
   // notes per second between the first and the last note
@@ -242,9 +294,33 @@
       tr.dataset.t = secOfBeat(ph.start);
       tr.dataset.t1 = secOfBeat(ph.start + ph.beats * k);
       const color = cssVar(COLORS[ph.label] || '--rest');
-      tr.innerHTML = `<td class="t">${mmss(+tr.dataset.t)}</td><td><span class="tag" style="background:${color};color:${ph.label === '休み' ? 'var(--muted)' : '#fff'}">${ph.label}</span></td><td>${ph.moves.join('、') || '—'}</td>`;
+      tr.innerHTML = `<td class="t">${mmss(+tr.dataset.t)}</td><td><span class="tag" style="background:${color};color:${ph.label === '休み' ? 'var(--muted)' : '#fff'}">${ph.label}</span></td><td class="parts"></td>`;
       tr.querySelector('.t').addEventListener('click', () => seek(+tr.dataset.t));
+      const cell = tr.querySelector('.parts');
+      const pi = r.comp.phrases.indexOf(ph);
+      ph.steps.forEach((st, si) => {
+        if (st.rest) return;
+        const name = D.moveIndex[st.move] ? D.moveIndex[st.move].name : st.body ? D.bodyIndex[st.body].name : D.poseIndex[st.pose].name;
+        const b = document.createElement(st.body ? 'span' : 'button');
+        b.className = 'part' + (state.open && state.open.pi === pi && state.open.si === si ? ' on' : '');
+        b.textContent = name + (st.mirror ? '（左右逆）' : '');
+        if (!st.body) {
+          b.title = 'クリックで入れ替え';
+          b.addEventListener('click', () => {
+            state.open = state.open && state.open.pi === pi && state.open.si === si ? null : { pi, si };
+            seek(secOfBeat(ph.start));
+            renderResult();
+          });
+        }
+        cell.appendChild(b);
+      });
+      if (!cell.children.length) cell.textContent = '—';
       rows.appendChild(tr);
+      if (state.open && state.open.pi === pi) {
+        const extra = document.createElement('tr'), td = document.createElement('td');
+        td.colSpan = 3; td.appendChild(swapPanel(r, pi, state.open.si)); extra.appendChild(td); extra.className = 'swaprow';
+        rows.appendChild(extra);
+      }
     }
     const o = r.objects, notes = o.filter((x) => !x.wall);
     const rails = notes.filter((x) => x.nodes).length, walls = o.length - notes.length;
@@ -258,6 +334,14 @@
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
     if (!msgs.querySelector('.warn')) add('チェック（頭の前・目の高さ・両手の間隔・速さ・壁のルール）はすべて通りました。');
+    const edits = (state.edits[state.tab] || []).length;
+    if (edits) {
+      const li = document.createElement('li');
+      li.textContent = `手で入れ替えた動き：${edits} か所 `;
+      const b = document.createElement('button'); b.textContent = '元に戻す';
+      b.addEventListener('click', () => { state.edits[state.tab] = []; state.open = null; build(); });
+      li.appendChild(b); msgs.appendChild(li);
+    }
     prepareView(r);
     drawStrip(); drawView();
   }
