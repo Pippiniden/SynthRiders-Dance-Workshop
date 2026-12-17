@@ -26,8 +26,46 @@
   // opposite: the limits in % while the other hand reaches the opposite way (Quest: one hand
   // far out is fine, the body leans that way; both hands far out in opposite directions,
   // above all on rails, cannot lean both ways)
-  const REACH_DEFAULTS = { side: 105, top: 75, bottom: 75, diagUp: 95, diagDown: 85, opposite: 90 };
+  // shoulderY: the shoulder height (cm from the body center), measured with the measuring
+  // map; the first player's limits put it at the body center
+  const REACH_DEFAULTS = { side: 105, top: 75, bottom: 75, diagUp: 95, diagDown: 85, opposite: 90, shoulderY: 0 };
   const OPPOSITE_FROM_CM = 40;   // both hands at least this far from the body center
+  const UP_DOWN_X = 25;          // cm: the up / down reach is measured with the hands this far out
+
+  /*
+   * Each hand reaches around its shoulder, not around the body center: a circle per hand.
+   * The limits (side / top / bottom / diagonals) are measured on the hand's own side, so the
+   * circle mostly matters across the body (the right hand far out on the left).
+   * From the limits (cm): the shoulder height (limits.shoulderY, or else halfway between the
+   * top and bottom reach), its distance from the center (side reach minus the arm), and the
+   * arm: the farthest of the measured points from the shoulder, so the circle never cuts a
+   * spot that was comfortable. Returns { x, y, r } in cm for the right shoulder.
+   */
+  function shoulderOf(limits) {
+    const y = limits.shoulderY != null ? limits.shoulderY : (limits.top - limits.bottom) / 2;
+    const r0 = (limits.top + limits.bottom) / 2;
+    const x = Math.min(40, Math.max(15, limits.side - Math.sqrt(Math.max(0, r0 * r0 - y * y))));
+    const d = limits.diagUp * Math.SQRT1_2;
+    const pts = [[limits.side, 0], [UP_DOWN_X, limits.top], [UP_DOWN_X, -limits.bottom], [d, d]];
+    const r = Math.max(...pts.map(([px, py]) => Math.hypot(px - x, py - y)));
+    return { x, y, r };
+  }
+
+  // the factor (<= 1) that brings a point (grid units) of a hand inside its shoulder's circle,
+  // moving it toward the body center. hand: 'R' / 'L' ('B': both hands must reach it)
+  function armFactor(gx, gy, hand, limits) {
+    const sh = shoulderOf(limits), r = cm(sh.r);
+    const sides = hand === 'B' ? [1, -1] : [hand === 'L' ? -1 : 1];
+    let f = 1;
+    for (const k of sides) {
+      const sx = cm(sh.x) * k, sy = cm(sh.y);
+      if (Math.hypot(gx - sx, gy - sy) <= r) continue;
+      const pp = gx * gx + gy * gy, ps = gx * sx + gy * sy, ss = sx * sx + sy * sy;
+      if (ss >= r * r || pp === 0) continue;            // the center itself is out of reach
+      f = Math.min(f, (ps + Math.sqrt(ps * ps - pp * (ss - r * r))) / pp);
+    }
+    return f;
+  }
 
   // Reach per difficulty, as in the Quest trials (Easy = the reach of the first trial).
   const BASE_SCALES = {
@@ -60,6 +98,9 @@
     }
     return { x, y, dy, notes };
   }
+
+  // the area in front of the face: HEAD, moved to the measured eye height if there is one
+  const headOf = (scale) => (scale && scale.eye != null ? Object.assign({}, HEAD, { y: scale.eye }) : HEAD);
 
   // ---- hand positions ----------------------------------------------------------
   const handTracks = (ex, h) => ex[h].concat(ex.B);
@@ -112,13 +153,16 @@
   /*
    * The checks of the dictionary preview, for an expanded phrase or move.
    * Returns { head, eye, fast, gap, vmax, box } (true = problem; box = extent in grid units).
+   * scale.eye (grid units, optional): the player's eye height, measured with the measuring
+   * map; the head area and the eye band follow it.
    */
   function measure(ex, scale, bpm) {
     const step = 1 / 24, secPerBeat = 60 / bpm;
+    const head = headOf(scale), band = { from: head.y - 0.8, to: head.y + 0.8 };
     const res = { head: false, eye: false, fast: false, gap: false, vmax: 0, box: { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity } };
     const active = { R: new Map(), L: new Map() };
     const on = (h, g, t) => {
-      if (Math.hypot(g[0] - HEAD.x, g[1] - HEAD.y) < HEAD.r) res.head = true;
+      if (Math.hypot(g[0] - head.x, g[1] - head.y) < head.r) res.head = true;
       const b = res.box;
       b.x0 = Math.min(b.x0, g[0]); b.x1 = Math.max(b.x1, g[0]); b.y0 = Math.min(b.y0, g[1]); b.y1 = Math.max(b.y1, g[1]);
       if (active[h]) active[h].set(Math.round(t * 24), g);
@@ -131,7 +175,7 @@
         for (let t = t0; t <= t1 + 1e-9; t += step) {
           const g = D.toGrid(tr, ...D.railAt(tr, t), scale);
           on(h, g, t); n++;
-          if (g[1] >= EYE_BAND.from && g[1] <= EYE_BAND.to) inEye++;
+          if (g[1] >= band.from && g[1] <= band.to) inEye++;
         }
         if (n && inEye / n > EYE_SHARE) res.eye = true;
       }
@@ -207,9 +251,13 @@
     const OTHER = { R: 'L', L: 'R' };
     const pt = (tr, b, x, y, head, hand, t) => {
       let [gx, gy] = D.toGrid(tr, x, y, scale);
-      if (scale.limits && OTHER[hand] && scale.limits.opposite) {
-        const other = handAt(handTracks(ex, OTHER[hand]), t, scale);
-        [gx, gy] = oppositeClamp(gx, gy, other, scale.limits);
+      if (scale.limits && !tr.free) {
+        if (OTHER[hand] && scale.limits.opposite) {
+          const other = handAt(handTracks(ex, OTHER[hand]), t, scale);
+          [gx, gy] = oppositeClamp(gx, gy, other, scale.limits);
+        }
+        const f = armFactor(gx, gy, hand, scale.limits);
+        if (f < 1) { gx *= f; gy *= f; }
       }
       if (head && scale.limits) {
         const [rx, ry] = D.toGrid(tr, x, y, Object.assign({}, scale, { clamp: null }));
@@ -280,7 +328,8 @@
   }
 
   return {
-    GRID_M, HEAD, EYE_BAND, FAST_MS, BASE_SCALES, cm,
+    GRID_M, HEAD, EYE_BAND, FAST_MS, BASE_SCALES, cm, headOf,
     placement, handAt, handTracks, endsOf, measure, toObjects, checkWalls, reachFactor, limitScale, REACH_DEFAULTS,
+    shoulderOf, armFactor,
   };
 });

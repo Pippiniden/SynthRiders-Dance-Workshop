@@ -463,6 +463,9 @@
       desc: '頭上の壁をしゃがんで避ける。手は低い位置で打つ。',
       R: notes([[0, 0.45, -0.85]]), L: 'mirror' },
   ];
+  // The hits of a body move may go beyond the reach limits: the body leans, steps or
+  // squats toward them, so the reach measured standing does not apply (free: true).
+  for (const b of body) for (const h of ['R', 'L']) if (b[h] && b[h] !== 'mirror') b[h].free = true;
 
   // ---- phrases (8 counts) -------------------------------------------------
   // step: { move: id } or { pose: id, beats: n }; mirror: true flips that step.
@@ -650,7 +653,8 @@
       const [px, py] = track.pivot;
       g = [px * scale.x + (x - px) * scale.x, py * scale.y + (y - py) * scale.x + dy];
     } else g = [x * scale.x, y * scale.y + dy];
-    return scale.clamp ? scale.clamp(g[0], g[1]) : g;
+    // free tracks (hits of a lean / squat) are not pulled in by the reach limits
+    return scale.clamp && !(track && track.free) ? scale.clamp(g[0], g[1]) : g;
   }
 
   global.DanceDictionary = {

@@ -238,6 +238,19 @@ function reachGroup(number) {
   };
 }
 
+// The names inside the maps are in English: Synth Riders shows little Japanese (and
+// garbles brackets such as 【】). Keyed by the end of the file name.
+const ENGLISH_TITLES = {
+  poses: 'Poses', hit: 'Hit Moves', circle: 'Circle Moves', trace: 'Trace Moves', phrases: 'Phrases',
+  walls: 'Walls', lesson: 'Para Para Parts', 'parapara-parts': 'Para Para Parts 2', theory: 'Movement Theory',
+  reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps',
+};
+function englishTitle(file) {
+  const key = file.replace(/^trial-\d+-/, '');
+  if (!ENGLISH_TITLES[key]) throw new Error(`no English title for ${file}`);
+  return ENGLISH_TITLES[key];
+}
+
 function buildTimeline(group) {
   const items = [];
   let beat = START_BEAT;
@@ -300,7 +313,7 @@ function main() {
       checkWalls(difficulties[d], `${group.title} ${d}`);
     }
     const meta = {
-      name: `【試作${group.number}】${group.title}`,
+      name: `Trial ${group.number} - ${englishTitle(group.file)}`,
       artist: 'Dance Workshop',
       mapper: 'SynthRiders Dance Workshop',
       bpm,
@@ -318,7 +331,7 @@ function main() {
     fs.writeFileSync(out, zip);
     console.log(`wrote ${out}: ${items.length} items, ends at ${mmss(sec(lastBeat))}, ${difficulties.Normal.length} objects`);
 
-    sheet.push('', `## 試作${group.number}：${group.title}（${group.file}.synth）`, '', group.note, '',
+    sheet.push('', `## 試作${group.number}：${group.title}（${group.file}.synth、ゲーム内では「${meta.name}」）`, '', group.note, '',
       '| 番号 | 時刻 | 内容 |', '|---|---|---|',
       ...items.map((it, i) => `| ${CIRCLED[i] || i + 1} | ${mmss(sec(it.startBeat))} | ${it.label} |`),
       `| | ${mmss(sec(lastBeat))} | 終わり |`);
