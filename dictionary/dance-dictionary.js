@@ -72,6 +72,12 @@
   // a path with sharp corners, as one straight rail per side: every corner is a new
   // rail head, so the player sees where to turn (one long linear rail was hard to read)
   const corners = (points, pivot) => points.slice(1).map((p, i) => shape([points[i], p], pivot, 'linear'));
+  // a circle cut at its four quarter points: each quarter is its own rail, so every
+  // quarter point is a note. times: the 5 times of the quarter points (start .. back to start)
+  function quarterCircle({ cx, cy, r, dir = -1, start = 270, times }) {
+    return times.slice(1).map((t1, i) => shape(circle({ cx, cy, r, beats: t1 - times[i], turns: 0.25,
+      start: start + dir * 90 * i, dir, t0: times[i], stepsPerTurn: 16 }), [cx, cy]));
+  }
 
   // ---- poses (cheer motions) ---------------------------------------------
   // A pose is hit with both hands on one count. Right-lead versions only for
@@ -169,10 +175,12 @@
       desc: '片手が上なら反対の手は下。1拍ごとに入れ替える。',
       R: notes([[0, 0.45, 0.7], [1, 0.45, -0.5], [2, 0.45, 0.7], [3, 0.45, -0.5]]),
       L: notes([[0, -0.45, -0.5], [1, -0.45, 0.7], [2, -0.45, -0.5], [3, -0.45, 0.7]]) },
-    { id: 'clap_open', group: 'hit', name: '手拍子して開く', source: 'parapara', beats: 2, level: 1, energy: 'low',
-      desc: '1拍目で胸の前で手を叩き、2拍目で両手を斜め上に開く。',
-      B: notes([[0, 0, 0]]),
-      R: notes([[1, 0.6, 0.35]]), L: 'mirror' },
+    // A clap is a yellow note with the hands wide apart a beat before (Quest: a yellow note
+    // reached from the previous move only brought the hands together, not a clap).
+    { id: 'clap_open', group: 'hit', name: '開いて手拍子', source: 'parapara', beats: 2, level: 1, energy: 'low',
+      desc: '1拍目で両手を横に大きく開き、2拍目で胸の前で手を叩く。開いてから叩くので、手拍子に見える。',
+      R: notes([[0, 0.65, 0.15]]), L: 'mirror',
+      B: notes([[1, 0, 0]]) },
 
     // 回す（終わりに決めのノーツ）
     { id: 'arm_circle_out', group: 'circle', name: '両腕の外回し', source: 'parapara', beats: 2, level: 2, energy: 'mid',
@@ -282,38 +290,70 @@
     // Yellow notes alone only move both hands together (Quest: did not feel like clapping),
     // so the hands open wide between claps.
     { id: 'clap_moving', group: 'hit', set: 'lesson', name: '場所を変える手拍子', source: 'parapara', beats: 8, level: 1, energy: 'low',
-      desc: '両手を大きく開いてから叩く。叩く場所を左下、右下、右上、左上と変える。2拍で1回。',
-      R: notes([[1, 0.75, -0.45], [3, 0.8, 0.6], [5, 0.8, 0.6], [7, 0.75, -0.45]]),
-      L: notes([[1, -0.75, -0.45], [3, -0.8, 0.6], [5, -0.8, 0.6], [7, -0.75, -0.45]]),
-      B: notes([[0, -0.35, -0.45], [2, 0.35, -0.45], [4, 0.4, 0.62], [6, -0.4, 0.62]]) },
+      desc: '両手を大きく開いてから叩く。叩く場所を左下、右下、右上、左上と変える。2拍で1回（開く→叩く）。',
+      R: notes([[0, 0.75, -0.45], [2, 0.75, -0.45], [4, 0.8, 0.6], [6, 0.8, 0.6]]),
+      L: notes([[0, -0.75, -0.45], [2, -0.75, -0.45], [4, -0.8, 0.6], [6, -0.8, 0.6]]),
+      B: notes([[1, -0.35, -0.45], [3, 0.35, -0.45], [5, 0.4, 0.62], [7, -0.4, 0.62]]) },
 
-    // Candidates from the song pages of the para para lessons (parts only, not their order).
-    // set: 'candidate' keeps them out of the main tool and the trial maps until they are
-    // tried on Quest; the preview shows them. See docs/dictionary.md.
+    // One-hand parts (set: 'onehand'). In the para para lesson pages about 55-60% of the
+    // counts are danced with one hand, answered by the other hand ("then the same on the
+    // left"), against about 25% with both hands; the maps had both hands 60%+ of the time.
+    // Each is the right hand alone; the composer answers it with its mirror (the left hand).
+    // The kinds are the most frequent one-hand words of the pages (Y, open, bring down,
+    // chop, point), each a short part on its own, never a sequence from a song.
+    { id: 'y_up', group: 'hit', set: 'onehand', name: '片手Y', source: 'parapara', beats: 2, level: 1, energy: 'mid',
+      desc: '胸の前から、右手を右斜め上に突き上げる（Yの片側）。左手は休み。',
+      R: notes([[0, 0.3, -0.2], [1, 0.8, 0.8]]) },
+    { id: 'open_one', group: 'trace', set: 'onehand', name: '片手で開く', source: 'parapara', beats: 2, level: 1, energy: 'low',
+      desc: '右手を体の左から右へ、胸の高さで大きく開く（1拍のレール、終わりにノーツ）。左手は休み。',
+      R: rail([[0, -0.25, 0.05], [1, 0.95, 0.2]]) },
+    { id: 'shoulder_drop', group: 'hit', set: 'onehand', name: '肩から降ろす', source: 'parapara', beats: 2, level: 1, energy: 'low',
+      desc: '右手で右肩の前を打ち、右斜め下へ降ろす。左手は休み。',
+      R: notes([[0, 0.25, 0.45], [1, 0.75, -0.6]]) },
+    { id: 'chop_down', group: 'trace', set: 'onehand', name: '片手で振り下ろす', source: 'parapara', beats: 2, level: 2, energy: 'high',
+      desc: '右手を頭の右上から左下へ、1拍で斜めに振り下ろす（レール、終わりにノーツ）。左手は休み。',
+      R: rail([[0, 0.55, 0.75], [1, -0.2, -0.6]]) },
+    { id: 'point_side_low', group: 'hit', set: 'onehand', name: '横と下を指す', source: 'parapara', beats: 2, level: 1, energy: 'mid',
+      desc: '右手で真横を指し、次の拍で右斜め下を指す。左手は休み。',
+      R: notes([[0, 0.95, 0.15], [1, 0.55, -0.7]]) },
+    // "the right hand stays, the left joins": one hand goes, the other follows to the mirror
+    // spot (about 70 times in the pages), then both hands go on together, as the pages
+    // most often do next (bring them down, cross them). Ending apart from the both-hands pose
+    // lets the mirrored answer start somewhere new.
+    { id: 'y_join', group: 'hit', set: 'onehand', name: '右Yから両Yで降ろす', source: 'parapara', beats: 4, level: 1, energy: 'high',
+      desc: '右手を右斜め上に突き上げ、右手はそのまま、次の拍で左手も左斜め上へ（両手でY）。3拍目で両手を斜め下に降ろす。',
+      R: notes([[0, 0.8, 0.8], [2, 0.4, -0.6]]), L: notes([[1, -0.8, 0.8], [2, -0.4, -0.6]]) },
+    { id: 'open_join', group: 'hit', set: 'onehand', name: '右に開いて左も、胸でクロス', source: 'parapara', beats: 4, level: 1, energy: 'low',
+      desc: '右手を真横に開き、右手はそのまま、次の拍で左手も真横に開く。3拍目で両手を胸の前でクロス。',
+      R: notes([[0, 0.95, 0.1], [2, -0.15, 0.0]]), L: notes([[1, -0.95, 0.1], [2, 0.15, 0.0]]) },
+
+    // Candidates (set: 'candidate'): kept out of the main tool until played on Quest.
+    // Trial 8 = para para parts from the song pages (parts only, never their order),
+    // reworked against the playtest rules. Trial 9 = moves from docs/movement-theory.md.
+    // Dropped from the first list (see docs/dictionary.md): 頭上で流す (a rail above the
+    // head is hard to see), ×を描く (a jump with no note between the strokes; the
+    // diagonal strokes are already in 斜めに振り下ろす), 高く回して手拍子 (small fast
+    // circles at head height).
+
+    // -- trial 8: para para parts, reworked --
     { id: 'flow_side', group: 'trace', set: 'candidate', name: '横に流す', source: 'parapara', beats: 4, level: 1, energy: 'low',
-      desc: '右手を体の左から右へ、胸の高さで横にすべらせる（2拍）。次は左手で逆（2拍）。',
+      desc: '右手を体の左から右へ、胸の高さで横にすべらせる（2拍）。次は左手で逆（2拍）。体の中心を横切る道筋。',
       R: rail([[0, -0.35, -0.05], [1, 0.3, 0.05], [2, 0.95, 0.15]]),
       L: rail([[2, 0.35, -0.05], [3, -0.3, 0.05], [4, -0.95, 0.15]]) },
-    { id: 'flow_overhead', group: 'trace', set: 'candidate', name: '頭上で流す', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '右手を左上から右上へ、頭より高い所で弧を描いて流す（2拍）。次は左手で逆（2拍）。',
-      R: rail([[0, -0.45, 0.85], [1, 0.1, 1.0], [2, 0.7, 0.8]]),
-      L: rail([[2, 0.45, 0.85], [3, -0.1, 1.0], [4, -0.7, 0.8]]) },
     { id: 'long_rise', group: 'trace', set: 'candidate', name: '斜めに長く流し上げる', source: 'parapara', beats: 8, level: 1, energy: 'low',
-      desc: '右手を左下から右上へ、8拍かけてゆっくり流す。静かな区間や曲の終わりに。',
-      R: rail([[0, -0.55, -0.7], [4, 0.35, -0.15], [8, 0.9, 0.85]]) },
-    { id: 'wave3_clap', group: 'trace', set: 'candidate', name: '波3つで手拍子', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '右手で左から右へ波を3つ描き、4拍目に体の右で手を叩く（黄色）。3拍動いて1拍で決める。',
-      R: shape(wave({ x0: -0.3, x1: 0.7, y: -0.3, amp: 0.18, beats: 2.5, cycles: 3, steps: 12 }), [0.2, -0.3]),
-      B: notes([[3, 0.55, -0.15]]) },
+      desc: '右手を左下から右上へ、8拍かけてゆっくり流す。静かな区間や曲の終わりに。終わりは頭より低めの斜め上。',
+      R: rail([[0, -0.55, -0.7], [4, 0.3, -0.1], [8, 0.85, 0.7]]) },
+    { id: 'wave2_clap', group: 'trace', set: 'candidate', name: '波2つで手拍子', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+      desc: '右手で左から右へ大きな波を2つ描き（2拍半）、その間に左手は左へ開いておく（3拍目）。4拍目に両手を寄せて体の右寄りで叩く（黄色）。動いて、開いて、叩く。元は波3つだが、小さい波は読めないので2つにして大きくした。',
+      R: shape(wave({ x0: -0.3, x1: 0.75, y: -0.3, amp: 0.25, beats: 2.5, cycles: 2, steps: 16 }), [0.22, -0.3]),
+      L: notes([[2, -0.5, 0.1]]),
+      B: notes([[3, 0.25, -0.05]]) },
     { id: 'draw_z', group: 'trace', set: 'candidate', name: 'Zを描く', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '右手で左上→右上（2拍）、右上→左下（1拍）、左下→右下（1拍）。角ごとにノーツ。',
-      R: corners([[0, -0.3, 0.95], [2, 0.8, 0.95], [3, -0.3, -0.4], [4, 0.8, -0.4]], undefined) },
+      desc: '右手で左上→右上（1拍半）、右上→左下（1拍）、左下→右下（1拍）。角ごとにノーツ。頭の前を通らないよう体の右半分に描き、上の線は肩の高さ（目の高さのレールは見えにくかった）。',
+      R: corners([[0, 0.25, 0.2], [1.5, 1.0, 0.2], [2.5, 0.25, -0.65], [3.5, 1.0, -0.65]]) },
     { id: 'draw_triangle', group: 'hit', set: 'candidate', name: '三角を描く', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '右手で上→左下→右下→上と、1拍ずつ三角の角を叩く。',
-      R: notes([[0, 0.4, 1.0], [1, -0.1, -0.45], [2, 0.95, -0.45], [3, 0.4, 1.0]]) },
-    { id: 'draw_x', group: 'trace', set: 'candidate', name: '×を描く', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '右手で左上から右下へ（1拍）、右上から左下へ（1拍）、交差する斜めの線を2本描く。',
-      R: [rail([[0, 0.05, 0.95], [1, 0.9, -0.35]], 'linear'), rail([[2, 0.9, 0.95], [3, 0.05, -0.35]], 'linear')] },
+      desc: '右手で上→左下→右下→上と、1拍ずつ三角の角を叩く。線は引かず、角のノーツだけで形を伝える。',
+      R: notes([[0, 0.4, 0.85], [1, -0.1, -0.45], [2, 0.95, -0.45], [3, 0.4, 0.85]]) },
     { id: 'draw_heart', group: 'trace', set: 'candidate', name: '両手でハートを描く', source: 'parapara', beats: 4, level: 2, energy: 'mid',
       desc: '両手を胸の中央から外へ広げて上に弧を描き、下の中央へ寄せる。左右反転のレール。',
       R: rail([[0, 0.1, 0.1], [0.75, 0.35, 0.45], [1.5, 0.7, 0.25], [2.25, 0.6, -0.2], [3, 0.3, -0.55], [3.5, 0.12, -0.8]]),
@@ -329,50 +369,78 @@
           shape(circle({ cx: -0.1, cy: -0.35, r: 0.28, beats: 1.5, start: 270, dir: 1, t0: 2 }), [-0.1, -0.35])],
       L: [shape(circle({ cx: 0.1, cy: -0.35, r: 0.28, beats: 1.5, start: 270, dir: -1 }), [0.1, -0.35]),
           shape(circle({ cx: -0.6, cy: -0.35, r: 0.28, beats: 1.5, start: 270, dir: 1, t0: 2 }), [-0.6, -0.35])] },
-    { id: 'overhead_lasso', group: 'circle', set: 'candidate', name: '高く回して手拍子', source: 'parapara', beats: 4, level: 3, energy: 'mid',
-      desc: '右手を肩の上で2周回し（3拍）、4拍目に手を叩く（黄色）。元は頭の上で回す動き。',
-      R: shape(circle({ cx: 0.6, cy: 0.6, r: 0.3, beats: 2.5, turns: 2, start: 270, dir: -1 }), [0.6, 0.6]),
-      B: notes([[3, 0.35, -0.1]]) },
     { id: 'diag_alt_112', group: 'hit', set: 'candidate', name: '斜めに交互（1・1・2）', source: 'parapara', beats: 4, level: 1, energy: 'mid',
       desc: '右手が右上・左手が左下 → 逆 → 戻して2拍止める。「交互に上下」の斜め版で、リズムが1・1・2。',
       R: notes([[0, 0.7, 0.75], [1, 0.6, -0.6], [2, 0.7, 0.75]]),
       L: notes([[0, -0.6, -0.6], [1, -0.7, 0.75], [2, -0.6, -0.6]]) },
     { id: 'open_3steps', group: 'hit', set: 'candidate', name: '3段で開く', source: 'parapara', beats: 4, level: 1, energy: 'low',
-      desc: '胸の前で合わせる（黄色）→ 肩幅 → いっぱいまで広げる、を1拍ずつ。最後は1拍止める。',
-      B: notes([[0, 0, -0.1]]),
-      R: notes([[1, 0.35, -0.05], [2, 0.95, 0.05]]),
-      L: 'mirror' },
+      desc: '斜め下に開く → 胸の前で手を叩く（黄色）→ 肩幅 → いっぱいまで広げる、を1拍ずつ。開いてから叩くので手拍子に見える。',
+      R: notes([[0, 0.7, -0.5], [2, 0.35, -0.05], [3, 0.95, 0.05]]),
+      L: 'mirror',
+      B: notes([[1, 0, -0.1]]) },
     { id: 'cross_rise', group: 'hit', set: 'candidate', name: '反対側から斜め上へ', source: 'parapara', beats: 2, level: 2, energy: 'mid',
       desc: '右手を左胸の前から右斜め上へ振り上げる。体の中心線を越える。元は反対の肩からだが、頭の前を避けて低くした。',
       R: rail([[0, -0.4, -0.45], [1, 0.85, 0.8]], 'linear') },
     { id: 'point_opposite', group: 'hit', set: 'candidate', name: '対角を指す', source: 'parapara', beats: 4, level: 1, energy: 'mid',
       desc: '右手で右斜め上を指し（2拍）、次に左斜め下を指す（2拍）。体の中心を通る長い線を折り返す。',
       R: notes([[0, 0.85, 0.8], [2, -0.5, -0.7]]) },
-    { id: 'cross_strike_down', group: 'hit', set: 'candidate', name: '横切って斜め下へ', source: 'parapara', beats: 2, level: 2, energy: 'high',
-      desc: '右手を左下へ、左手を右下へ、1拍ずつ打ち下ろす。腕が体の前で交差する。',
-      R: notes([[0, -0.55, -0.65]]),
-      L: notes([[1, 0.55, -0.65]]) },
-    { id: 'cross_high', group: 'hit', set: 'candidate', name: '斜め上で交差', source: 'parapara', beats: 2, level: 3, energy: 'mid',
-      desc: '右手を左斜め上へ、左手を右斜め上へ、1拍ずつ出す。腕が頭の上で交差する（腕が顔の前を通るので、見えにくさを確かめる）。',
-      R: notes([[0, -0.6, 0.9]]),
-      L: notes([[1, 0.6, 0.9]]) },
+    { id: 'cross_strike_down', group: 'hit', set: 'candidate', name: '横切って斜め下へ', source: 'parapara', beats: 4, level: 2, energy: 'high',
+      desc: '右手を左下へ、左手を右下へ、1拍ずつ打ち下ろして腕を交差し、3拍目で両手を外へ開く（1・1・2）。開かないと、左右反転したときに同じ場所を叩き直すことになる。',
+      R: notes([[0, -0.55, -0.65], [2, 0.85, -0.2]]),
+      L: notes([[1, 0.55, -0.65], [2, -0.85, -0.2]]) },
+    { id: 'cross_high', group: 'hit', set: 'candidate', name: '斜め上で交差', source: 'parapara', beats: 4, level: 3, energy: 'mid',
+      desc: '右手を左斜め上へ、左手を右斜め上へ、1拍ずつ出して頭の上で交差し、3拍目で両手を外へ開く（1・1・2）。腕が顔の前を横切るので少し低くした（見えにくさを確かめる）。',
+      R: notes([[0, -0.55, 0.8], [2, 0.85, 0.45]]),
+      L: notes([[1, 0.55, 0.8], [2, -0.85, 0.45]]) },
     { id: 'cross_open_high', group: 'hit', set: 'candidate', name: '頭上で交差して開く', source: 'parapara', beats: 2, level: 1, energy: 'mid',
       desc: '頭の上で手首を交差し、次の拍で斜め上に開く。「交差して開く」の高い版。',
-      R: notes([[0, -0.12, 1.0], [1, 0.75, 0.8]]),
+      R: notes([[0, -0.12, 0.95], [1, 0.75, 0.8]]),
       L: 'mirror' },
     { id: 'clap_high_down', group: 'trace', set: 'candidate', name: '頭上で手拍子して下ろす', source: 'parapara', beats: 4, level: 1, energy: 'mid',
-      desc: '頭の上で手を叩き、合わせたまま外へ弧を描いて胸の前まで下ろす（黄色のレール）。元は顔の前を下ろすが、頭の前を避けて横に逃がした。',
-      B: [notes([[0, 0.05, 1.0]]), rail([[1, 0.05, 1.0], [2, 0.55, 0.5], [3, 0.25, -0.3]])] },
+      desc: '両手を頭の上で開き、次の拍で頭の上で手を叩く。合わせたまま外へ弧を描いて胸の前まで下ろす（黄色のレール）。手拍子がレールの始まりを兼ねる（同じ場所で2回叩かない）。',
+      R: notes([[0, 0.55, 0.8]]), L: 'mirror',
+      B: rail([[1, 0.05, 0.95], [2.25, 0.55, 0.45], [3.5, 0.25, -0.3]]) },
     { id: 'low_join_rise', group: 'trace', set: 'candidate', name: '下で合わせて振り上げる', source: 'parapara', beats: 4, level: 2, energy: 'high',
       desc: '両手を体の下で合わせ、ゆっくり動き出してから右上まで一気に振り上げる（黄色のレール）。溜めてから長く動く。',
-      B: rail([[0, 0, -0.8], [1, 0.15, -0.75], [2.5, 0.7, 0.2], [3.5, 0.4, 1.0]]) },
+      B: rail([[0, 0, -0.8], [1, 0.15, -0.72], [2.75, 0.7, 0.25], [3.5, 0.45, 0.85]]) },
     { id: 'knee_shoulder', group: 'hit', set: 'candidate', name: '膝と肩', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '両手で膝の高さを叩き、次に肩の高さを叩く。2回。上下に大きく動き、膝を曲げることになる。',
-      R: notes([[0, 0.4, -1.1], [1, 0.35, 0.2], [2, 0.4, -1.1], [3, 0.35, 0.2]]),
+      desc: '両手で低い所（膝の上あたり）を叩き、次に肩の高さを叩く。2回。下の上限に収まるよう、膝そのものより少し高くした。',
+      R: notes([[0, 0.4, -0.95], [1, 0.35, 0.2], [2, 0.4, -0.95], [3, 0.35, 0.2]]),
       L: 'mirror' },
     { id: 'pendulum', group: 'trace', set: 'candidate', name: '振り子', source: 'parapara', beats: 4, level: 2, energy: 'mid',
       desc: '両手をそろえて、左上から下を通って右上へ振る（黄色のレール）。元は横に移動しながら手を下ろして上げる動き。',
       B: rail([[0, -0.8, 0.5], [1.5, 0, -0.65], [3, 0.8, 0.5]]) },
+
+    // -- trial 9: from docs/movement-theory.md --
+    // poi: the two missing timings of two-hand circles (same direction; together / split).
+    // Mirrored circles (opposite direction) are already 両腕の外回し and 大きな交互回し.
+    { id: 'poi_same_together', group: 'circle', set: 'candidate', name: '両手を同じ向きに回す', source: 'poi', beats: 2, level: 2, energy: 'mid',
+      desc: '両腕で同じ大きさの円を、同じ向き（どちらも時計回り）に同時に回す。両手の間隔は変わらない。',
+      R: shape(circle({ cx: 0.6, cy: 0.05, r: 0.38, beats: 2, start: 270, dir: -1 }), [0.6, 0.05]),
+      L: shape(circle({ cx: -0.6, cy: 0.05, r: 0.38, beats: 2, start: 270, dir: -1 }), [-0.6, 0.05]) },
+    { id: 'poi_same_split', group: 'circle', set: 'candidate', name: '同じ向きで半周ずらす', source: 'poi', beats: 2, level: 3, energy: 'mid',
+      desc: '両腕を同じ向き（時計回り）に回すが、左手は半周先から。片手が上のとき、もう片手は下。',
+      R: shape(circle({ cx: 0.6, cy: 0.05, r: 0.38, beats: 2, start: 270, dir: -1 }), [0.6, 0.05]),
+      L: shape(circle({ cx: -0.6, cy: 0.05, r: 0.38, beats: 2, start: 90, dir: -1 }), [-0.6, 0.05]) },
+    // conducting: the beat points (ictus) are notes, the rebound between them is the rail.
+    // 3/4 time is left out: it does not fit 4/4 songs.
+    { id: 'conduct_2', group: 'trace', set: 'candidate', name: '指揮（2拍子）', source: 'conducting', beats: 2, level: 1, energy: 'mid',
+      desc: '1拍目に下へ打ち、外へ弧を描いて跳ね上がり、2拍目は上で止める。左手は鏡写し。',
+      R: rail([[0, 0.35, -0.45], [0.5, 0.65, -0.1], [1, 0.5, 0.45]]),
+      L: 'mirror' },
+    { id: 'conduct_4', group: 'trace', set: 'candidate', name: '指揮（4拍子）', source: 'conducting', beats: 4, level: 2, energy: 'mid',
+      desc: '下 → 内 → 外 → 上の4点を1拍ずつ打つ。点と点の間は跳ね返りの弧。左手は鏡写しなので、2拍目は両手が胸の前に寄る。',
+      R: [rail([[0, 0.35, -0.45], [0.5, 0.32, -0.12], [1, 0.18, -0.3]]),
+          rail([[1, 0.18, -0.3], [1.5, 0.5, -0.02], [2, 0.88, -0.25]]),
+          rail([[2, 0.88, -0.25], [2.5, 0.82, 0.15], [3, 0.5, 0.5]])],
+      L: 'mirror' },
+    // timing: the same big circle, notes at the four quarter points, two timings
+    { id: 'circle_even', group: 'circle', set: 'candidate', name: '大きな円（等間隔）', source: 'theory', beats: 4, level: 1, energy: 'low',
+      desc: '右腕で大きな円を、下・内・上・外の4点を等間隔（3/4拍ずつ）に叩きながら1周する。「投げる円」と同じ形でタイミングだけが違う。',
+      R: quarterCircle({ cx: 0.55, cy: -0.25, r: 0.42, dir: -1, start: 270, times: [0, 0.75, 1.5, 2.25, 3] }) },
+    { id: 'circle_whip', group: 'circle', set: 'candidate', name: '大きな円（投げる）', source: 'theory', beats: 4, level: 2, energy: 'high',
+      desc: '「等間隔」と同じ円を、ゆっくり振りかぶって（1拍と1/4）、加速して投げる（3/4拍、1/2拍、1/2拍）。',
+      R: quarterCircle({ cx: 0.55, cy: -0.25, r: 0.42, dir: -1, start: 270, times: [0, 1.25, 2, 2.5, 3] }) },
   ];
 
   // ---- body moves (walls) -------------------------------------------------
@@ -468,7 +536,11 @@
         .map((x) => x.points.find((p) => p[0] > t0 + 1e-6))
         .filter(Boolean)
         .sort((a, b) => a[0] - b[0])[0];
-      if (next) {
+      // a rail that runs straight into the next one (same time, same spot: a chain of
+      // rails such as the quarters of a circle) needs no room to move between them
+      const z = tr.points[tr.points.length - 1];
+      const chained = next && tr.kind === 'rail' && sameTime(z[0], next[0]) && samePlace(z, next);
+      if (next && !chained) {
         const limit = next[0] - TRANSITION_BEATS;
         const tooClose = (p) => p[0] > limit + 1e-6 && !(sameTime(p[0], next[0]) && samePlace(p, next));
         const kept = tr.points.filter((p) => !tooClose(p));
@@ -521,6 +593,12 @@
         if (b.wall) out.walls.push({ beat: out.beats, wall: flip ? (MIRROR_WALL[b.wall] || b.wall) : b.wall });
         if (step.beats) res.beats = step.beats;
       } else res = resolveMove(moveIndex[step.move], flip);
+      // stretch: n times slower (a move danced at half speed in a calmer part of the song)
+      if (step.stretch && step.stretch !== 1) {
+        const k = step.stretch;
+        const st = (t) => ({ ...t, points: t.points.map((p) => [p[0] * k, p[1], p[2]]) });
+        res = { ...res, R: res.R.map(st), L: res.L.map(st), B: res.B.map(st), beats: res.beats * k };
+      }
       for (const h of ['R', 'L', 'B']) {
         for (const t of res[h]) out[h].push({ ...t, points: t.points.map((p) => [r3(p[0] + out.beats), p[1], p[2]]) });
       }
@@ -562,13 +640,15 @@
   // Converts a point of a track. Shapes (tracks with a pivot) keep their proportions:
   // the pivot moves with the reach scale, the shape around it uses scale.x both ways.
   // scale.dy (optional) moves everything up or down, in grid units
+  // scale.clamp (optional): (gx, gy) => [gx, gy], keeps points inside the reach limits
   function toGrid(track, x, y, scale = DEFAULT_SCALE) {
     const dy = scale.dy || 0;
+    let g;
     if (track && track.pivot) {
       const [px, py] = track.pivot;
-      return [px * scale.x + (x - px) * scale.x, py * scale.y + (y - py) * scale.x + dy];
-    }
-    return [x * scale.x, y * scale.y + dy];
+      g = [px * scale.x + (x - px) * scale.x, py * scale.y + (y - py) * scale.x + dy];
+    } else g = [x * scale.x, y * scale.y + dy];
+    return scale.clamp ? scale.clamp(g[0], g[1]) : g;
   }
 
   global.DanceDictionary = {

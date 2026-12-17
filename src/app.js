@@ -23,7 +23,7 @@
   // ---- settings ------------------------------------------------------------------
   const sliders = {
     spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`,
-    side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`,
+    side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
     minMove: (v) => `${v} cm`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
@@ -32,13 +32,50 @@
     show();
     el.addEventListener('input', () => { show(); id === 'nudge' ? onTempoChange() : schedule(); });
   }
+  // per-difficulty amount and speed
+  const DIFF_ON = { Easy: true, Normal: true, Hard: true, Expert: false };
+  const opt = (v, text, sel) => `<option value="${v}"${String(sel) === String(v) ? ' selected' : ''}>${text}</option>`;
+  for (const d of C.DIFFICULTIES) {
+    const def = C.DEFAULTS[d], tr = document.createElement('tr');
+    tr.dataset.row = d;
+    tr.innerHTML = `<td><label class="chip"><input type="checkbox" data-diff="${d}"${DIFF_ON[d] ? ' checked' : ''}>${d}</label></td>` +
+      `<td><select data-k="countStep">${opt('auto', '自動', def.countStep)}${opt(1, '1拍', def.countStep)}${opt('quiet2', '静かな所だけ2拍', def.countStep)}${opt('loud1', '盛り上がりだけ1拍', def.countStep)}${opt(2, '2拍', def.countStep)}</select> <span class="hint" data-auto></span></td>` +
+      `<td><select data-k="phraseRest">${opt(0, 'なし', def.phraseRest)}${opt(1, '1カウント', def.phraseRest)}${opt(2, '2カウント', def.phraseRest)}${opt(4, '4カウント', def.phraseRest)}</select></td>` +
+      `<td><select data-k="maxHandSpeed">${[2, 3, 4, 5, 6].map((v) => opt(v, v + ' m/秒', def.maxHandSpeed)).join('')}</select></td>` +
+      `<td class="num" data-nps>—</td>`;
+    $('#diffRows').appendChild(tr);
+    tr.querySelectorAll('select').forEach((el) => el.addEventListener('change', schedule));
+  }
+  const perDiff = (d) => {
+    const tr = document.querySelector(`[data-row="${d}"]`), get = (k) => tr.querySelector(`[data-k="${k}"]`).value;
+    const cs = get('countStep');
+    return { countStep: cs === 'auto' || C.MIXED[cs] != null ? cs : +cs, phraseRest: +get('phraseRest'), maxHandSpeed: +get('maxHandSpeed') };
+  };
+  // "the last comfortable step of the reach trial (trial 10)" -> the limit in cm.
+  // Same steps as tools/make-trial.js (REACH_DIRS).
+  const REACH_STEPS = {
+    side: [60, 75, 90, 105, 120, 135], diagUp: [50, 65, 80, 95, 110, 125], top: [30, 45, 60, 75, 90, 105],
+    diagDown: [40, 55, 70, 85, 100, 115], bottom: [30, 45, 60, 75, 90, 105],
+  };
+  for (const [id, steps] of Object.entries(REACH_STEPS)) {
+    const sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id);
+    sel.innerHTML = '<option value="">—</option>' + steps.map((v, i) => `<option value="${v}">${i + 1}番目（${v}cm）</option>`).join('');
+    const sync = () => { sel.value = steps.includes(+el.value) ? el.value : ''; };
+    sync();
+    el.addEventListener('input', sync);
+    sel.addEventListener('change', () => { if (!sel.value) return; el.value = sel.value; el.dispatchEvent(new Event('input')); });
+  }
   const settings = () => ({
     diffs: [...document.querySelectorAll('[data-diff]')].filter((c) => c.checked).map((c) => c.dataset.diff),
     adjust: { spread: $('#spread').value / 100, height: $('#height').value / 100, lift: +$('#lift').value },
-    limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value },
+    limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
   });
-  document.querySelectorAll('[data-diff]').forEach((c) => c.addEventListener('change', schedule));
+  document.querySelectorAll('[data-diff]').forEach((c) => c.addEventListener('change', () => { markRows(); schedule(); }));
+  function markRows() {
+    document.querySelectorAll('[data-row]').forEach((tr) => tr.classList.toggle('off', !tr.querySelector('[data-diff]').checked));
+  }
+  markRows();
   $('#walls').addEventListener('change', schedule);
   $('#btnSeed').addEventListener('click', () => { state.seed++; $('#seedOut').textContent = state.seed; schedule(); });
 
@@ -149,16 +186,35 @@
       await tick();
       if (v !== version) return;
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
-      const scale = { x: pl.x, y: pl.y, dy: pl.dy };
-      const comp = C.compose(song, { difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2 });
+      const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, st.limits);
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2 }, perDiff(diff)));
       const objects = L.toObjects([comp.item], scale, phaseTick);
-      results[diff] = { scale, notes: pl.notes, comp, objects, problems: L.checkWalls(objects) };
+      const notes = pl.notes.slice();
+      if (objects.pulled) notes.push(`上限の外に出るノーツ ${objects.pulled} 個を、体の中心へ寄せました（斜めの上限と、両手を反対に伸ばすところ）`);
+      results[diff] = { scale, notes, comp, objects, problems: L.checkWalls(objects) };
     }
     if (v !== version) return;
     state.results = results;
     if (!results[state.tab]) state.tab = st.diffs[0] || null;
     setStatus(st.diffs.length ? '譜面ができました。' : '難易度を1つ以上選んでください。');
-    renderTabs(); renderResult();
+    renderTabs(); renderResult(); renderDiffRows();
+  }
+
+  // notes per second between the first and the last note
+  function notesPerSecond(r) {
+    const ticks = r.objects.filter((o) => !o.wall).map((o) => o.head.tick);
+    if (ticks.length < 2) return 0;
+    const sec = (Math.max(...ticks) - Math.min(...ticks)) / W.TICKS_PER_BEAT * 60 / state.grid.bpm;
+    return sec > 0 ? ticks.length / sec : 0;
+  }
+  function renderDiffRows() {
+    for (const d of C.DIFFICULTIES) {
+      const tr = document.querySelector(`[data-row="${d}"]`), r = state.results[d];
+      tr.querySelector('[data-nps]').textContent = r ? notesPerSecond(r).toFixed(1) : '—';
+      const auto = tr.querySelector('[data-auto]');
+      const STEP_JA = { quiet2: '静かな所だけ2拍', loud1: '盛り上がりだけ1拍' };
+      auto.textContent = r && r.comp.settings.countStep === 'auto' ? `（${STEP_JA[r.comp.settings.step] || r.comp.danceStep + '拍'}）` : '';
+    }
   }
 
   function renderTabs() {
@@ -192,15 +248,16 @@
     }
     const o = r.objects, notes = o.filter((x) => !x.wall);
     const rails = notes.filter((x) => x.nodes).length, walls = o.length - notes.length;
-    $('#stats').textContent = `ノーツ ${notes.length}（うちレール ${rails}）・壁 ${walls}・BPM ${state.grid.bpm}` +
+    $('#stats').textContent = `ノーツ ${notes.length}（うちレール ${rails}）・1秒あたり ${notesPerSecond(r).toFixed(1)}・壁 ${walls}・BPM ${state.grid.bpm}` +
       (k > 1 ? '（2拍で1カウント）' : '') +
       `・届く範囲 横${Math.round(r.scale.x * 13.65)}cm×縦${Math.round(r.scale.y * 13.65)}cm`;
     const msgs = $('#msgs'); msgs.innerHTML = '';
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
     for (const n of r.notes) add(n, 'warn');
     for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
+    if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
-    if (!msgs.children.length) add('チェック（頭の前・目の高さ・両手の間隔・速さ・壁のルール）はすべて通りました。');
+    if (!msgs.querySelector('.warn')) add('チェック（頭の前・目の高さ・両手の間隔・速さ・壁のルール）はすべて通りました。');
     prepareView(r);
     drawStrip(); drawView();
   }
@@ -244,8 +301,13 @@
     // limits
     const st = settings();
     g.strokeStyle = 'rgba(255,255,255,.18)'; g.setLineDash([6, 6]); g.lineWidth = 1.5;
-    const sx = L.cm(st.limits.side), ty = L.cm(st.limits.top), by = L.cm(st.limits.bottom);
-    g.strokeRect(px(-sx), py(ty), sx * 2 * U, (ty + by) * U);
+    // the reach limits: a box with its corners cut by the diagonal limits
+    const lm = st.limits, sx = L.cm(lm.side), ty = L.cm(lm.top), by = L.cm(lm.bottom);
+    const du = L.cm(lm.diagUp) * Math.SQRT2, dd = L.cm(lm.diagDown) * Math.SQRT2;
+    const ux = Math.min(sx, Math.max(0, du - ty)), uy = Math.min(ty, Math.max(0, du - sx));
+    const lx = Math.min(sx, Math.max(0, dd - by)), ly = Math.min(by, Math.max(0, dd - sx));
+    const oct = [[-ux, ty], [ux, ty], [sx, uy], [sx, -ly], [lx, -by], [-lx, -by], [-sx, -ly], [-sx, uy]];
+    g.beginPath(); oct.forEach(([x, y], i) => (i ? g.lineTo(px(x), py(y)) : g.moveTo(px(x), py(y)))); g.closePath(); g.stroke();
     g.beginPath(); g.arc(px(L.HEAD.x), py(L.HEAD.y), L.HEAD.r * U, 0, Math.PI * 2); g.stroke();
     g.setLineDash([]);
     if (!viewData) return;

@@ -169,7 +169,73 @@ function trialGroups() {
       return { ...it, label: `${it.label}　[${groupName[m.group]}]` };
     }),
   });
+  // candidates: each move, then the same move mirrored ("then the same on the left"),
+  // the way the main tool uses them
+  const withMirror = (m) => {
+    const reps = Math.max(1, Math.round(8 / m.beats));
+    const steps = Array.from({ length: reps }, (_, i) => ({ move: m.id, mirror: i % 2 === 1 }));
+    return { label: `${m.name}${reps > 1 ? `（左右交互に${reps}回）` : ''}　[${groupName[m.group]}]`, steps };
+  };
+  const candidates = D.moves.filter((m) => m.set === 'candidate');
+  groups.push({
+    file: `trial-${D.groups.length + 5}-parapara-parts`, title: 'パラパラのパーツ2',
+    note: '曲別ページから拾った動きを、試遊の決まりに合わせて直したもの。右でやったら左で反対',
+    items: candidates.filter((m) => m.source === 'parapara').map(withMirror),
+  });
+  groups.push({
+    file: `trial-${D.groups.length + 6}-theory`, title: '動きの考え方',
+    note: 'ポイの両手の円、指揮の型、同じ円をタイミングだけ変えたもの（docs/movement-theory.md）',
+    items: candidates.filter((m) => m.source !== 'parapara').map(withMirror),
+  });
+  groups.push(reachGroup(D.groups.length + 7));
+  // one-hand parts (each answered by the other hand) and the step units inside phrases
+  groups.push({
+    file: `trial-${D.groups.length + 8}-one-hand`, title: '片手のパーツとステップ',
+    note: '片手の動き（右でやったら左で答える）と、フレーズの中に入るステップ（左右に傾ける・しゃがんで伸びる）',
+    items: D.moves.filter((m) => m.set === 'onehand').map(withMirror).concat([
+      { label: 'ステップ：左に傾けて、右に傾ける（2回）', steps: [{ body: 'lean_left', beats: 2 }, { body: 'lean_right', beats: 2 }, { body: 'lean_left', beats: 2 }, { body: 'lean_right', beats: 2 }] },
+      { label: 'ステップ：しゃがんで、伸びてハイV（2回）', steps: [{ body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }, { body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }] },
+    ]),
+  });
   return groups.map((g, i) => ({ ...g, number: i + 1 }));
+}
+
+// Reach test: both hands go out from the ready spot to a target, back, and to the next
+// target a step farther, 6 steps per direction. The player notes the last target that was
+// still comfortable. Positions are in cm from the body center (the same measure as the
+// tool's side / top / bottom limits), the same for every difficulty.
+const REACH_HOME = [20, -15];                    // cm: the ready spot of the right hand
+const REACH_DIRS = [
+  { name: '真横', at: (d) => [d, 0], steps: [60, 75, 90, 105, 120, 135], measure: '横' },
+  { name: '斜め上', at: (d) => [d * 0.71, d * 0.71], steps: [50, 65, 80, 95, 110, 125], measure: '斜め' },
+  { name: '真上（肩幅で）', at: (d) => [25, d], steps: [30, 45, 60, 75, 90, 105], measure: '上' },
+  { name: '斜め下', at: (d) => [d * 0.71, -d * 0.71], steps: [40, 55, 70, 85, 100, 115], measure: '斜め' },
+  { name: '真下（肩幅で）', at: (d) => [25, -d], steps: [30, 45, 60, 75, 90, 105], measure: '下' },
+];
+const REACH_STEP_BEATS = 2;                       // home -> target -> home, 2 beats each
+function reachGroup(number) {
+  const g = (cm) => cm / (L.GRID_M * 100);        // cm -> grid units (used with scale 1)
+  const items = REACH_DIRS.map((dir) => {
+    const R = [[0, g(REACH_HOME[0]), g(REACH_HOME[1])]];
+    dir.steps.forEach((d, i) => {
+      const [x, y] = dir.at(d);
+      const t = (2 * i + 1) * REACH_STEP_BEATS;
+      R.push([t, g(x), g(y)], [t + REACH_STEP_BEATS, g(REACH_HOME[0]), g(REACH_HOME[1])]);
+    });
+    const Lp = R.map(([t, x, y]) => [t, -x, y]);
+    const beats = R[R.length - 1][0] + 1;
+    const where = dir.steps.map((d) => { const [x, y] = dir.at(d); return dir.measure === '斜め' ? `${Math.round(x)}/${Math.round(y)}` : `${Math.abs(dir.measure === '横' ? x : y)}`; });
+    return {
+      label: `${dir.name}：${where.join('・')} cm` + (dir.measure === '斜め' ? '（横/縦）' : ''),
+      ex: { beats, R: [{ kind: 'notes', points: R }], L: [{ kind: 'notes', points: Lp }], B: [] },
+    };
+  });
+  return {
+    file: `trial-${number}-reach`, title: '届く距離の測定', absolute: true,
+    note: '両手を構えの位置から外へ出し、戻ってから少し遠くへ。1方向に6段階で、ノーツは2拍ごと（構え → 1番目 → 構え → 2番目 …）。' +
+      '「何番目まで楽に届いたか」を方向ごとに数えてください。距離は体の中心からで、ツールの「横・上・下の上限」と同じ測り方です。難易度による違いはありません。',
+    items,
+  };
 }
 
 function buildTimeline(group) {
@@ -206,13 +272,18 @@ function main() {
   const phaseTick = Number.isFinite(args.phase) ? args.phase : detectPhase(beatmap);
   const sec = (beat) => (phaseTick / 64 + beat) * 60 / bpm;
   fs.mkdirSync(args.outDir, { recursive: true });
-  const SCALES = Object.fromEntries(Object.entries(BASE_SCALES)
-    .map(([d, s]) => [d, { x: s.x * args.spread, y: s.y * args.spread }]));
+  // the same reach limits as the main tool's defaults (L.REACH_DEFAULTS): notes beyond
+  // them are pulled in toward the body center
+  const SCALES = Object.fromEntries(Object.entries(BASE_SCALES).map(([d, s]) => {
+    const pl = L.placement({ x: s.x * args.spread, y: s.y * args.spread }, {}, L.REACH_DEFAULTS);
+    return [d, L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, L.REACH_DEFAULTS)];
+  }));
 
   const sheet = [
     '# 試作譜面の進行表', '',
     `- 音源：${beatmap.Name}（${beatmap.AudioName}、${mmss(info.duration)}）。BPM ${bpm}`,
     `- 広げ方（--spread）：${args.spread}`,
+    '- 届く範囲の上限（体の中心から）：' + Object.entries(L.REACH_DEFAULTS).map(([k, v]) => `${{ side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }[k]} ${v}cm`).join('、') + '。外に出るノーツは体の中心へ寄せています（試作10を除く）',
     '- 難易度ごとの広さ（体の中心から、横×縦の最大）：' + Object.entries(SCALES).map(([d, s]) => `${d} ${Math.round(s.x * 13.65)}×${Math.round(s.y * 13.65)}cm`).join('、') + '（配置は同じで、広さだけが違います）',
     `- 項目と項目の間は ${REST_BEATS} 拍（約${(REST_BEATS * 60 / bpm).toFixed(1)}秒）空いています。何番目かを数えると特定しやすいです。`,
   ];
@@ -224,7 +295,8 @@ function main() {
     }
     const difficulties = {};
     for (const [d, scale] of Object.entries(SCALES)) {
-      difficulties[d] = toObjects(items, scale, phaseTick);
+      // absolute: positions are already grid units, the same for every difficulty
+      difficulties[d] = toObjects(items, group.absolute ? { x: 1, y: 1, dy: 0 } : scale, phaseTick);
       checkWalls(difficulties[d], `${group.title} ${d}`);
     }
     const meta = {

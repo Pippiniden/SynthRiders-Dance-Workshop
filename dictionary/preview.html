@@ -69,7 +69,7 @@ const D = window.DanceDictionary;
 const GRID_M = 0.1365;
 const HEAD = { x: 0, y: 2, r: 1.5 };      // grid units, provisional
 const REACH = { x: D.DEFAULT_SCALE.x, y: D.DEFAULT_SCALE.y };  // the Normal reach that felt right on Quest
-const SOURCE_JA = { cheer:'チア', parapara:'パラパラ', locking:'ロッキング', popping:'ポッピング', tutting:'タッティング', waacking:'ワッキング', wotagei:'ヲタ芸' };
+const SOURCE_JA = { cheer:'チア', parapara:'パラパラ', locking:'ロッキング', popping:'ポッピング', tutting:'タッティング', waacking:'ワッキング', wotagei:'ヲタ芸', poi:'ポイ', conducting:'指揮', theory:'タイミング' };
 const ENERGY_JA = { low:'静か', mid:'普通', high:'盛り上がり' };
 
 const $ = (id) => document.getElementById(id);
@@ -127,6 +127,7 @@ const EYE_BAND = { from: HEAD.y - 0.8, to: HEAD.y + 0.8 };
 const EYE_SHARE = 0.5;
 const handTracks = (ex, h) => ex[h].concat(ex.B);
 
+const CLAP_OPEN_CM = 60;
 function check(ex, scale, bpm) {
   const res = { head: [], range: [], speed: {}, minGap: Infinity, eye: [] };
   const step = 1 / 48, secPerBeat = 60 / bpm;
@@ -166,12 +167,28 @@ function check(ex, scale, bpm) {
     const b = active.L.get(k);
     if (b) res.minGap = Math.min(res.minGap, Math.hypot(a[0] - b[0], a[1] - b[1]));
   }
+  // claps: a plain yellow note (not the end of a yellow rail) needs the hands wide apart a
+  // beat before, inside the move (Quest: a yellow note reached from the previous move only
+  // brought the hands together)
+  res.claps = [];
+  const railEnds = ex.B.filter((tr) => tr.kind === 'rail').map((tr) => tr.points[tr.points.length - 1][0]);
+  for (const tr of ex.B) {
+    if (tr.kind !== 'notes') continue;
+    for (const p of tr.points) {
+      if (railEnds.some((t) => Math.abs(t - p[0]) < 1e-6)) continue;
+      const t = p[0] - 1;
+      if (t < 0 || !ex.R.length || !ex.L.length) { res.claps.push(`${p[0]}拍（前に開く動きがない）`); continue; }
+      const a = handAt(ex.R, t, scale), b = handAt(ex.L, t, scale);
+      const gap = Math.hypot(a[0] - b[0], a[1] - b[1]) * GRID_M * 100;
+      if (gap < CLAP_OPEN_CM) res.claps.push(`${p[0]}拍（1拍前の両手の間 ${gap.toFixed(0)}cm）`);
+    }
+  }
   const uniq = (a) => [...new Set(a.map((s) => s.split(' ')[0]))];
   res.headHands = uniq(res.head);
   res.rangeHands = uniq(res.range);
   res.fast = Object.values(res.speed).some((v) => v > FAST_MS);
   res.eyeHands = [...new Set(res.eye)];
-  res.warn = res.head.length > 0 || res.range.length > 0 || res.minGap < 1 || res.fast || res.eye.length > 0;
+  res.warn = res.head.length > 0 || res.range.length > 0 || res.minGap < 1 || res.fast || res.eye.length > 0 || res.claps.length > 0;
   return res;
 }
 
@@ -186,7 +203,7 @@ function renderList() {
   for (const it of items) {
     if (it.type !== cur) { cur = it.type; html += `<h2>${SECTION[cur]}</h2>`; }
     const c = check(expand(it, false), s.scale, s.bpm);
-    const tag = it.type === 'phrase' ? `Lv${it.data.level}` : `${SOURCE_JA[it.data.source] || ''} Lv${it.data.level}` + (it.data.set === 'candidate' ? ' 候補' : '');
+    const tag = it.type === 'phrase' ? `Lv${it.data.level}` : `${SOURCE_JA[it.data.source] || ''} Lv${it.data.level}` + (it.data.set === 'candidate' ? ' 候補' : it.data.set === 'onehand' ? ' 片手' : '');
     html += `<div class="item${it === sel ? ' sel' : ''}" data-id="${it.type}:${it.data.id}"><span>${it.data.name}</span>` +
       `<span class="tag">${c.warn ? '<span class="w">⚠ </span>' : ''}${tag}</span></div>`;
   }
@@ -215,6 +232,7 @@ function renderInfo() {
   $('checks').innerHTML =
     row('頭の前を通る', c.head.length ? `あり（${c.headHands.join('・')}）` : 'なし', c.head.length) +
     row('目の高さのレール', c.eye.length ? `あり（${c.eyeHands.join('・')}）` : 'なし', c.eye.length) +
+    row('開かずに叩く手拍子', c.claps.length ? `あり（${c.claps.join('、')}）` : 'なし', c.claps.length) +
     row('確かめた範囲より外', c.range.length ? `あり（${c.rangeHands.join('・')}）` : 'なし', c.range.length) +
     row('両手の最小間隔（ノーツ・レール上）', isFinite(c.minGap) ? `${c.minGap.toFixed(1)}マス（${(c.minGap * GRID_M * 100).toFixed(0)}cm）` : '—', c.minGap < 1) +
     row(`手の最高速度（BPM ${s.bpm}）`, sp + (c.fast ? `（${FAST_MS} m/秒超）` : ''), c.fast);

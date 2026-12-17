@@ -21,6 +21,13 @@
   const FAST_MS = 6;                              // m/s; waack at ~5.5 m/s played fine on Quest
   const MIN_HAND_GAP = 1;                         // grid units between the hands while both are on notes
   const cm = (v) => v / (GRID_M * 100);           // centimetres -> grid units
+  // default reach limits (cm from the body center): the 4th step of the reach trial
+  // (trial 10), which was comfortable on Quest for the first player
+  // opposite: the limits in % while the other hand reaches the opposite way (Quest: one hand
+  // far out is fine, the body leans that way; both hands far out in opposite directions,
+  // above all on rails, cannot lean both ways)
+  const REACH_DEFAULTS = { side: 105, top: 75, bottom: 75, diagUp: 95, diagDown: 85, opposite: 90 };
+  const OPPOSITE_FROM_CM = 40;   // both hands at least this far from the body center
 
   // Reach per difficulty, as in the Quest trials (Easy = the reach of the first trial).
   const BASE_SCALES = {
@@ -90,12 +97,14 @@
       const pts = [];
       for (const tr of handTracks(ex, h)) {
         const a = tr.points[0], z = tr.points[tr.points.length - 1];
-        pts.push([a[0], ...D.toGrid(tr, a[1], a[2], scale)], [z[0], ...D.toGrid(tr, z[1], z[2], scale)]);
+        const rail = tr.kind === 'rail' && tr.points.length > 1;
+        pts.push([a[0], ...D.toGrid(tr, a[1], a[2], scale), false], [z[0], ...D.toGrid(tr, z[1], z[2], scale), rail]);
       }
       pts.sort((a, b) => a[0] - b[0]);
       out.first[h] = pts.length ? { t: pts[0][0], x: pts[0][1], y: pts[0][2] } : null;
       const z = pts[pts.length - 1];
-      out.last[h] = pts.length ? { t: z[0], x: z[1], y: z[2] } : null;
+      // hit: the hand ends on a plain note (not the end of a rail)
+      out.last[h] = pts.length ? { t: z[0], x: z[1], y: z[2], hit: !z[3] } : null;
     }
     return out;
   }
@@ -150,18 +159,74 @@
    * items: [{ startBeat, ex, walls, beatScale? }] -> writer objects in grid units and ticks.
    * beatScale stretches the item's beats (2 = one dance beat every two music beats).
    */
+  /*
+   * The reach limits as an octagon around the body center (cm): side, top, bottom and the
+   * two diagonals (diagUp / diagDown: distance along the 45-degree line). The box of
+   * side / top / bottom alone left its corners far out of reach: at side 105 and top 75 the
+   * corner is 129 cm away, while about 95 cm was comfortable on Quest.
+   * Returns the factor (<= 1) that brings a point (grid units) onto the octagon.
+   */
+  function reachFactor(gx, gy, limits) {
+    const x = Math.abs(gx) * GRID_M * 100, y = gy * GRID_M * 100;
+    let f = 1;
+    const cap = (v, lim) => { if (lim > 0 && v > lim) f = Math.min(f, lim / v); };
+    cap(x, limits.side);
+    cap(y, limits.top);
+    cap(-y, limits.bottom);
+    cap((x + y) / Math.SQRT2, limits.diagUp);
+    cap((x - y) / Math.SQRT2, limits.diagDown);
+    return f;
+  }
+
+  // A scale that keeps every point inside the limits (cm), pulling points beyond them in
+  // toward the body center. Used for composing too, so the checks (same spot, speed) see
+  // the positions the player will get.
+  function limitScale(scale, limits) {
+    if (!limits) return scale;
+    return Object.assign({}, scale, { limits, clamp: (gx, gy) => { const f = reachFactor(gx, gy, limits); return f < 1 ? [gx * f, gy * f] : [gx, gy]; } });
+  }
+
+  // A hand point pulled in further while the other hand reaches the opposite way
+  // (limits.opposite, see REACH_DEFAULTS). other: the other hand at that moment (grid).
+  function oppositeClamp(gx, gy, other, limits) {
+    const pct = limits.opposite;
+    if (!other || !(pct > 0 && pct < 100)) return [gx, gy];
+    const far = cm(OPPOSITE_FROM_CM);
+    if (Math.hypot(gx, gy) < far || Math.hypot(other[0], other[1]) < far) return [gx, gy];
+    if (gx * other[0] + gy * other[1] >= 0) return [gx, gy];        // not opposite ways
+    const k = pct / 100, lim = {};
+    for (const key of ['side', 'top', 'bottom', 'diagUp', 'diagDown']) lim[key] = limits[key] * k;
+    const f = reachFactor(gx, gy, lim);
+    return f < 1 ? [gx * f, gy * f] : [gx, gy];
+  }
+
+  // The count of hits pulled in by the limits of the scale (see limitScale) is objects.pulled.
   function toObjects(items, scale, phaseTick) {
     const tick = (b) => phaseTick + Math.round(b * W.TICKS_PER_BEAT);
-    const pt = (tr, b, x, y) => { const [gx, gy] = D.toGrid(tr, x, y, scale); return { tick: tick(b), x: gx, y: gy }; };
+    let pulled = 0, ex = null;
+    const OTHER = { R: 'L', L: 'R' };
+    const pt = (tr, b, x, y, head, hand, t) => {
+      let [gx, gy] = D.toGrid(tr, x, y, scale);
+      if (scale.limits && OTHER[hand] && scale.limits.opposite) {
+        const other = handAt(handTracks(ex, OTHER[hand]), t, scale);
+        [gx, gy] = oppositeClamp(gx, gy, other, scale.limits);
+      }
+      if (head && scale.limits) {
+        const [rx, ry] = D.toGrid(tr, x, y, Object.assign({}, scale, { clamp: null }));
+        if (Math.hypot(rx - gx, ry - gy) > 1e-6) pulled++;
+      }
+      return { tick: tick(b), x: gx, y: gy };
+    };
     const objects = [];
     for (const it of items) {
       const k = it.beatScale || 1;
       const at = (b) => it.startBeat + b * k;
+      ex = it.ex;
       for (const w of it.walls || []) objects.push({ wall: w.wall, tick: tick(at(w.beat)) });
       for (const hand of ['R', 'L', 'B']) {
         for (const tr of it.ex[hand]) {
           if (tr.kind === 'notes' || tr.points.length < 2) {
-            for (const p of tr.points) objects.push({ hand, head: pt(tr, at(p[0]), p[1], p[2]), nodes: null });
+            for (const p of tr.points) objects.push({ hand, head: pt(tr, at(p[0]), p[1], p[2], true, hand, p[0]), nodes: null });
             continue;
           }
           const t0 = tr.points[0][0], t1 = tr.points[tr.points.length - 1][0];
@@ -179,11 +244,12 @@
             for (let t = t0; t < t1 - 1e-6; t += 0.25) times.push(t);
             times.push(t1);
           }
-          const nodes = times.map((t) => { const [x, y] = D.railAt(tr, t); return pt(tr, at(t), x, y); });
+          const nodes = times.map((t, i) => { const [x, y] = D.railAt(tr, t); return pt(tr, at(t), x, y, i === 0, hand, t); });
           objects.push({ hand, head: nodes[0], nodes: nodes.slice(1) });
         }
       }
     }
+    objects.pulled = pulled;
     return objects;
   }
 
@@ -215,6 +281,6 @@
 
   return {
     GRID_M, HEAD, EYE_BAND, FAST_MS, BASE_SCALES, cm,
-    placement, handAt, handTracks, endsOf, measure, toObjects, checkWalls,
+    placement, handAt, handTracks, endsOf, measure, toObjects, checkWalls, reachFactor, limitScale, REACH_DEFAULTS,
   };
 });
