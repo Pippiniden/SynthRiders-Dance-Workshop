@@ -71,6 +71,12 @@
   .diffs td { vertical-align: middle; }
   .diffs select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   .diffs tr.off td:not(:first-child) { opacity: .4; }
+  .moves summary { cursor: pointer; margin: 8px 0 4px; }
+  .moves .grp { margin: 6px 0; }
+  .moves .grp > b { display: block; font-size: 13px; color: var(--muted); margin-bottom: 2px; }
+  .moves label { display: inline-flex; align-items: center; gap: 3px; margin: 2px 10px 2px 0; font-size: 13px; }
+  .moves label.na { color: #aaa; }
+  .moves .cnt { font-size: 12px; color: var(--muted); min-width: 1.6em; text-align: right; }
   .reach select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   @media (max-width: 820px) { .result { grid-template-columns: 1fr; } #view { max-width: 360px; } }
@@ -86,7 +92,7 @@
     <h2><span class="n">1</span>曲を選ぶ</h2>
     <div class="row">
       <input type="file" id="file" accept=".ogg,.mp3,.wav,audio/*">
-      <span id="fileInfo" class="hint">OGG を推奨します（MP3・WAV がゲームで再生できるかは未確認です）。</span>
+      <span id="fileInfo" class="hint">OGG・MP3 は Quest で再生できることを確かめています（WAV は未確認）。</span>
     </div>
     <div class="bar" style="margin-top:10px"><i id="prog"></i></div>
     <div id="status" class="hint" style="margin-top:4px"></div>
@@ -114,13 +120,28 @@
     <h3 class="sub">難易度ごとの量と速さ</h3>
     <div class="table diffs">
       <table>
-        <thead><tr><th>難易度</th><th>動きの間隔</th><th>最後に構え</th><th>手の速さの上限</th><th class="num">ノーツ／秒</th></tr></thead>
+        <thead><tr><th>難易度</th><th>動きの間隔</th><th>最後に構え</th><th>手の速さの上限</th><th>動きの難しさ</th><th class="num">ノーツ／秒</th></tr></thead>
         <tbody id="diffRows"></tbody>
       </table>
     </div>
     <p class="hint">動きの間隔：「1拍」は拍ごとに次の動き、「2拍」はその半分の量です。「静かな所だけ2拍」「盛り上がりだけ1拍」はその間で、曲の場所によって変えます。「自動」は曲の速さで決めます（Easy は 110 BPM 以上で 2拍。Normal は 130〜164 BPM で「静かな所だけ2拍」、165 BPM 以上で 2拍。Hard・Expert は 165 BPM 以上で 2拍）。<br>
     最後に構え：8カウントのフレーズごとに、最後の数カウントは手を構えに戻して休みます。4カウントにすると動きは半分になります。<br>
-    手の速さの上限：これより速い動きは使わず、動きのつなぎもこの速さに収めます。</p>
+    手の速さの上限：これより速い動きは使わず、動きのつなぎもこの速さに収めます。<br>
+    動きの難しさ：辞書の動きのレベル（1〜4）のどこまでを使うか。初期値は Easy 1・Normal 2・Hard 3・Expert 4 です。</p>
+    <h3 class="sub">使う動き</h3>
+    <div class="grid">
+      <label class="field"><span class="top">突き出す系 <output id="f_hitOut"></output></span><input type="range" id="f_hit" min="0" max="10" step="1" value="5"></label>
+      <label class="field"><span class="top">回す系 <output id="f_circleOut"></output></span><input type="range" id="f_circle" min="0" max="10" step="1" value="5"></label>
+      <label class="field"><span class="top">なぞる系 <output id="f_traceOut"></output></span><input type="range" id="f_trace" min="0" max="10" step="1" value="5"></label>
+      <label class="field"><span class="top">黄色ノーツ（両手を合わせる） <output id="f_yellowOut"></output></span><input type="range" id="f_yellow" min="0" max="10" step="1" value="5"></label>
+      <label class="field"><span class="top">ステップ（壁） <output id="f_wallsOut"></output></span><input type="range" id="f_walls" min="0" max="10" step="1" value="5"></label>
+    </div>
+    <p class="hint">出やすさを 0〜10 で。5 が今までどおり、0 にするとその種類は出ません。</p>
+    <details id="moveList" class="moves">
+      <summary>動きごとのオン・オフと使った回数（<span id="offCount">0</span> 個オフ）</summary>
+      <div class="row" style="margin:6px 0"><button id="btnAllOn">全部オン</button><span class="hint">回数は、結果で選んでいる難易度のものです。灰色はその難易度で使えない動き（レベル・手の速さ）。✋ は片手の動き、● は黄色ノーツのある動き。</span></div>
+      <div id="moves"></div>
+    </details>
     <h3 class="sub">届く範囲（試作10で測った番号から入れる）</h3>
     <div class="row reach">
       <label>真横 <select data-reach="side"></select></label>
@@ -145,7 +166,7 @@
       <label class="field"><span class="top">つなぎの速さ（最高） <output id="maxSpeedOut"></output></span><input type="range" id="maxSpeed" min="2" max="6" step="0.5" value="4"></label>
     </div>
     <div class="row" style="margin-top:12px">
-      <label class="chip"><input type="checkbox" id="walls" checked>壁を入れる（盛り上がりの前、Normal 以上）</label>
+      <label class="chip"><input type="checkbox" id="walls" checked>壁（ステップ）を入れる（Normal 以上）</label>
       <span>パターン <b id="seedOut">1</b></span>
       <button id="btnSeed">別のパターンにする</button>
     </div>

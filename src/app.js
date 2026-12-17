@@ -26,6 +26,8 @@
   const sliders = {
     spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`,
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
+    f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
+    f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'),
     minMove: (v) => `${v} cm`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
@@ -44,6 +46,7 @@
       `<td><select data-k="countStep">${opt('auto', '自動', def.countStep)}${opt(1, '1拍', def.countStep)}${opt('quiet2', '静かな所だけ2拍', def.countStep)}${opt('loud1', '盛り上がりだけ1拍', def.countStep)}${opt(2, '2拍', def.countStep)}</select> <span class="hint" data-auto></span></td>` +
       `<td><select data-k="phraseRest">${opt(0, 'なし', def.phraseRest)}${opt(1, '1カウント', def.phraseRest)}${opt(2, '2カウント', def.phraseRest)}${opt(4, '4カウント', def.phraseRest)}</select></td>` +
       `<td><select data-k="maxHandSpeed">${[2, 3, 4, 5, 6].map((v) => opt(v, v + ' m/秒', def.maxHandSpeed)).join('')}</select></td>` +
+      `<td><select data-k="maxLevel">${[1, 2, 3, 4].map((v) => opt(v, `レベル${v}まで`, C.LEVEL_CAP[d])).join('')}</select></td>` +
       `<td class="num" data-nps>—</td>`;
     $('#diffRows').appendChild(tr);
     tr.querySelectorAll('select').forEach((el) => el.addEventListener('change', schedule));
@@ -51,7 +54,7 @@
   const perDiff = (d) => {
     const tr = document.querySelector(`[data-row="${d}"]`), get = (k) => tr.querySelector(`[data-k="${k}"]`).value;
     const cs = get('countStep');
-    return { countStep: cs === 'auto' || C.MIXED[cs] != null ? cs : +cs, phraseRest: +get('phraseRest'), maxHandSpeed: +get('maxHandSpeed') };
+    return { countStep: cs === 'auto' || C.MIXED[cs] != null ? cs : +cs, phraseRest: +get('phraseRest'), maxHandSpeed: +get('maxHandSpeed'), maxLevel: +get('maxLevel') };
   };
   // "the last comfortable step of the reach trial (trial 10)" -> the limit in cm.
   // Same steps as tools/make-trial.js (REACH_DIRS).
@@ -72,7 +75,45 @@
     adjust: { spread: $('#spread').value / 100, height: $('#height').value / 100, lift: +$('#lift').value },
     limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
+    freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value },
+    exclude: [...state.off],
   });
+
+  // ---- moves on / off ---------------------------------------------------------------------
+  state.off = new Set();
+  const MOVE_GROUPS = { hit: '突き出す系', circle: '回す系', trace: 'なぞる系' };
+  const isYellowMove = (m) => D.expandPhrase({ steps: [{ move: m.id }] }).B.length > 0;
+  function renderMoveList() {
+    const box = $('#moves'); box.innerHTML = '';
+    for (const [g, title] of Object.entries(MOVE_GROUPS)) {
+      const ms = D.moves.filter((m) => m.group === g && m.set !== 'candidate' && !C.EXCLUDE.has(m.id));
+      const div = document.createElement('div'); div.className = 'grp';
+      div.innerHTML = `<b>${title}（${ms.length}）</b>`;
+      for (const m of ms) {
+        const lab = document.createElement('label');
+        lab.dataset.move = m.id;
+        lab.innerHTML = `<input type="checkbox"${state.off.has(m.id) ? '' : ' checked'}>${m.name}${m.set === 'onehand' ? ' ✋' : ''}${isYellowMove(m) ? ' ●' : ''} <span class="hint">Lv${m.level}</span> <span class="cnt" data-count="${m.id}"></span>`;
+        lab.querySelector('input').addEventListener('change', (e) => {
+          if (e.target.checked) state.off.delete(m.id); else state.off.add(m.id);
+          $('#offCount').textContent = state.off.size; schedule();
+        });
+        div.appendChild(lab);
+      }
+      box.appendChild(div);
+    }
+    $('#offCount').textContent = state.off.size;
+  }
+  renderMoveList();
+  $('#btnAllOn').addEventListener('click', () => { state.off.clear(); renderMoveList(); schedule(); });
+  // the counts of the difficulty shown in the result
+  function renderCounts(r) {
+    const pool = new Set(r ? r.comp.pool : []);
+    document.querySelectorAll('#moves [data-move]').forEach((lab) => {
+      const id = lab.dataset.move;
+      lab.classList.toggle('na', !!r && !pool.has(id) && !state.off.has(id));
+      lab.querySelector('.cnt').textContent = r ? `${r.comp.counts[id] || 0}回` : '';
+    });
+  }
   document.querySelectorAll('[data-diff]').forEach((c) => c.addEventListener('change', () => { markRows(); schedule(); }));
   function markRows() {
     document.querySelectorAll('[data-row]').forEach((tr) => tr.classList.toggle('off', !tr.querySelector('[data-diff]').checked));
@@ -189,7 +230,7 @@
       if (v !== version) return;
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, st.limits);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2 }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -342,6 +383,7 @@
       b.addEventListener('click', () => { state.edits[state.tab] = []; state.open = null; build(); });
       li.appendChild(b); msgs.appendChild(li);
     }
+    renderCounts(r);
     prepareView(r);
     drawStrip(); drawView();
   }

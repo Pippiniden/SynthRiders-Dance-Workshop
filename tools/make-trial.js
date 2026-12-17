@@ -176,16 +176,16 @@ function trialGroups() {
     const steps = Array.from({ length: reps }, (_, i) => ({ move: m.id, mirror: i % 2 === 1 }));
     return { label: `${m.name}${reps > 1 ? `（左右交互に${reps}回）` : ''}　[${groupName[m.group]}]`, steps };
   };
-  const candidates = D.moves.filter((m) => m.set === 'candidate');
+  const candidates = D.moves.filter((m) => m.set === 'candidate' || m.set === 'parts2');
   groups.push({
     file: `trial-${D.groups.length + 5}-parapara-parts`, title: 'パラパラのパーツ2',
     note: '曲別ページから拾った動きを、試遊の決まりに合わせて直したもの。右でやったら左で反対',
-    items: candidates.filter((m) => m.source === 'parapara').map(withMirror),
+    items: candidates.filter((m) => m.set === 'parts2').map(withMirror),
   });
   groups.push({
     file: `trial-${D.groups.length + 6}-theory`, title: '動きの考え方',
     note: 'ポイの両手の円、指揮の型、同じ円をタイミングだけ変えたもの（docs/movement-theory.md）',
-    items: candidates.filter((m) => m.source !== 'parapara').map(withMirror),
+    items: candidates.filter((m) => m.set === 'candidate').map(withMirror),
   });
   groups.push(reachGroup(D.groups.length + 7));
   // one-hand parts (each answered by the other hand) and the step units inside phrases

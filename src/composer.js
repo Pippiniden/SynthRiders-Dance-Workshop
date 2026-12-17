@@ -29,6 +29,9 @@
   ];
   // hits were the most fun in the Quest trials
   const GROUP_WEIGHT = { hit: 1.6, circle: 1, trace: 1 };
+  // the 19 para para parts of trial 8 (mostly 4 counts) took over a third of the maps at full
+  // weight and thinned out the notes; at half weight the maps keep the density played on Quest
+  const SET_WEIGHT = { parts2: 0.5 };
   // How the hands are used, steered toward the para para lesson pages (41 songs: one hand
   // about 2/3 of the counts, answered by the other hand; both hands about 1/3). Without it,
   // both-hands moves took 60%+ of the maps. one = a hand alone (answered by its mirror),
@@ -93,7 +96,12 @@
    */
   function compose(song, opts) {
     const difficulty = opts.difficulty || 'Normal';
-    const cap = LEVEL_CAP[difficulty] || 2;
+    // maxLevel: the hardest moves to use (1..4), by default the difficulty's own
+    const cap = Math.max(1, Math.min(4, +opts.maxLevel || LEVEL_CAP[difficulty] || 2));
+    // freq: how often each kind of move comes, 0..10 (5 = as tuned; 0 = never)
+    //   hit / circle / trace: the move groups, yellow: moves with both-hands notes, walls: steps
+    const freq = Object.assign({ hit: 5, circle: 5, trace: 5, yellow: 5, walls: 5 }, opts.freq || {});
+    const off = new Set(opts.exclude || []);      // moves turned off by hand
     const scale = opts.scale;
     const rng = mulberry32((opts.seed || 1) * 7919 + DIFFICULTIES.indexOf(difficulty) * 101 + 1);
     const def = DEFAULTS[difficulty] || DEFAULTS.Normal;
@@ -145,7 +153,11 @@
 
     // ---- candidate moves -------------------------------------------------------------
     // set 'candidate': not tried on Quest yet, preview only
-    const pool0 = D.moves.filter((m) => m.set !== 'candidate' && m.level <= cap && !EXCLUDE.has(m.id) && (m.id !== 'waack_alt' || difficulty === 'Expert'));
+    const pool1 = D.moves.filter((m) => m.set !== 'candidate' && m.level <= cap && !EXCLUDE.has(m.id) && (m.id !== 'waack_alt' || difficulty === 'Expert'));
+    const yellow = new Map();                     // moves with both-hands (yellow) notes
+    const isYellow = (m) => { if (!yellow.has(m.id)) yellow.set(m.id, D.expandPhrase({ steps: [{ move: m.id }] }).B.length > 0); return yellow.get(m.id); };
+    const freqOf = (m) => (freq[m.group] != null ? freq[m.group] : 5) / 5 * (isYellow(m) ? freq.yellow / 5 : 1);
+    const pool0 = pool1.filter((m) => !off.has(m.id) && freqOf(m) > 0);
     const cache = new Map();
     let pool = pool0;
     function info(id, mirror, S = 1) {
@@ -177,6 +189,9 @@
       return same / Math.max(r.length, l.length) > 0.5 ? 'both' : 'alt';
     }
     const handUse = { one: 1, alt: 1, both: 1 };   // counts danced so far, per kind
+    // a move already used often comes less often (one move took a fifth of an Easy map)
+    const used = {};
+    const fresh = (id) => 1 / (1 + 0.25 * (used[id] || 0));
     function handBias(id) {
       const kind = info(id, false).hands, total = handUse.one + handUse.alt + handUse.both;
       return Math.max(0.25, Math.min(4, HAND_TARGET[kind] / (handUse[kind] / total)));
@@ -190,7 +205,8 @@
         const z = ends.last[h];
         if (!z || z.t <= cut) continue;
         const g = L.handAt(L.handTracks(ex, h), cut, scale);
-        ends.last[h] = { t: cut, x: g[0], y: g[1], hit: false };
+        // the rail still ends on a note where it really ends: the next move must not hit there again
+        ends.last[h] = { t: cut, x: g[0], y: g[1], hit: false, endHit: { t: z.t, x: z.x, y: z.y } };
       }
       return ends;
     }
@@ -208,6 +224,7 @@
         // (within a count, the next head simply marks the end of the last rail)
         // (after a plain hit rather than a rail end, hitting the spot again at any distance in time is a repeat)
         if (dist < 0.3 && at + b.t - a.t > (a.hit ? 1e-6 : 1 + 1e-6)) sameSpot = true;
+        if (a.endHit && Math.hypot(b.x - a.endHit.x, b.y - a.endHit.y) < 0.3 && at + b.t - a.endHit.t > 1e-6) sameSpot = true;
         moved = Math.max(moved, dist);
         if (dt > 1e-6) speed = Math.max(speed, dist * L.GRID_M / dt);
         else if (dist > 0.5) speed = Infinity;
@@ -218,7 +235,7 @@
     }
     const lastOf = (ends, at) => {
       const out = {};
-      for (const h of ['R', 'L']) { const z = ends.last[h]; out[h] = z ? { t: at + z.t, x: z.x, y: z.y, hit: z.hit } : null; }
+      for (const h of ['R', 'L']) { const z = ends.last[h]; out[h] = z ? { t: at + z.t, x: z.x, y: z.y, hit: z.hit, endHit: z.endHit && { t: at + z.endHit.t, x: z.endHit.x, y: z.endHit.y } } : null; }
       return out;
     };
 
@@ -267,12 +284,13 @@
         prev = mergeLast(prev, lastOf(it.ends, at0 + pos));
         pos += m.beats * S; lastId = m.id;
         handUse[it.hands] += m.beats * S;
+        used[m.id] = (used[m.id] || 0) + 1;
       };
       let guard = 0, waited = false, stepped = false;
       const end = LEN - phraseRest * LEN / PHRASE;  // the last counts are a rest in the ready pose
       // a step unit somewhere in this phrase (see STEP_CHANCE)
       let stepAt = -1;
-      if (opts.walls && canStep && rng() < (STEP_CHANCE[difficulty] || 0)) stepAt = Math.floor(rng() * 2) * LEN / 2;
+      if (opts.walls && wallsK > 0 && canStep && rng() < Math.min(0.9, (STEP_CHANCE[difficulty] || 0) * wallsK)) stepAt = Math.floor(rng() * 2) * LEN / 2;
       while (pos < end && guard++ < 20) {
         const rem = end - pos;
         if (stepAt >= 0 && !stepped && pos >= stepAt && rem >= 4 * S) {
@@ -293,7 +311,7 @@
         const choices = ppool.filter((m) => m.beats * S <= rem && m.id !== lastId);
         let best = null;
         for (let tries = 0; tries < 14; tries++) {
-          const m = wpick(rng, choices, (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * handBias(c.id));
+          const m = wpick(rng, choices, (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * handBias(c.id) * freqOf(c) * (SET_WEIGHT[c.set] || 1) * fresh(c.id));
           if (!m) break;
           const first = rng() < 0.5;
           for (const mirror of [first, !first]) {
@@ -351,6 +369,7 @@
     const stats = { moves: 0, compromise: 0 };   // compromise: no move met the distance / speed rule
     let prev = null, tail = [], sinceWall = 99, started = false, danced = 0;   // no walls in the first two phrases
     let canStep = false;                          // a step unit may go in the next phrase
+    const wallsK = freq.walls / 5;
     slots.forEach((slot, i) => {
       const at0 = slot.start / k;
       const ph = { start: slot.start, beats: LEN, level: slot.level, kind: 'move', steps: null, copyOf: null };
@@ -364,13 +383,13 @@
         if (src && src.kind !== 'rest') {
           // the same part of the song comes again: dance it the same way
           ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.steps; ph.wall = src.wall;
-        } else if (opts.walls && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= 4) {
+        } else if (opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
           ph.kind = 'wall'; ph.wall = true;
           ph.steps = WALL_PHRASES[Math.floor(rng() * WALL_PHRASES.length)].map((st) => sized(st, LEN / PHRASE));
         } else {
           // a clear start: the first phrase opens with the ready pose
           const prefix = started ? [] : [{ pose: 'neutral', beats: 2 }];
-          canStep = danced >= 2 && sinceWall >= 2;
+          canStep = danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
           const built = buildPhrase(slot.level, at0, prev, tail, prefix);
           ph.steps = built.steps;
           if (built.stepped) ph.wall = true;
@@ -443,6 +462,9 @@
       }
       const ex = D.expandPhrase({ steps });
       result.steps = steps;
+      // how many times each move is used (a move answered by its mirror counts twice)
+      result.counts = {};
+      for (const st of steps) if (st.move) result.counts[st.move] = (result.counts[st.move] || 0) + 1;
       result.item = { startBeat: phrases.length ? phrases[0].start : start, ex, walls: ex.walls, beatScale: k };
       for (const ph of phrases) {
         ph.label = ph.kind === 'rest' ? '休み'
@@ -452,7 +474,8 @@
       }
     }
     assemble(true);
-    stats.usable = pool.length; stats.available = pool0.length;
+    stats.usable = pool.length; stats.available = pool0.length; stats.levelCap = cap;
+    result.pool = pool.map((m) => m.id);
 
     // ---- swapping a part by hand ------------------------------------------------------
     // The parts that fit in place of step si of phrase pi: the same length (one move, or a
