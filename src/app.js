@@ -24,7 +24,7 @@
 
   // ---- settings ------------------------------------------------------------------
   const sliders = {
-    spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`, eye: (v) => `${v} cm`,
+    spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`, eye: (v) => `${v} cm`, shoulderY: (v) => `${v > 0 ? '+' : ''}${v} cm`,
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
     f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
     f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'),
@@ -56,25 +56,27 @@
     const cs = get('countStep');
     return { countStep: cs === 'auto' || C.MIXED[cs] != null ? cs : +cs, phraseRest: +get('phraseRest'), maxHandSpeed: +get('maxHandSpeed'), maxLevel: +get('maxLevel') };
   };
-  // The numbers counted in the measuring map (src/calibration.js) or the reach trial
+  // The numbers counted in the measuring maps (src/calibration.js) or the reach trial
   // (trial 10, the steps of tools/make-trial.js REACH_DIRS) -> the settings in cm.
   const TRIAL10_STEPS = {
     side: [60, 75, 90, 105, 120, 135], diagUp: [50, 65, 80, 95, 110, 125], top: [30, 45, 60, 75, 90, 105],
     diagDown: [40, 55, 70, 85, 100, 115], bottom: [30, 45, 60, 75, 90, 105],
   };
   const EYE_DEFAULT = 27;                         // cm: L.HEAD.y, provisional
-  const reachSteps = (id) => ($('#reachSource').value === 'trial10' ? TRIAL10_STEPS[id] : K.sectionIndex[id].steps);
+  const fromTrial10 = () => $('#reachSource').value === 'trial10';
+  // the steps of a select: the eye from the eye check, the rest from the chosen reach map
+  const reachSteps = (id) => (id === 'eye' ? K.sectionIndex.eye.steps : fromTrial10() ? TRIAL10_STEPS[id] : K.sectionIndex[id].steps);
   const reachSyncs = [];
-  for (const s of K.SECTIONS) {
-    const id = s.id, sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id);
+  for (const id of K.MEASURE.map((s) => s.id).concat('eye')) {
+    const sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id), own = K.sectionIndex[id].steps;
+    const sync = () => { const steps = reachSteps(id) || [], i = steps.indexOf(+el.value); sel.value = i >= 0 ? String(i + 1) : ''; };
     const fill = () => {
       const steps = reachSteps(id);
       sel.disabled = !steps;
       sel.innerHTML = '<option value="">—</option>' + (steps || []).map((v, i) =>
-        `<option value="${i + 1}">${i + 1}番目${steps === s.steps ? `・${K.SOLFA[i]}` : ''}（${v}cm）</option>`).join('');
+        `<option value="${i + 1}">${i + 1}番目${steps === own ? `・${K.SOLFA[i]}` : ''}（${v}cm）</option>`).join('');
       sync();
     };
-    const sync = () => { const steps = reachSteps(id) || [], i = steps.indexOf(+el.value); sel.value = i >= 0 ? String(i + 1) : ''; };
     reachSyncs.push(fill);
     el.addEventListener('input', sync);
     sel.addEventListener('change', () => {
@@ -84,10 +86,19 @@
   }
   reachSyncs.forEach((f) => f());
   $('#reachSource').addEventListener('change', () => reachSyncs.forEach((f) => f()));
-  // "fit": the limits, size, shift and eye height from the counted numbers
+  // the shoulder and arm that follow from the limits (DanceLayout.shoulderOf)
+  const showShoulder = () => {
+    const lim = {};
+    for (const id of ['side', 'top', 'bottom', 'diagUp', 'shoulderY']) lim[id] = +$('#' + id).value;
+    const sh = L.shoulderOf(lim);
+    $('#shoulderOut').textContent = `今の値では、肩は体の中心から左右に ${Math.round(sh.x)}cm・高さ ${sh.y > 0 ? '+' : ''}${Math.round(sh.y)}cm、腕は ${Math.round(sh.r)}cm です。`;
+  };
+  for (const id of ['side', 'top', 'bottom', 'diagUp', 'shoulderY']) $('#' + id).addEventListener('input', showShoulder);
+  showShoulder();
+  // "fit": the limits, shoulder, size and shift from the counted numbers
   $('#btnFit').addEventListener('click', () => {
     const values = {}, current = {};
-    for (const s of K.SECTIONS) {
+    for (const s of K.MEASURE) {
       const v = document.querySelector(`[data-reach="${s.id}"]`).value;
       if (v) values[s.id] = reachSteps(s.id)[v - 1];
       current[s.id] = +$('#' + s.id).value;
@@ -97,15 +108,20 @@
     const set = (id, v) => { const el = $('#' + id); el.value = v; el.dispatchEvent(new Event('input')); };
     for (const [id, v] of Object.entries(f.limits)) set(id, v);
     set('spread', f.adjust.spread); set('height', f.adjust.height); set('lift', f.adjust.lift);
-    if (f.eye != null) set('eye', f.eye);
-    $('#fitOut').textContent = `広さ ${f.adjust.spread}%・縦の広さ ${f.adjust.height}%・高さ ${f.adjust.lift > 0 ? '+' : ''}${f.adjust.lift}cm` +
-      (f.eye != null ? `・目の高さ ${f.eye}cm` : '') + ' にしました。' + (f.notes.length ? ' ' + f.notes.join('。') + '。' : '');
+    $('#fitOut').textContent = `広さ ${f.adjust.spread}%・縦の広さ ${f.adjust.height}%・高さ ${f.adjust.lift > 0 ? '+' : ''}${f.adjust.lift}cm にしました。` +
+      (f.notes.length ? ' ' + f.notes.join('。') + '。' : '');
   });
+  // Synth Riders shows little Japanese and garbles brackets such as 【】: ask for English
+  const checkAscii = () => {
+    const bad = ['#title', '#artist', '#mapper'].some((q) => /[^\x20-\x7e]/.test($(q).value));
+    $('#asciiWarn').hidden = !bad;
+  };
+  for (const q of ['#title', '#artist', '#mapper']) $(q).addEventListener('input', checkAscii);
   const settings = () => ({
     diffs: [...document.querySelectorAll('[data-diff]')].filter((c) => c.checked).map((c) => c.dataset.diff),
     adjust: { spread: $('#spread').value / 100, height: $('#height').value / 100, lift: +$('#lift').value },
     eye: +$('#eye').value,
-    limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value },
+    limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value, shoulderY: +$('#shoulderY').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value },
     exclude: [...state.off],
@@ -166,6 +182,7 @@
     const ext = (name.match(/\.([a-z0-9]+)$/i) || [, 'ogg'])[1].toLowerCase();
     state.file = { name, bytes, ext };
     $('#title').value = name.replace(/\.[^.]+$/, '');
+    checkAscii();
     setStatus('曲を読み込んでいます…', 0);
     try {
       state.an = await S.analyzeFile(bytes, (p) => setStatus('曲を解析しています…', p));
@@ -284,7 +301,7 @@
   function finish(r) {
     r.objects = L.toObjects([r.comp.item], r.scale, r.phaseTick);
     r.notes = r.base.slice();
-    if (r.objects.pulled) r.notes.push(`上限の外に出るノーツ ${r.objects.pulled} 個を、体の中心へ寄せました（斜めの上限と、両手を反対に伸ばすところ）`);
+    if (r.objects.pulled) r.notes.push(`上限の外に出るノーツ ${r.objects.pulled} 個を、体の中心へ寄せました（斜めの上限、肩から届く範囲、両手を反対に伸ばすところ）`);
     r.problems = L.checkWalls(r.objects);
     return r;
   }
@@ -469,6 +486,10 @@
     g.beginPath(); oct.forEach(([x, y], i) => (i ? g.lineTo(px(x), py(y)) : g.moveTo(px(x), py(y)))); g.closePath(); g.stroke();
     const head = L.headOf(st.eye !== EYE_DEFAULT ? { eye: L.cm(st.eye) } : null);
     g.beginPath(); g.arc(px(head.x), py(head.y), head.r * U, 0, Math.PI * 2); g.stroke();
+    // the reach of each arm around its shoulder
+    const sh = L.shoulderOf(lm);
+    g.strokeStyle = 'rgba(255,255,255,.08)';
+    for (const k of [1, -1]) { g.beginPath(); g.arc(px(L.cm(sh.x) * k), py(L.cm(sh.y)), L.cm(sh.r) * U, 0, Math.PI * 2); g.stroke(); }
     g.setLineDash([]);
     if (!viewData) return;
     const T = songTime(), AHEAD = 1.2;
