@@ -47,6 +47,8 @@
 
 ポーズ・動き・フレーズの辞書は [docs/dictionary.md](docs/dictionary.md) にまとめています。`dictionary/preview.html` をブラウザで開くと、一つずつ動きをアニメーションで確認できます。
 
+動きを増やすときの考え方（参考になるダンス、ラバン動作分析、つなぎの距離など）は [docs/movement-theory.md](docs/movement-theory.md) にまとめています。
+
 ## 試作譜面
 
 辞書のポーズ・動き・フレーズを並べた `.synth` を作り、Quest で届く範囲や遊びやすさを確かめるためのものです。音楽の解析はせず、手持ちの `.synth` の音源とBPMを借ります（Node.js が必要です）。
