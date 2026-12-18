@@ -176,7 +176,10 @@
       <label class="field"><span class="top">広さ <output id="spreadOut"></output></span><input type="range" id="spread" min="70" max="130" step="5" value="100"></label>
       <label class="field"><span class="top">縦の広さ <output id="heightOut"></output></span><input type="range" id="height" min="70" max="130" step="5" value="100"></label>
       <label class="field"><span class="top">高さ（上下にずらす） <output id="liftOut"></output></span><input type="range" id="lift" min="-20" max="20" step="1" value="0"></label>
-      <label class="field"><span class="top">肩の高さ（体の中心から） <output id="shoulderYOut"></output></span><input type="range" id="shoulderY" min="-30" max="40" step="1" value="0"></label>
+      <div style="display:grid; gap:4px">
+        <label class="field"><span class="top">肩の高さ（体の中心から） <output id="shoulderYOut"></output></span><input type="range" id="shoulderY" min="-30" max="40" step="1" value="0"></label>
+        <label class="chip" style="justify-self:start" title="測定で肩の高さを選んで「この結果で合わせる」を押すと入ります"><input type="checkbox" id="shoulderFit">横に伸ばす腕をこの高さにする</label>
+      </div>
       <label class="field"><span class="top">目の高さ（体の中心から） <output id="eyeOut"></output></span><input type="range" id="eye" min="0" max="60" step="1" value="27"></label>
       <label class="field"><span class="top">横の上限（体の中心から） <output id="sideOut"></output></span><input type="range" id="side" min="60" max="135" step="5" value="105"></label>
       <label class="field"><span class="top">上の上限 <output id="topOut"></output></span><input type="range" id="top" min="30" max="105" step="5" value="75"></label>
