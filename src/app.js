@@ -12,6 +12,7 @@
 
   const state = {
     file: null,            // { name, bytes, ext }
+    cover: null,           // { song, pick, use: 'song' | 'pick' | 'drawn' }: the map's jacket
     an: null,              // { buffer, A, candidates, snd }
     tempo: { bpm: 120, phase: 0, nudge: 0, db: 'auto' },
     grid: null,            // SongAnalysis.beatGrid result
@@ -28,7 +29,7 @@
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
     f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
     f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'),
-    minMove: (v) => `${v} cm`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
+    minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
     const el = $('#' + id), out = $('#' + id + 'Out');
@@ -66,22 +67,39 @@
   const fromTrial10 = () => $('#reachSource').value === 'trial10';
   // the steps of a select: the eye from the eye check, the rest from the chosen reach map
   const reachSteps = (id) => (id === 'eye' ? K.sectionIndex.eye.steps : fromTrial10() ? TRIAL10_STEPS[id] : K.sectionIndex[id].steps);
+  // the choices of a select, { cm, label }: each step, and for the measuring maps also the
+  // point halfway between two steps ("between fa and sol"), which still fits the sliders'
+  // steps (the reach steps are 10cm apart and the sliders move by 5cm). Trial 10's steps
+  // are 15cm apart, so it has no halves.
+  const reachChoices = (id) => {
+    const steps = reachSteps(id);
+    if (!steps) return null;
+    const own = steps === K.sectionIndex[id].steps, out = [];
+    steps.forEach((v, i) => {
+      out.push({ cm: v, label: `${i + 1}番目${own ? `・${K.SOLFA[i]}` : ''}（${v}cm）` });
+      if (own && i + 1 < steps.length) {
+        const mid = (v + steps[i + 1]) / 2;
+        out.push({ cm: mid, label: `${i + 1}.5番目・${K.SOLFA[i]}と${K.SOLFA[i + 1]}の間（${mid}cm）` });
+      }
+    });
+    return out;
+  };
   const reachSyncs = [];
   for (const id of K.MEASURE.map((s) => s.id).concat('eye')) {
-    const sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id), own = K.sectionIndex[id].steps;
-    const sync = () => { const steps = reachSteps(id) || [], i = steps.indexOf(+el.value); sel.value = i >= 0 ? String(i + 1) : ''; };
+    const sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id);
+    const sync = () => { const c = (reachChoices(id) || []).find((c) => c.cm === +el.value); sel.value = c ? String(c.cm) : ''; };
     const fill = () => {
-      const steps = reachSteps(id);
-      sel.disabled = !steps;
-      sel.innerHTML = '<option value="">—</option>' + (steps || []).map((v, i) =>
-        `<option value="${i + 1}">${i + 1}番目${steps === own ? `・${K.SOLFA[i]}` : ''}（${v}cm）</option>`).join('');
+      const choices = reachChoices(id);
+      sel.disabled = !choices;
+      sel.innerHTML = '<option value="">—</option>' + (choices || []).map((c) =>
+        `<option value="${c.cm}">${c.label}</option>`).join('');
       sync();
     };
     reachSyncs.push(fill);
     el.addEventListener('input', sync);
     sel.addEventListener('change', () => {
       if (!sel.value) return;
-      el.value = reachSteps(id)[sel.value - 1]; el.dispatchEvent(new Event('input'));
+      el.value = sel.value; el.dispatchEvent(new Event('input'));
     });
   }
   reachSyncs.forEach((f) => f());
@@ -100,7 +118,7 @@
     const values = {}, current = {};
     for (const s of K.MEASURE) {
       const v = document.querySelector(`[data-reach="${s.id}"]`).value;
-      if (v) values[s.id] = reachSteps(s.id)[v - 1];
+      if (v) values[s.id] = +v;
       current[s.id] = +$('#' + s.id).value;
     }
     if (!Object.keys(values).length) { $('#fitOut').textContent = '番号を選んでください。'; return; }
@@ -123,6 +141,7 @@
     eye: +$('#eye').value,
     limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value, shoulderY: +$('#shoulderY').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
+    quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value },
     exclude: [...state.off],
   });
@@ -168,6 +187,7 @@
   }
   markRows();
   $('#walls').addEventListener('change', schedule);
+  $('#quietAbs').addEventListener('change', () => { $('#quietDb').disabled = !$('#quietAbs').checked; schedule(); });
   $('#btnSeed').addEventListener('click', () => { state.seed++; state.edits = {}; $('#seedOut').textContent = state.seed; schedule(); });
 
   // ---- loading -----------------------------------------------------------------------
@@ -183,6 +203,9 @@
     state.file = { name, bytes, ext };
     $('#title').value = name.replace(/\.[^.]+$/, '');
     checkAscii();
+    state.cover = { song: window.CoverArt.fromAudio(new Uint8Array(bytes)), pick: null, use: 'song' };
+    if (!state.cover.song) state.cover.use = 'drawn';
+    showCover();
     setStatus('曲を読み込んでいます…', 0);
     try {
       state.an = await S.analyzeFile(bytes, (p) => setStatus('曲を解析しています…', p));
@@ -193,7 +216,7 @@
     const info = audioInfo(new Uint8Array(bytes), ext, state.an.buffer);
     state.file.rate = info.rate; state.file.channels = info.channels;
     $('#fileInfo').textContent = `${name}（${mmss(state.an.buffer.duration)}、${info.rate} Hz）` +
-      (ext === 'ogg' ? '' : '　※ OGG 以外は、ゲームで再生できるか未確認です');
+      (ext === 'ogg' ? '' : '　※ 書き出すときに OGG に変換します');
     const c = state.an.candidates[0] || { bpm: 120, phase: 0 };
     state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto' };
     $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto';
@@ -270,7 +293,7 @@
   async function build() {
     if (!state.grid) return;
     const v = ++version, st = settings(), g = state.grid;
-    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat };
+    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat };
     const phaseTick = Math.round(g.offset * g.bpm / 60 * W.TICKS_PER_BEAT);
     const results = {};
     for (const diff of st.diffs) {
@@ -280,7 +303,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude, quietDb: st.quietDb }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -389,8 +412,10 @@
       tr.querySelector('.t').addEventListener('click', () => seek(+tr.dataset.t));
       const cell = tr.querySelector('.parts');
       const pi = r.comp.phrases.indexOf(ph);
+      // the end of the last phrase that gave way to the final pose (no room after it)
+      const cut = r.comp.finaleCut && r.comp.finaleCut.pi === pi ? r.comp.finaleCut.si : Infinity;
       ph.steps.forEach((st, si) => {
-        if (st.rest) return;
+        if (st.rest || si >= cut) return;
         const name = D.moveIndex[st.move] ? D.moveIndex[st.move].name : st.body ? D.bodyIndex[st.body].name : D.poseIndex[st.pose].name;
         const b = document.createElement(st.body ? 'span' : 'button');
         b.className = 'part' + (state.open && state.open.pi === pi && state.open.si === si ? ' on' : '');
@@ -405,6 +430,12 @@
         }
         cell.appendChild(b);
       });
+      if (cut < Infinity) {
+        const f = document.createElement('span');
+        f.className = 'part'; f.textContent = `${r.comp.finale}（最後の決め）`;
+        f.title = '曲の終わりに余りがないので、このフレーズの最後を決めのポーズにしました';
+        cell.appendChild(f);
+      }
       if (!cell.children.length) cell.textContent = '—';
       rows.appendChild(tr);
       if (state.open && state.open.pi === pi) {
@@ -421,6 +452,11 @@
     const msgs = $('#msgs'); msgs.innerHTML = '';
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
     for (const n of r.notes) add(n, 'warn');
+    if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
+    { const cs = r.comp.stats;
+      add(`「静か」の区間：${cs.quiet} / ${cs.slots}` + (cs.quietDb
+        ? (cs.quietLifted ? `（盛り上がりより ${cs.quietDb}dB 以上小さくない ${cs.quietLifted} 区間を「普通」にしました）` : `（盛り上がりより ${cs.quietDb}dB 以上小さい所だけ）`)
+        : '（曲の中の順位だけで決めています）')); }
     for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
@@ -492,27 +528,57 @@
     for (const k of [1, -1]) { g.beginPath(); g.arc(px(L.cm(sh.x) * k), py(L.cm(sh.y)), L.cm(sh.r) * U, 0, Math.PI * 2); g.stroke(); }
     g.setLineDash([]);
     if (!viewData) return;
-    const T = songTime(), AHEAD = 1.2;
+    const T = songTime(), AHEAD = 1.2, FLASH = 0.3;
     let wallText = null;
+    // the next note of each hand gets a white outline, so the order is clear when dense
+    const next = {};
+    for (const o of viewData) {
+      if (o.wall || o.t < T) continue;
+      if (!next[o.hand] || o.t < next[o.hand].t) next[o.hand] = o;
+    }
+    const flashes = [], cursors = [];
     for (const o of viewData) {
       if (o.wall) { if (o.t >= T - 0.1 && o.t <= T + AHEAD) wallText = o.wall; continue; }
       const end = o.nodes ? o.nodes[o.nodes.length - 1].t : o.t;
-      if (end < T - 0.05 || o.t > T + AHEAD) continue;
+      if (end < T - FLASH || o.t > T + AHEAD) continue;
       const col = cssVar(HAND_COLOR[o.hand]);
-      if (o.nodes) {
+      if (o.nodes && end >= T - 0.05) {
+        const pts = [{ t: o.t, x: o.x, y: o.y }, ...o.nodes];
         g.strokeStyle = col; g.globalAlpha = 0.75; g.lineWidth = 5; g.beginPath();
         let first = true;
-        for (const n of [{ t: o.t, x: o.x, y: o.y }, ...o.nodes]) {
+        for (const n of pts) {
           if (n.t < T - 0.05 || n.t > T + AHEAD) continue;
           first ? g.moveTo(px(n.x), py(n.y)) : g.lineTo(px(n.x), py(n.y)); first = false;
         }
         g.stroke(); g.globalAlpha = 1;
+        // while the rail is being followed: where the hand should be now
+        if (T >= o.t && T <= end) {
+          let i = 0;
+          while (i < pts.length - 2 && pts[i + 1].t < T) i++;
+          const a = pts[i], b = pts[i + 1], u = b.t > a.t ? (T - a.t) / (b.t - a.t) : 1;
+          cursors.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, col });
+        }
       }
-      if (o.t >= T - 0.05) {
+      if (o.t >= T - 0.02) {
         const near = 1 - Math.min(1, Math.max(0, (o.t - T) / AHEAD));
         g.fillStyle = col; g.globalAlpha = 0.25 + 0.75 * near;
         g.beginPath(); g.arc(px(o.x), py(o.y), 6 + 16 * near, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
-      }
+        if (next[o.hand] === o) {
+          g.strokeStyle = '#fff'; g.lineWidth = 3;
+          g.beginPath(); g.arc(px(o.x), py(o.y), 9 + 16 * near, 0, Math.PI * 2); g.stroke();
+        }
+      } else if (T - o.t < FLASH) flashes.push({ o, col, age: (T - o.t) / FLASH });
+    }
+    // the moment a note is reached: a white flash and a ring that opens out
+    for (const { o, col, age } of flashes) {
+      g.globalAlpha = 1 - age;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(px(o.x), py(o.y), 22 * (1 - 0.4 * age), 0, Math.PI * 2); g.fill();
+      g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.arc(px(o.x), py(o.y), 22 + 30 * age, 0, Math.PI * 2); g.stroke();
+      g.globalAlpha = 1;
+    }
+    for (const c of cursors) {
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(px(c.x), py(c.y), 11, 0, Math.PI * 2); g.fill();
+      g.fillStyle = c.col; g.beginPath(); g.arc(px(c.x), py(c.y), 7, 0, Math.PI * 2); g.fill();
     }
     if (wallText) {
       const name = { right: '右の壁 → 左へ傾ける', left: '左の壁 → 右へ傾ける', crouch: 'しゃがむ壁', center: '中央の壁', angle_right: '斜めの壁', angle_left: '斜めの壁' }[wallText];
@@ -523,13 +589,19 @@
 
   // ---- playback -----------------------------------------------------------------------
   const P = { ac: null, src: null, t0: 0, cursor: 0, raf: 0 };
-  const ensureAC = () => { if (!P.ac) P.ac = new (window.AudioContext || window.webkitAudioContext)(); return P.ac; };
+  const ensureAC = () => {
+    if (!P.ac) { P.ac = new (window.AudioContext || window.webkitAudioContext)(); P.song = P.ac.createGain(); P.song.connect(P.ac.destination); }
+    return P.ac;
+  };
+  // while the click track plays, the song is turned down so the clicks stand out
+  const SONG_UNDER_CLICKS = 0.35;
+  const songLevel = () => { if (P.song) P.song.gain.setTargetAtTime(clickOn ? SONG_UNDER_CLICKS : 1, P.ac.currentTime, 0.03); };
   function songTime() { return P.src ? P.ac.currentTime - P.t0 : P.cursor; }
   function play(from = P.cursor) {
     if (!state.an) return;
     stopPlay(true);
     const ac = ensureAC();
-    const s = ac.createBufferSource(); s.buffer = state.an.buffer; s.connect(ac.destination);
+    const s = ac.createBufferSource(); s.buffer = state.an.buffer; s.connect(P.song); songLevel();
     s.start(0, Math.max(0, from)); P.src = s; P.t0 = ac.currentTime - from;
     s.onended = () => { if (P.src === s) { P.src = null; P.cursor = 0; $('#btnPlay').textContent = '再生'; } };
     $('#btnPlay').textContent = '停止';
@@ -553,13 +625,23 @@
     };
     step();
   }
+  // Keep the playing row in view by scrolling only the table's own box: scrollIntoView
+  // also scrolled the page, pulling it down at every new part while the song played.
+  function scrollRowIntoBox(row) {
+    const box = row.closest('.table');
+    if (!box) return;
+    const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+    const head = box.querySelector('thead'), top = b.top + (head ? head.getBoundingClientRect().height : 0);
+    if (r.top < top) box.scrollTop -= top - r.top;
+    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+  }
   let lastRow = null;
   function highlight() {
     const t = songTime();
     const row = [...document.querySelectorAll('#rows tr')].find((r) => t >= +r.dataset.t && t < +r.dataset.t1);
     if (row === lastRow) return;
     if (lastRow) lastRow.classList.remove('now');
-    if (row) { row.classList.add('now'); if (P.src) row.scrollIntoView({ block: 'nearest' }); }
+    if (row) { row.classList.add('now'); if (P.src) scrollRowIntoBox(row); }
     lastRow = row;
   }
 
@@ -574,9 +656,10 @@
     for (let i = 0; i < 400; i++, b++) {
       const t = state.grid.offset + b * p;
       if (t > state.an.buffer.duration) break;
+      // a short, bright tick (square wave) cuts through the song better than a soft sine
       const o = ac.createOscillator(), g = ac.createGain();
-      o.frequency.value = b % 4 === 0 ? 1500 : 1000;
-      g.gain.setValueAtTime(0.25, P.t0 + t); g.gain.exponentialRampToValueAtTime(0.001, P.t0 + t + 0.05);
+      o.type = 'square'; o.frequency.value = b % 4 === 0 ? 2000 : 1400;
+      g.gain.setValueAtTime(b % 4 === 0 ? 0.5 : 0.35, P.t0 + t); g.gain.exponentialRampToValueAtTime(0.001, P.t0 + t + 0.05);
       o.connect(g); g.connect(ac.destination); o.start(P.t0 + t); o.stop(P.t0 + t + 0.06);
       clickNodes.push(o);
     }
@@ -584,28 +667,51 @@
   $('#btnClick').addEventListener('click', () => {
     clickOn = !clickOn;
     $('#btnClick').textContent = clickOn ? 'クリック音を止める' : 'クリック音で確かめる';
+    songLevel();
     if (clickOn) { if (!P.src) play(); else startClicks(); } else stopClicks();
   });
 
   // ---- export -------------------------------------------------------------------------
+  // The song as it goes in the map. Synth Riders on Quest played OGG, but not an MP3 (no sound,
+  // no cover art), so anything else is converted to Ogg Vorbis (src/ogg-encode.js) from the
+  // decoded audio (44.1 kHz), once per song.
+  async function songAudio() {
+    const f = state.file;
+    if (f.ext === 'ogg') return { bytes: new Uint8Array(f.bytes), ext: 'ogg', rate: f.rate, channels: f.channels };
+    if (!f.ogg) {
+      const buf = state.an.buffer;
+      setStatus('曲を OGG に変換しています…', 0);
+      const bytes = await window.OggEncode.encode(buf, { onProgress: (p) => setStatus('曲を OGG に変換しています…', p) });
+      f.ogg = { bytes, ext: 'ogg', rate: buf.sampleRate, channels: Math.min(2, buf.numberOfChannels) };
+    }
+    return f.ogg;
+  }
   async function buildZip() {
     const diffs = Object.keys(state.results);
     if (!diffs.length) return null;
     const title = $('#title').value.trim() || 'Dance Map';
     const cover = await makeCover(title);
-    const audioName = `song.${state.file.ext}`;
+    const song = await songAudio();
+    const audioName = `song.${song.ext}`;
     const meta = {
       name: title, artist: $('#artist').value.trim() || 'Unknown', mapper: $('#mapper').value.trim(),
-      bpm: state.grid.bpm, audioName, audioRate: state.file.rate, audioChannels: state.file.channels,
+      bpm: state.grid.bpm, audioName, audioRate: song.rate, audioChannels: song.channels,
       coverName: 'cover.png', coverBase64: base64(cover),
     };
     const difficulties = {};
     for (const d of diffs) difficulties[d] = state.results[d].objects;
-    const zip = W.buildSynth({ meta, difficulties, audio: new Uint8Array(state.file.bytes), cover, durationSeconds: state.an.buffer.duration });
+    const zip = W.buildSynth({ meta, difficulties, audio: song.bytes, cover, durationSeconds: state.an.buffer.duration });
     return { zip, title, diffs };
   }
   $('#btnExport').addEventListener('click', async () => {
-    const built = await buildZip();
+    const btn = $('#btnExport');
+    if (btn.dataset.busy) return;
+    btn.dataset.busy = '1';
+    let built;
+    try { built = await buildZip(); } catch (err) {
+      setStatus(`書き出せませんでした（${err.message}）。`);
+      return;
+    } finally { delete btn.dataset.busy; }
     if (!built) return;
     const { zip, title, diffs } = built;
     const a = document.createElement('a');
@@ -620,9 +726,60 @@
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(s);
   }
+  // ---- cover --------------------------------------------------------------------------
+  // The song's own jacket (embedded in the file, src/cover-art.js) when it has one, else an image
+  // the user picks, else a drawn cover with the title. It goes in the map as a 512x512 PNG.
+  const coverSource = () => {
+    const c = state.cover;
+    if (!c) return null;
+    return c.use === 'pick' ? c.pick : c.use === 'song' ? c.song : null;
+  };
+  let coverUrl = null;
+  async function showCover() {
+    const c = state.cover;
+    if (!c) return;
+    $('#btnCoverSong').hidden = !c.song || c.use === 'song';
+    $('#btnCoverDrawn').hidden = c.use === 'drawn';
+    $('#coverInfo').textContent = {
+      song: '譜面のジャケット：曲のファイルに入っていた画像',
+      pick: '譜面のジャケット：選んだ画像',
+      drawn: c.song ? '譜面のジャケット：曲名を描いた画像' : '譜面のジャケット：曲名を描いた画像（曲のファイルに画像は入っていませんでした）',
+    }[c.use];
+    const png = await makeCover($('#title').value.trim() || 'Dance Map');
+    if (coverUrl) URL.revokeObjectURL(coverUrl);
+    coverUrl = URL.createObjectURL(new Blob([png], { type: 'image/png' }));
+    $('#coverImg').src = coverUrl;
+  }
+  $('#coverFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f || !state.cover) return;
+    state.cover.pick = { mime: f.type || 'image/png', bytes: new Uint8Array(await f.arrayBuffer()) };
+    state.cover.use = 'pick';
+    showCover();
+  });
+  $('#btnCoverSong').addEventListener('click', () => { state.cover.use = 'song'; showCover(); });
+  $('#btnCoverDrawn').addEventListener('click', () => { state.cover.use = 'drawn'; showCover(); });
+  let coverTimer = 0;
+  $('#title').addEventListener('input', () => {
+    if (state.cover && state.cover.use === 'drawn') { clearTimeout(coverTimer); coverTimer = setTimeout(showCover, 300); }
+  });
+
   async function makeCover(title) {
     const c = document.createElement('canvas'); c.width = c.height = 512;
     const g = c.getContext('2d');
+    const src = coverSource();
+    if (src) {
+      try {
+        const img = await createImageBitmap(new Blob([src.bytes], { type: src.mime }));
+        const s = Math.min(img.width, img.height);       // the middle square, scaled to 512
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 512, 512);
+        img.close();
+        const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        return new Uint8Array(await blob.arrayBuffer());
+      } catch (err) { /* not an image the browser can read: draw one instead */ }
+    }
     const grad = g.createLinearGradient(0, 0, 512, 512);
     grad.addColorStop(0, '#2b1d4f'); grad.addColorStop(1, '#c2410c');
     g.fillStyle = grad; g.fillRect(0, 0, 512, 512);

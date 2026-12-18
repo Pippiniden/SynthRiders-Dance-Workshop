@@ -43,6 +43,7 @@
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   .result { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
   #view { aspect-ratio: 1 / 1; background: #191b22; }
+  #coverImg { width: 96px; height: 96px; border-radius: 6px; background: var(--rest); object-fit: cover; }
   .table { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -92,7 +93,7 @@
     <h2><span class="n">1</span>曲を選ぶ</h2>
     <div class="row">
       <input type="file" id="file" accept=".ogg,.mp3,.wav,audio/*">
-      <span id="fileInfo" class="hint">OGG・MP3 は Quest で再生できることを確かめています（WAV は未確認）。</span>
+      <span id="fileInfo" class="hint">OGG・MP3・WAV など、ブラウザで再生できる形式なら読み込めます。OGG 以外は、書き出すときに OGG に変換します（Quest で音が鳴ることを確かめたのは OGG だけです）。</span>
     </div>
     <div class="bar" style="margin-top:10px"><i id="prog"></i></div>
     <div id="status" class="hint" style="margin-top:4px"></div>
@@ -111,7 +112,7 @@
     </div>
     <div class="row" style="margin-top:10px">
       <button id="btnClick">クリック音で確かめる</button>
-      <span class="hint">曲に合わせてクリック音が鳴ります。ずれていたら「拍のずれ」で合わせてください。</span>
+      <span class="hint">曲に合わせてクリック音が鳴ります（聞き取りやすいよう、その間は曲の音を小さくします）。ずれていたら「拍のずれ」で合わせてください。</span>
     </div>
   </section>
 
@@ -124,10 +125,15 @@
         <tbody id="diffRows"></tbody>
       </table>
     </div>
-    <p class="hint">動きの間隔：「1拍」は拍ごとに次の動き、「2拍」はその半分の量です。「静かな所だけ2拍」「盛り上がりだけ1拍」はその間で、曲の場所によって変えます。「自動」は曲の速さで決めます（Easy は 110 BPM 以上で 2拍。Normal は 130〜164 BPM で「静かな所だけ2拍」、165 BPM 以上で 2拍。Hard・Expert は 165 BPM 以上で 2拍）。<br>
+    <p class="hint">動きの間隔：「1拍」は拍ごとに次の動き、「2拍」はその半分の量です。「静かな所だけ2拍」「盛り上がりだけ1拍」はその間で、曲の場所によって変えます。「自動」は曲の速さで決めます（Easy は 110 BPM 以上で 2拍。Normal・Hard・Expert は「静かな所だけ2拍」で、165 BPM 以上は 2拍）。<br>
     最後に構え：8カウントのフレーズごとに、最後の数カウントは手を構えに戻して休みます。4カウントにすると動きは半分になります。<br>
     手の速さの上限：これより速い動きは使わず、動きのつなぎもこの速さに収めます。<br>
     動きの難しさ：辞書の動きのレベル（1〜4）のどこまでを使うか。初期値は Easy 1・Normal 2・Hard 3・Expert 4 です。</p>
+    <div class="row" style="margin-top:8px; align-items:flex-end">
+      <label class="chip"><input type="checkbox" id="quietAbs" checked>「静か」は音の大きさでも確かめる</label>
+      <label class="field" style="width:260px"><span class="top">盛り上がりとの差 <output id="quietDbOut"></output></span><input type="range" id="quietDb" min="3" max="12" step="1" value="6"></label>
+    </div>
+    <p class="hint">静か・普通・盛り上がりは、まず曲の中で比べて決めます（一番落ち着いた4分の1が「静か」）。そのままだと、ずっと激しい曲でも一番落ち着いた所が「静か」になり、「静かな所だけ2拍」で量が半分になります。チェックを入れると、盛り上がりの所よりこの値以上小さい所だけを「静か」にします（それ以外は「普通」）。6dB は仮の値です。</p>
     <h3 class="sub">使う動き</h3>
     <div class="grid">
       <label class="field"><span class="top">突き出す系 <output id="f_hitOut"></output></span><input type="range" id="f_hit" min="0" max="10" step="1" value="5"></label>
@@ -143,7 +149,7 @@
       <div id="moves"></div>
     </details>
     <h3 class="sub">測定の結果（遊ぶ人に合わせる）</h3>
-    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>をQuestで遊び、区間ごとに数えた番号を選んでください（遊び方と各段階の距離は <a href="calibration/README.md">calibration/README.md</a>）。番号を選ぶとその値がすぐに入ります。「この結果で合わせる」を押すと、広さ・縦の広さ・高さも届く範囲に合わせて決まります。</p>
+    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>をQuestで遊び、区間ごとに数えた番号を選んでください（遊び方と各段階の距離は <a href="calibration/README.md">calibration/README.md</a>）。「ファとソの間」のように段階と段階の間だったときは、その間（4.5番目など）を選べます。番号を選ぶとその値がすぐに入ります。「この結果で合わせる」を押すと、広さ・縦の広さ・高さも届く範囲に合わせて決まります。</p>
     <div class="row reach">
       <label>測った譜面 <select id="reachSource"><option value="measure">測定用の譜面（8段階）</option><option value="trial10">試作10（6段階）</option></select></label>
     </div>
@@ -191,6 +197,17 @@
       <label class="field"><span class="top">アーティスト</span><input type="text" id="artist"></label>
       <label class="field"><span class="top">譜面作者</span><input type="text" id="mapper" value="SynthRiders Dance Workshop"></label>
     </div>
+    <div class="row" style="margin-top:12px">
+      <img id="coverImg" alt="ジャケット">
+      <div style="display:grid; gap:6px; flex:1 1 220px; min-width:0">
+        <span class="hint" id="coverInfo"></span>
+        <div class="row" style="gap:8px">
+          <label class="chip">別の画像にする <input type="file" id="coverFile" accept="image/*" style="display:none"></label>
+          <button id="btnCoverSong" hidden>曲のジャケットに戻す</button>
+          <button id="btnCoverDrawn">曲名の画像にする</button>
+        </div>
+      </div>
+    </div>
     <p class="hint" id="asciiWarn" style="color:#b3261e" hidden>Synth Riders は日本語をほとんど表示できず、【】などの記号は文字化けします。曲名・アーティスト・譜面作者は英語（半角の英数字）にしてください。</p>
   </section>
 
@@ -231,6 +248,10 @@
 <script src="src/composer.js"></script>
 <script src="src/calibration.js"></script>
 <script src="src/audio-analysis.js"></script>
+<script src="src/cover-art.js"></script>
+<script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
+<script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
+<script src="src/ogg-encode.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>
