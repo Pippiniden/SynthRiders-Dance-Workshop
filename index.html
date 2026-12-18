@@ -43,6 +43,7 @@
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   .result { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
   #view { aspect-ratio: 1 / 1; background: #191b22; }
+  #coverImg { width: 96px; height: 96px; border-radius: 6px; background: var(--rest); object-fit: cover; }
   .table { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -111,7 +112,7 @@
     </div>
     <div class="row" style="margin-top:10px">
       <button id="btnClick">クリック音で確かめる</button>
-      <span class="hint">曲に合わせてクリック音が鳴ります。ずれていたら「拍のずれ」で合わせてください。</span>
+      <span class="hint">曲に合わせてクリック音が鳴ります（聞き取りやすいよう、その間は曲の音を小さくします）。ずれていたら「拍のずれ」で合わせてください。</span>
     </div>
   </section>
 
@@ -191,6 +192,17 @@
       <label class="field"><span class="top">アーティスト</span><input type="text" id="artist"></label>
       <label class="field"><span class="top">譜面作者</span><input type="text" id="mapper" value="SynthRiders Dance Workshop"></label>
     </div>
+    <div class="row" style="margin-top:12px">
+      <img id="coverImg" alt="ジャケット">
+      <div style="display:grid; gap:6px; flex:1 1 220px; min-width:0">
+        <span class="hint" id="coverInfo"></span>
+        <div class="row" style="gap:8px">
+          <label class="chip">別の画像にする <input type="file" id="coverFile" accept="image/*" style="display:none"></label>
+          <button id="btnCoverSong" hidden>曲のジャケットに戻す</button>
+          <button id="btnCoverDrawn">曲名の画像にする</button>
+        </div>
+      </div>
+    </div>
     <p class="hint" id="asciiWarn" style="color:#b3261e" hidden>Synth Riders は日本語をほとんど表示できず、【】などの記号は文字化けします。曲名・アーティスト・譜面作者は英語（半角の英数字）にしてください。</p>
   </section>
 
@@ -231,6 +243,7 @@
 <script src="src/composer.js"></script>
 <script src="src/calibration.js"></script>
 <script src="src/audio-analysis.js"></script>
+<script src="src/cover-art.js"></script>
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
 <script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
 <script src="src/ogg-encode.js"></script>

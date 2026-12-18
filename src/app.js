@@ -12,6 +12,7 @@
 
   const state = {
     file: null,            // { name, bytes, ext }
+    cover: null,           // { song, pick, use: 'song' | 'pick' | 'drawn' }: the map's jacket
     an: null,              // { buffer, A, candidates, snd }
     tempo: { bpm: 120, phase: 0, nudge: 0, db: 'auto' },
     grid: null,            // SongAnalysis.beatGrid result
@@ -200,6 +201,9 @@
     state.file = { name, bytes, ext };
     $('#title').value = name.replace(/\.[^.]+$/, '');
     checkAscii();
+    state.cover = { song: window.CoverArt.fromAudio(new Uint8Array(bytes)), pick: null, use: 'song' };
+    if (!state.cover.song) state.cover.use = 'drawn';
+    showCover();
     setStatus('曲を読み込んでいます…', 0);
     try {
       state.an = await S.analyzeFile(bytes, (p) => setStatus('曲を解析しています…', p));
@@ -540,13 +544,19 @@
 
   // ---- playback -----------------------------------------------------------------------
   const P = { ac: null, src: null, t0: 0, cursor: 0, raf: 0 };
-  const ensureAC = () => { if (!P.ac) P.ac = new (window.AudioContext || window.webkitAudioContext)(); return P.ac; };
+  const ensureAC = () => {
+    if (!P.ac) { P.ac = new (window.AudioContext || window.webkitAudioContext)(); P.song = P.ac.createGain(); P.song.connect(P.ac.destination); }
+    return P.ac;
+  };
+  // while the click track plays, the song is turned down so the clicks stand out
+  const SONG_UNDER_CLICKS = 0.35;
+  const songLevel = () => { if (P.song) P.song.gain.setTargetAtTime(clickOn ? SONG_UNDER_CLICKS : 1, P.ac.currentTime, 0.03); };
   function songTime() { return P.src ? P.ac.currentTime - P.t0 : P.cursor; }
   function play(from = P.cursor) {
     if (!state.an) return;
     stopPlay(true);
     const ac = ensureAC();
-    const s = ac.createBufferSource(); s.buffer = state.an.buffer; s.connect(ac.destination);
+    const s = ac.createBufferSource(); s.buffer = state.an.buffer; s.connect(P.song); songLevel();
     s.start(0, Math.max(0, from)); P.src = s; P.t0 = ac.currentTime - from;
     s.onended = () => { if (P.src === s) { P.src = null; P.cursor = 0; $('#btnPlay').textContent = '再生'; } };
     $('#btnPlay').textContent = '停止';
@@ -591,9 +601,10 @@
     for (let i = 0; i < 400; i++, b++) {
       const t = state.grid.offset + b * p;
       if (t > state.an.buffer.duration) break;
+      // a short, bright tick (square wave) cuts through the song better than a soft sine
       const o = ac.createOscillator(), g = ac.createGain();
-      o.frequency.value = b % 4 === 0 ? 1500 : 1000;
-      g.gain.setValueAtTime(0.25, P.t0 + t); g.gain.exponentialRampToValueAtTime(0.001, P.t0 + t + 0.05);
+      o.type = 'square'; o.frequency.value = b % 4 === 0 ? 2000 : 1400;
+      g.gain.setValueAtTime(b % 4 === 0 ? 0.5 : 0.35, P.t0 + t); g.gain.exponentialRampToValueAtTime(0.001, P.t0 + t + 0.05);
       o.connect(g); g.connect(ac.destination); o.start(P.t0 + t); o.stop(P.t0 + t + 0.06);
       clickNodes.push(o);
     }
@@ -601,6 +612,7 @@
   $('#btnClick').addEventListener('click', () => {
     clickOn = !clickOn;
     $('#btnClick').textContent = clickOn ? 'クリック音を止める' : 'クリック音で確かめる';
+    songLevel();
     if (clickOn) { if (!P.src) play(); else startClicks(); } else stopClicks();
   });
 
@@ -659,9 +671,60 @@
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(s);
   }
+  // ---- cover --------------------------------------------------------------------------
+  // The song's own jacket (embedded in the file, src/cover-art.js) when it has one, else an image
+  // the user picks, else a drawn cover with the title. It goes in the map as a 512x512 PNG.
+  const coverSource = () => {
+    const c = state.cover;
+    if (!c) return null;
+    return c.use === 'pick' ? c.pick : c.use === 'song' ? c.song : null;
+  };
+  let coverUrl = null;
+  async function showCover() {
+    const c = state.cover;
+    if (!c) return;
+    $('#btnCoverSong').hidden = !c.song || c.use === 'song';
+    $('#btnCoverDrawn').hidden = c.use === 'drawn';
+    $('#coverInfo').textContent = {
+      song: '譜面のジャケット：曲のファイルに入っていた画像',
+      pick: '譜面のジャケット：選んだ画像',
+      drawn: c.song ? '譜面のジャケット：曲名を描いた画像' : '譜面のジャケット：曲名を描いた画像（曲のファイルに画像は入っていませんでした）',
+    }[c.use];
+    const png = await makeCover($('#title').value.trim() || 'Dance Map');
+    if (coverUrl) URL.revokeObjectURL(coverUrl);
+    coverUrl = URL.createObjectURL(new Blob([png], { type: 'image/png' }));
+    $('#coverImg').src = coverUrl;
+  }
+  $('#coverFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f || !state.cover) return;
+    state.cover.pick = { mime: f.type || 'image/png', bytes: new Uint8Array(await f.arrayBuffer()) };
+    state.cover.use = 'pick';
+    showCover();
+  });
+  $('#btnCoverSong').addEventListener('click', () => { state.cover.use = 'song'; showCover(); });
+  $('#btnCoverDrawn').addEventListener('click', () => { state.cover.use = 'drawn'; showCover(); });
+  let coverTimer = 0;
+  $('#title').addEventListener('input', () => {
+    if (state.cover && state.cover.use === 'drawn') { clearTimeout(coverTimer); coverTimer = setTimeout(showCover, 300); }
+  });
+
   async function makeCover(title) {
     const c = document.createElement('canvas'); c.width = c.height = 512;
     const g = c.getContext('2d');
+    const src = coverSource();
+    if (src) {
+      try {
+        const img = await createImageBitmap(new Blob([src.bytes], { type: src.mime }));
+        const s = Math.min(img.width, img.height);       // the middle square, scaled to 512
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 512, 512);
+        img.close();
+        const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        return new Uint8Array(await blob.arrayBuffer());
+      } catch (err) { /* not an image the browser can read: draw one instead */ }
+    }
     const grad = g.createLinearGradient(0, 0, 512, 512);
     grad.addColorStop(0, '#2b1d4f'); grad.addColorStop(1, '#c2410c');
     g.fillStyle = grad; g.fillRect(0, 0, 512, 512);
