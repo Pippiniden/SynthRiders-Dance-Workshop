@@ -205,19 +205,25 @@ function trialGroups(opts = {}) {
       { label: 'ステップ：しゃがんで、伸びてハイV（2回）', steps: [{ body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }, { body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }] },
     ]),
   });
-  groups.push(eyeGroup(D.groups.length + 9, opts.eye == null ? EYE_DEFAULT_CM : opts.eye, opts.bpm || 120));
+  groups.push(...eyeFiles(D.groups.length + 9, opts.eye == null ? EYE_DEFAULT_CM : opts.eye, opts.bpm || 120));
   // types counted in simai charts (docs/simai-analysis.md), in sets of three
   groups.push(...setFiles(D.groups.length + 10, 'simai', 'simai の型',
     'simai の譜面で数えた型から作った動き（docs/simai-analysis.md）。右でやったら左で反対（風車とリレー回しは逆回りに戻る）',
     D.moves.filter((m) => m.set === 'simai'), groupName));
-  return groups.map((g, i) => ({ ...g, number: i + 1 }));
+  // the trial number comes from the file name; a trial split into several maps (part) is
+  // numbered 12-1, 12-2, ...
+  return groups.map((g) => {
+    const n = Number(g.file.match(/^trial-(\d+)-/)[1]);
+    return { ...g, number: g.part ? `${n}-${g.part}` : String(n) };
+  });
 }
 
 /*
- * The way new trials are built from now on (decided after trial 12):
+ * The way trials are built from trial 12 on (trials 1-11 were played before this rule):
  *  - one move to try = a set of SET_REPS plays with a short rest (SET_REST_BEATS) between,
  *    every other play mirrored, so the move can be learned before it is judged;
- *  - at most SETS_PER_FILE sets in one map; more moves are split into further maps.
+ *  - at most SETS_PER_FILE sets in one map; more moves are split into further maps, parts of
+ *    the same trial (12-1, 12-2, ...). A control case goes in the same map as its cases.
  * The checks of the dictionary preview are run on every set and written in the cue sheet.
  */
 const SET_REPS = 3;
@@ -231,14 +237,29 @@ function setOf(m, groupName) {
   }
   return { label: `${m.name}（${SET_REPS}回、2回目は左右反転、間に${SET_REST_BEATS}拍の休み）　[${groupName[m.group]}]`, steps, checks: true };
 }
-// number: the trial number of the first map; the maps are named <key>-1, <key>-2, ...
+// the same, for a case built directly as { beats, R, L, B } (no dictionary move)
+const mirrorTrack = (t) => ({ ...t, points: t.points.map(([b, x, y]) => [b, -x, y]), ...(t.pivot ? { pivot: [-t.pivot[0], t.pivot[1]] } : {}) });
+function setOfEx(label, ex, check) {
+  const out = { beats: 0, R: [], L: [], B: [] };
+  for (let i = 0; i < SET_REPS; i++) {
+    if (i) out.beats += SET_REST_BEATS;
+    const mir = i % 2 === 1;
+    const src = mir ? { R: ex.L.map(mirrorTrack), L: ex.R.map(mirrorTrack), B: ex.B.map(mirrorTrack) } : ex;
+    for (const h of ['R', 'L', 'B']) for (const t of src[h]) out[h].push({ ...t, points: t.points.map(([b, x, y]) => [b + out.beats, x, y]) });
+    out.beats += ex.beats;
+  }
+  return { label: `${label}（${SET_REPS}回、2回目は左右反転、間に${SET_REST_BEATS}拍の休み）`, ex: out, check };
+}
+// number: the trial number; when there are more sets than SETS_PER_FILE the maps are parts
+// of the same trial, named <key>-1, <key>-2, ... (trial 13-1, 13-2, ...)
 function setFiles(number, key, title, note, moves, groupName) {
   const files = [];
   for (let i = 0; i < moves.length; i += SETS_PER_FILE) {
     const k = files.length + 1;
     const many = moves.length > SETS_PER_FILE;
     files.push({
-      file: `trial-${number + files.length}-${key}${many ? `-${k}` : ''}`,
+      file: `trial-${number}-${key}${many ? `-${k}` : ''}`,
+      part: many ? k : undefined,
       title: many ? `${title} ${k}` : title,
       note,
       items: moves.slice(i, i + SETS_PER_FILE).map((m) => setOf(m, groupName)),
@@ -290,7 +311,8 @@ function reachGroup(number) {
 const ENGLISH_TITLES = {
   poses: 'Poses', hit: 'Hit Moves', circle: 'Circle Moves', trace: 'Trace Moves', phrases: 'Phrases',
   walls: 'Walls', lesson: 'Para Para Parts', 'parapara-parts': 'Para Para Parts 2', theory: 'Movement Theory',
-  reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps', 'eye-level': 'Eye Level',
+  reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps',
+  'eye-level-1': 'Eye Level 1', 'eye-level-2': 'Eye Level 2', 'eye-level-3': 'Eye Level 3',
   'simai-1': 'Ring Patterns 1', 'simai-2': 'Ring Patterns 2',
 };
 function englishTitle(file) {
@@ -306,15 +328,19 @@ function englishTitle(file) {
  * path at eye height onto one line, so the way out and the way back lie on top of each
  * other), while a rail that goes one way, single notes, and paths that cross the eye
  * height are fine. Notes at eye height one after another may be hard to see as well, so
- * runs of 1, 2, 4 and 8 are compared. Each case has a control at chest height.
+ * runs of 1, 2, 4 and 8 are compared. Each case has a control at chest height, in the
+ * same map as the cases it is compared with.
+ * Built the way of the newer trials: every case is a set of three plays (see setOfEx),
+ * at most SETS_PER_FILE sets a map, so the trial is three maps (12-1, 12-2, 12-3).
  * Positions are cm from the body center, the same in every difficulty.
  */
-function eyeGroup(number, eyeCm, bpm) {
+function eyeFiles(number, eyeCm, bpm) {
   const g = (cm) => cm / (L.GRID_M * 100);
   const E = eyeCm, C = 0;                          // eye height, chest height (the body center)
   const scale = { x: 1, y: 1, dy: 0, eye: g(E) };
   // parts: { h, rail: [[t, x, y]...], interp } or { h, notes: [[t, x, y]...] }; x is for the
   // right hand and mirrored for the left. Every rail ends with a note (dictionary rule 1).
+  // One play of the case; setOfEx repeats it.
   const build = (label, parts) => {
     const ex = { R: [], L: [], B: [] };
     let last = 0;
@@ -330,44 +356,45 @@ function eyeGroup(number, eyeCm, bpm) {
     ex.beats = last + 1;
     const m = L.measure(ex, scale, bpm);
     const check = [m.eye ? '目の高さのレールあり' : null, m.head ? '頭の前' : null, m.gap ? '両手が近い' : null].filter(Boolean);
-    return { label, ex, check: check.length ? `今のチェック：${check.join('・')}` : '今のチェック：通る' };
+    return setOfEx(label, ex, check.length ? `今のチェック：${check.join('・')}` : '今のチェック：通る');
   };
-  // the hands take turns, one rail each, starting every `every` beats
-  const turns = (count, every, rail, interp) => Array.from({ length: count }, (_, i) => ({
-    h: i % 2 ? 'L' : 'R', interp, rail: rail.map(([t, x, y]) => [t + i * every, x, y]),
-  }));
   const wave = (y) => [[0, 30, y], [1, 70, y], [2, 30, y], [3, 70, y], [4, 30, y]];
   // notes, one a beat, the hands taking turns; heights: 'E' (eye) or 'C' (chest). Each hand
   // moves between 40 and 60 cm so no spot is hit twice in a row.
   const run = (label, heights) => build(label, ['R', 'L'].map((h, k) => ({
     h, notes: heights.map((y, i) => [i, [40, 60][Math.floor(i / 2) % 2], y === 'E' ? E : C]).filter((_, i) => i % 2 === k),
   })));
-  const items = [
-    build('レール：目の高さで左右に往復（基準。見えにくいはず）', [
-      { h: 'R', interp: 'smooth', rail: wave(E) }, { h: 'L', interp: 'smooth', rail: wave(E).map(([t, x, y]) => [t + 5, x, y]) }]),
-    build('レール：同じ往復を胸の高さで（比べる用）', [
-      { h: 'R', interp: 'smooth', rail: wave(C) }, { h: 'L', interp: 'smooth', rail: wave(C).map(([t, x, y]) => [t + 5, x, y]) }]),
-    build('レール：目の高さで外へ一方向（2拍、左右交互に4回）', turns(4, 3, [[0, 25, E], [2, 80, E]])),
-    build('レール：目の高さで内へ一方向（2拍、左右交互に4回）', turns(4, 3, [[0, 80, E], [2, 25, E]])),
-    build('レール：目の高さで外へ一方向・速め（1拍、左右交互に4回）', turns(4, 2, [[0, 25, E], [1, 80, E]])),
-    build('レール：目の高さで両手を同時に外へ（2拍、2回）', [0, 4].flatMap((t) => ['R', 'L'].map((h) => ({ h, rail: [[t, 25, E], [t + 2, 80, E]] })))),
-    build('レール：下から上へ目の高さを通り抜ける（2拍、左右交互に4回）', turns(4, 3, [[0, 45, E - 40], [2, 45, E + 35]])),
-    build('レール：目の高さで外へ一方向、胸の高さで内へ戻る（右・左）', ['R', 'L'].flatMap((h, i) => [
-      { h, rail: [[i * 6, 25, E], [i * 6 + 2, 80, E]] }, { h, rail: [[i * 6 + 3, 80, C], [i * 6 + 5, 25, C]] }])),
-    run('ノーツ：目の高さが1つずつ（胸・胸・目の繰り返し）', ['C', 'C', 'E', 'C', 'C', 'E', 'C', 'C', 'E', 'C']),
-    run('ノーツ：目の高さが2つ続く', ['C', 'C', 'E', 'E', 'C', 'C', 'E', 'E', 'C', 'C']),
-    run('ノーツ：目の高さが4つ続く（2回）', ['C', 'E', 'E', 'E', 'E', 'C', 'C', 'E', 'E', 'E', 'E', 'C']),
-    run('ノーツ：目の高さが8つ続く', ['C', 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'C']),
-    run('ノーツ：同じ並びを胸の高さで8つ（比べる用）', ['C', 'C', 'C', 'C', 'C', 'C', 'C', 'C', 'C', 'C']),
-  ];
-  return {
-    file: `trial-${number}-eye-level`, title: '目の高さ', absolute: true,
-    note: `目の高さ（体の中心から ${E}cm）で、何が見えにくいかを確かめます。胸の高さは ${C}cm。` +
-      'ノーツは1拍ごとに左右交互、レールの終わりには必ずノーツがあります。' +
-      '①が見えにくくなければ、目の高さの値がずれています（calibration/eye-check.synth で測って --eye で直す）。' +
-      '項目ごとに「見やすい／少し見にくい／見えない」を覚えてください。難易度による違いはありません。',
-    items,
-  };
+  const note = `目の高さ（体の中心から ${E}cm）で、何が見えにくいかを確かめます。胸の高さは ${C}cm。` +
+    'どの項目も3回（2回目は左右反転、間に2拍の休み）。レールの終わりには必ずノーツがあります。' +
+    '項目ごとに「見やすい／少し見にくい／見えない」を覚えてください。難易度による違いはありません。';
+  return [
+    { part: 1, key: 'eye-level-1', title: '目の高さ 1：往復と一方向のレール',
+      note: note + '①が見えにくくなければ、目の高さの値がずれています（calibration/eye-check.synth で測って --eye で直す）。',
+      items: [
+        build('レール：目の高さで左右に往復（基準。見えにくいはず）', [{ h: 'R', interp: 'smooth', rail: wave(E) }]),
+        build('レール：同じ往復を胸の高さで（比べる用）', [{ h: 'R', interp: 'smooth', rail: wave(C) }]),
+        build('レール：目の高さで外へ一方向（2拍）', [{ h: 'R', rail: [[0, 25, E], [2, 80, E]] }]),
+        build('レール：目の高さで内へ一方向（2拍）', [{ h: 'R', rail: [[0, 80, E], [2, 25, E]] }]),
+        build('レール：目の高さで外へ一方向・速め（1拍）', [{ h: 'R', rail: [[0, 25, E], [1, 80, E]] }]),
+      ] },
+    { part: 2, key: 'eye-level-2', title: '目の高さ 2：両手・通り抜け・戻り道',
+      note,
+      items: [
+        build('レール：目の高さで両手を同時に外へ（2拍）', ['R', 'L'].map((h) => ({ h, rail: [[0, 25, E], [2, 80, E]] }))),
+        build('レール：同じく両手を同時に外へ、胸の高さで（比べる用）', ['R', 'L'].map((h) => ({ h, rail: [[0, 25, C], [2, 80, C]] }))),
+        build('レール：下から上へ目の高さを通り抜ける（2拍）', [{ h: 'R', rail: [[0, 45, E - 40], [2, 45, E + 35]] }]),
+        build('レール：目の高さで外へ、胸の高さで内へ戻る', [{ h: 'R', rail: [[0, 25, E], [2, 80, E]] }, { h: 'R', rail: [[3, 80, C], [5, 25, C]] }]),
+      ] },
+    { part: 3, key: 'eye-level-3', title: '目の高さ 3：ノーツの続き方',
+      note: note + 'ノーツは1拍ごとに左右交互です。',
+      items: [
+        run('ノーツ：目の高さが1つ（胸・胸・目・胸）', ['C', 'C', 'E', 'C']),
+        run('ノーツ：目の高さが2つ続く', ['C', 'E', 'E', 'C']),
+        run('ノーツ：目の高さが4つ続く', ['C', 'E', 'E', 'E', 'E', 'C']),
+        run('ノーツ：目の高さが8つ続く', ['C', 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'C']),
+        run('ノーツ：同じ並びを胸の高さで8つ（比べる用）', ['C', 'C', 'C', 'C', 'C', 'C', 'C', 'C', 'C', 'C']),
+      ] },
+  ].map((f) => ({ file: `trial-${number}-${f.key}`, part: f.part, title: f.title, note: f.note, absolute: true, items: f.items }));
 }
 
 function buildTimeline(group) {
