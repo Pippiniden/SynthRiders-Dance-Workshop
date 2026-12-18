@@ -18,8 +18,8 @@
 })(typeof self !== 'undefined' ? self : this, function (D, L) {
   'use strict';
 
-  const DIFFICULTIES = ['Easy', 'Normal', 'Hard', 'Expert'];
-  const LEVEL_CAP = { Easy: 1, Normal: 2, Hard: 3, Expert: 4 };
+  const DIFFICULTIES = ['Easy', 'Normal', 'Hard', 'Expert', 'Master'];
+  const LEVEL_CAP = { Easy: 1, Normal: 2, Hard: 3, Expert: 4, Master: 4 };
   // hard to read on Quest even when made bigger (only receiving notes, no dancer to copy).
   // hand_wave / wave_down: rails that go left and right three times in 2 beats over only
   // 30-36 cm; on Quest the line was too narrow to tell what to do
@@ -43,7 +43,7 @@
   // Steps (walls) inside dancing phrases: a side step each way, or down and up. Para para
   // has a side step under everything but almost never names it (1% of the counts), so this
   // is Synth Riders' own: a short unit, not before the third phrase, not in two phrases in a row.
-  const STEP_CHANCE = { Easy: 0, Normal: 0.3, Hard: 0.2, Expert: 0.25 };
+  const STEP_CHANCE = { Easy: 0, Normal: 0.3, Hard: 0.2, Expert: 0.25, Master: 0.3 };
   const STEP_UNITS = [
     [{ body: 'lean_left', beats: 2 }, { body: 'lean_right', beats: 2 }],
     [{ body: 'lean_right', beats: 2 }, { body: 'lean_left', beats: 2 }],
@@ -67,22 +67,29 @@
   // the first half of the one before and goes on with a new second half (A A').
   const PAIR_CHANCE = [0.5, 0.5, 0.35];
   // "auto" count step: from this BPM on, one dance count = two beats
-  // (Normal was too hard on Quest at 146 BPM with a move every beat)
-  const FAST_BPM = { Easy: 110, Normal: 165, Hard: 165, Expert: 165 };
+  // (Normal was too hard on Quest at 146 BPM with a move every beat. Hard and up: one count
+  // per beat is fine up to about 200 BPM for anyone used to rhythm games, said the player)
+  const FAST_BPM = { Easy: 110, Normal: 165, Hard: 230, Expert: 230, Master: 230 };
   // "mixed" count step: one count per beat in some parts of the song, two beats in the rest.
   // Normal from 130 BPM was too easy with two beats everywhere (about 2 notes/s, fewer with
   // one-hand moves) and too hard with one beat everywhere (about 3.3, as many as Hard).
   // 'loud1': one beat only where the song is loud; 'quiet2': two beats only where it is quiet.
-  const MIXED = { loud1: 2, quiet2: 1 };          // the levels danced one count per beat: >= this
-  // Every difficulty but Easy: one count per beat, two beats only in quiet parts (asked for
-  // after playing: one beat everywhere left no breathing room in calm parts).
-  const AUTO_MIXED = { Normal: [0, 165, 'quiet2'], Hard: [0, 165, 'quiet2'], Expert: [0, 165, 'quiet2'] };   // auto picks a mixed step in this BPM range
+  // 'loudHalf' (Master): loud parts at double time, two counts per beat; everything else one
+  // count per beat.
+  const MIXED = { loud1: 2, quiet2: 1, loudHalf: 2 };   // the levels danced one count per unit: >= this
+  const MIXED_UNIT = { loudHalf: 0.5 };                // music beats per unit (else 1)
+  // Normal: one count per beat, two beats only in quiet parts (asked for after playing: one beat
+  // everywhere left no breathing room in calm parts). Hard and Expert: one beat everywhere
+  // (asked for after playing). Master: loud parts at double time up to 150 BPM (5 counts a
+  // second there), one beat above.
+  const AUTO_MIXED = { Normal: [0, 165, 'quiet2'], Master: [0, 150, 'loudHalf'] };   // auto picks a mixed step in this BPM range
   // default amount / speed per difficulty (all can be changed in the tool)
   const DEFAULTS = {
     Easy: { countStep: 'auto', phraseRest: 0, maxHandSpeed: 4 },
     Normal: { countStep: 'auto', phraseRest: 0, maxHandSpeed: 5 },
     Hard: { countStep: 'auto', phraseRest: 0, maxHandSpeed: 6 },
     Expert: { countStep: 'auto', phraseRest: 0, maxHandSpeed: 6 },
+    Master: { countStep: 'auto', phraseRest: 0, maxHandSpeed: 6 },
   };
   const LEVEL_NAMES = ['静か', '普通', '盛り上がり'];
   // the last hit of a map: big poses with both arms far out (weight: how often)
@@ -146,9 +153,10 @@
       ? (am && song.bpm >= am[0] && song.bpm < am[1] ? am[2] : song.bpm >= (FAST_BPM[difficulty] || 165) ? 2 : 1)
       : countStep;
     const mixed = MIXED[step] != null;
-    // music beats per dance unit. In a mixed step the unit is a beat, a phrase is 16 beats
-    // (8 counts of 2 beats), and calm phrases stretch every move to twice its length.
-    const k = mixed ? 1 : +step;
+    // music beats per dance unit. In a mixed step the unit is a beat (half a beat in
+    // 'loudHalf'), a phrase is 16 units (8 counts of 2 units), and the phrases below the
+    // mixed level stretch every move to twice its length.
+    const k = mixed ? (MIXED_UNIT[step] || 1) : +step;
     const LEN = mixed ? PHRASE * 2 : PHRASE;           // units per phrase
     const stretchOf = (level) => (mixed && level < MIXED[step] ? 2 : 1);
     const phraseRest = Math.max(0, Math.min(4, opts.phraseRest != null ? +opts.phraseRest : def.phraseRest));
@@ -623,17 +631,16 @@
     // The song ends before the downbeat after the last phrase: then the end of that phrase gives
     // way to the final pose, on its last count still in the song. Moves are not cut in half:
     // whole steps go, a rest fills up to the pose, and the pose may come a count or two earlier
-    // if the hands cannot get there in time. At least half of the phrase is kept, and a phrase
-    // with a wall (step) is left as it is. Returns { steps, si, name } or null.
+    // if the hands cannot get there in time. At least half of the phrase is kept. Steps (walls)
+    // at the end go too, so the map never ends on a wall. Returns { steps, si, name } or null.
     function finaleInside(out) {
       const pi = phrases.length - 1, ph = phrases[pi];
-      if (ph.kind === 'rest' || ph.kind === 'wall') return null;
+      if (ph.kind === 'rest') return null;
       const S = stretchOf(ph.level), p0 = ph.start / k, p1 = p0 + LEN;
       const last = Math.min(endBeat / k, p1 - 1);
       for (let t = p0 + Math.floor((last - p0) / S) * S; t >= p0 + LEN / 2; t -= S) {
         const r = out.findIndex((e) => e.pi === pi && e.at + beatsOf(e.st) > t);
         if (r < 0) return null;
-        if (out.slice(r).some((e) => e.st.body)) return null;
         const kept = out.slice(0, r).map((e) => e.st);
         const gap = t - (r ? out[r - 1].at + beatsOf(out[r - 1].st) : p0);
         if (gap > 0) kept.push({ rest: gap });
@@ -757,5 +764,5 @@
     return D.poseIndex[st.pose].name;
   }
 
-  return { compose, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, AUTO_MIXED, FINALES };
+  return { compose, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };
 });

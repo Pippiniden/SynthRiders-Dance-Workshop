@@ -129,10 +129,10 @@
         <tbody id="diffRows"></tbody>
       </table>
     </div>
-    <p class="hint">動きの間隔：「1拍」は拍ごとに次の動き、「2拍」はその半分の量です。「静かな所だけ2拍」「盛り上がりだけ1拍」はその間で、曲の場所によって変えます。「自動」は曲の速さで決めます（Easy は 110 BPM 以上で 2拍。Normal・Hard・Expert は「静かな所だけ2拍」で、165 BPM 以上は 2拍）。<br>
+    <p class="hint">動きの間隔：「1拍」は拍ごとに次の動き、「2拍」はその半分の量です。「静かな所だけ2拍」「盛り上がりだけ1拍」はその間で、曲の場所によって変えます。「盛り上がりは半拍」は盛り上がりだけ倍の速さ（1拍に2カウント）で、ほかは1拍です。「自動」は曲の速さで決めます（Easy は 110 BPM 以上で 2拍。Normal は「静かな所だけ2拍」で、165 BPM 以上は 2拍。Hard・Expert は 1拍（230 BPM 以上は 2拍）。Master は 150 BPM まで「盛り上がりは半拍」、それより速いと 1拍）。<br>
     最後に構え：8カウントのフレーズごとに、最後の数カウントは手を構えに戻して休みます。4カウントにすると動きは半分になります。<br>
     手の速さの上限：これより速い動きは使わず、動きのつなぎもこの速さに収めます。<br>
-    動きの難しさ：辞書の動きのレベル（1〜4）のどこまでを使うか。初期値は Easy 1・Normal 2・Hard 3・Expert 4 です。</p>
+    動きの難しさ：辞書の動きのレベル（1〜4）のどこまでを使うか。初期値は Easy 1・Normal 2・Hard 3・Expert 4・Master 4 です。</p>
     <div class="row" style="margin-top:8px; align-items:flex-end">
       <label class="chip"><input type="checkbox" id="quietAbs">「静か」は音の大きさでも確かめる</label>
       <label class="field" style="width:260px"><span class="top">盛り上がりとの差 <output id="quietDbOut"></output></span><input type="range" id="quietDb" min="3" max="12" step="1" value="6" disabled></label>

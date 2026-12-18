@@ -40,13 +40,13 @@
     el.addEventListener('input', () => { show(); id === 'nudge' ? onTempoChange() : schedule(); });
   }
   // per-difficulty amount and speed
-  const DIFF_ON = { Easy: true, Normal: true, Hard: true, Expert: false };
+  const DIFF_ON = { Easy: true, Normal: true, Hard: true, Expert: false, Master: false };
   const opt = (v, text, sel) => `<option value="${v}"${String(sel) === String(v) ? ' selected' : ''}>${text}</option>`;
   for (const d of C.DIFFICULTIES) {
     const def = C.DEFAULTS[d], tr = document.createElement('tr');
     tr.dataset.row = d;
     tr.innerHTML = `<td><label class="chip"><input type="checkbox" data-diff="${d}"${DIFF_ON[d] ? ' checked' : ''}>${d}</label></td>` +
-      `<td><select data-k="countStep">${opt('auto', '自動', def.countStep)}${opt(1, '1拍', def.countStep)}${opt('quiet2', '静かな所だけ2拍', def.countStep)}${opt('loud1', '盛り上がりだけ1拍', def.countStep)}${opt(2, '2拍', def.countStep)}</select> <span class="hint" data-auto></span></td>` +
+      `<td><select data-k="countStep">${opt('auto', '自動', def.countStep)}${opt(1, '1拍', def.countStep)}${opt('quiet2', '静かな所だけ2拍', def.countStep)}${opt('loud1', '盛り上がりだけ1拍', def.countStep)}${opt(2, '2拍', def.countStep)}${opt('loudHalf', '盛り上がりは半拍', def.countStep)}</select> <span class="hint" data-auto></span></td>` +
       `<td><select data-k="phraseRest">${opt(0, 'なし', def.phraseRest)}${opt(1, '1カウント', def.phraseRest)}${opt(2, '2カウント', def.phraseRest)}${opt(4, '4カウント', def.phraseRest)}</select></td>` +
       `<td><select data-k="maxHandSpeed">${[2, 3, 4, 5, 6].map((v) => opt(v, v + ' m/秒', def.maxHandSpeed)).join('')}</select></td>` +
       `<td><select data-k="maxLevel">${[1, 2, 3, 4].map((v) => opt(v, `レベル${v}まで`, C.LEVEL_CAP[d])).join('')}</select></td>` +
@@ -435,7 +435,7 @@
       const tr = document.querySelector(`[data-row="${d}"]`), r = state.results[d];
       tr.querySelector('[data-nps]').textContent = r ? notesPerSecond(r).toFixed(1) : '—';
       const auto = tr.querySelector('[data-auto]');
-      const STEP_JA = { quiet2: '静かな所だけ2拍', loud1: '盛り上がりだけ1拍' };
+      const STEP_JA = { quiet2: '静かな所だけ2拍', loud1: '盛り上がりだけ1拍', loudHalf: '盛り上がりは半拍' };
       auto.textContent = r && r.comp.settings.countStep === 'auto' ? `（${STEP_JA[r.comp.settings.step] || r.comp.danceStep + '拍'}）` : '';
     }
   }
@@ -514,7 +514,7 @@
     const o = r.objects, notes = o.filter((x) => !x.wall);
     const rails = notes.filter((x) => x.nodes).length, walls = o.length - notes.length;
     $('#stats').textContent = `ノーツ ${notes.length}（うちレール ${rails}）・1秒あたり ${notesPerSecond(r).toFixed(1)}・壁 ${walls}・BPM ${state.grid.bpm}` +
-      (k > 1 ? '（2拍で1カウント）' : '') +
+      (k > 1 ? '（2拍で1カウント）' : k < 1 ? '（盛り上がりは半拍で1カウント）' : '') +
       `・届く範囲 横${Math.round(r.scale.x * 13.65)}cm×縦${Math.round(r.scale.y * 13.65)}cm`;
     const msgs = $('#msgs'); msgs.innerHTML = '';
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
