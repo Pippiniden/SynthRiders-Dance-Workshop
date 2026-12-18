@@ -444,8 +444,8 @@
       desc: '「等間隔」と同じ円を、ゆっくり振りかぶって（1拍と1/4）、加速して投げる（3/4拍、1/2拍、1/2拍）。',
       R: quarterCircle({ cx: 0.55, cy: -0.25, r: 0.42, dir: -1, start: 270, times: [0, 1.25, 2, 2.5, 3] }) },
 
-    // -- trials 13-14: types counted in simai charts (docs/simai-analysis.md) --
-    // set 'simai': preview and trials only, like 'candidate', until played on Quest.
+    // -- trial 12: types counted in simai charts (docs/simai-analysis.md) --
+    // set 'simai': played on Quest in trial 12 (mostly fine), in the main tool like 'parts2'.
     // The eight buttons of the ring, as body positions (right side; the left mirrors x):
     //   1 = up (0.35, 0.95), 2 = side a little up (0.9, 0.4),
     //   3 = side a little down (0.9, -0.35), 4 = down (0.35, -0.9).
@@ -479,7 +479,7 @@
   ];
 
   // sets kept out of the main tool (preview and trial maps only)
-  const PREVIEW_ONLY_SETS = new Set(['candidate', 'simai']);
+  const PREVIEW_ONLY_SETS = new Set(['candidate']);
   const previewOnly = (m) => PREVIEW_ONLY_SETS.has(m.set);
 
   // ---- body moves (walls) -------------------------------------------------

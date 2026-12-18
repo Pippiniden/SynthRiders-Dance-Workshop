@@ -92,7 +92,7 @@
     <h2><span class="n">1</span>曲を選ぶ</h2>
     <div class="row">
       <input type="file" id="file" accept=".ogg,.mp3,.wav,audio/*">
-      <span id="fileInfo" class="hint">OGG・MP3 は Quest で再生できることを確かめています（WAV は未確認）。</span>
+      <span id="fileInfo" class="hint">OGG・MP3・WAV など、ブラウザで再生できる形式なら読み込めます。OGG 以外は、書き出すときに OGG に変換します（Quest で音が鳴ることを確かめたのは OGG だけです）。</span>
     </div>
     <div class="bar" style="margin-top:10px"><i id="prog"></i></div>
     <div id="status" class="hint" style="margin-top:4px"></div>
@@ -143,7 +143,7 @@
       <div id="moves"></div>
     </details>
     <h3 class="sub">測定の結果（遊ぶ人に合わせる）</h3>
-    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>をQuestで遊び、区間ごとに数えた番号を選んでください（遊び方と各段階の距離は <a href="calibration/README.md">calibration/README.md</a>）。番号を選ぶとその値がすぐに入ります。「この結果で合わせる」を押すと、広さ・縦の広さ・高さも届く範囲に合わせて決まります。</p>
+    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>をQuestで遊び、区間ごとに数えた番号を選んでください（遊び方と各段階の距離は <a href="calibration/README.md">calibration/README.md</a>）。「ファとソの間」のように段階と段階の間だったときは、その間（4.5番目など）を選べます。番号を選ぶとその値がすぐに入ります。「この結果で合わせる」を押すと、広さ・縦の広さ・高さも届く範囲に合わせて決まります。</p>
     <div class="row reach">
       <label>測った譜面 <select id="reachSource"><option value="measure">測定用の譜面（8段階）</option><option value="trial10">試作10（6段階）</option></select></label>
     </div>
@@ -231,6 +231,9 @@
 <script src="src/composer.js"></script>
 <script src="src/calibration.js"></script>
 <script src="src/audio-analysis.js"></script>
+<script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
+<script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
+<script src="src/ogg-encode.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>

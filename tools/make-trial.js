@@ -1,17 +1,26 @@
 #!/usr/bin/env node
 /*
  * Builds trial .synth files that play every pose, move and phrase of the dance
- * dictionary, to check reach and comfort on Quest. One short file per group
- * (poses, each move group, phrases, walls), so it is easy to tell what is playing.
+ * dictionary, to check reach and comfort on Quest. Every move is played as a set of three
+ * (see setOfSteps), at most five sets a map, so it is easy to tell what is playing.
  * No music analysis: the BPM and beat position are borrowed from an existing .synth.
  *
  *   node tools/make-trial.js <source.synth> [--out-dir out] [--spread 1.0] [--phase <ticks>]
  *                            [--eye <cm>] [--only <name>]
+ *                            [--shoulder <cm>] [--side <cm>] [--diag-up <cm>] [--top <cm>]
+ *                            [--diag-down <cm>] [--bottom <cm>]
  *
  * --spread multiplies every distance (how far apart the notes are), e.g. 1.2 = 20% wider.
  * --eye    the eye height in cm from the body center, for the eye-level trial (default 27,
  *          the tool's provisional value; calibration/eye-check.synth finds the real one).
  * --only   build only the trial files whose name contains this, e.g. --only eye-level.
+ * --shoulder, --side, --diag-up, --top, --diag-down, --bottom: the player's measured
+ *          shoulder height and reach in cm from the body center (calibration/measure.synth),
+ *          the values the main tool's "measured results" put in. They become the reach limits
+ *          (notes beyond them are pulled in, each hand around its shoulder), and the size and
+ *          height of the moves follow them the way the main tool's "fit" button does
+ *          (DanceCalibration.fit). Directions not given keep the defaults (L.REACH_DEFAULTS).
+ *          Trial 10 (reach) and the eye-level trial place notes in cm and do not change.
  *
  * Easy / Normal / Hard use the same layout at different reach (scale), so the
  * comfortable reach can be found by switching difficulty.
@@ -25,6 +34,7 @@ require('../dictionary/dance-dictionary.js');
 const D = globalThis.DanceDictionary;
 const W = require('../src/synth-writer.js');
 const L = require('../src/layout.js');
+const K = require('../src/calibration.js');
 
 // Reach per difficulty, before --spread (shared with the main tool; Expert is not used here).
 const BASE_SCALES = { Easy: L.BASE_SCALES.Easy, Normal: L.BASE_SCALES.Normal, Hard: L.BASE_SCALES.Hard };
@@ -34,11 +44,17 @@ const END_MARGIN_S = 1.5;    // keep the last note this far from the end of the 
 const EYE_DEFAULT_CM = 27;   // the tool's provisional eye height (L.HEAD.y)
 
 // ---- arguments -----------------------------------------------------------
+// the measured values: option -> key of the reach limits
+const MEASURE_ARGS = { '--shoulder': 'shoulderY', '--side': 'side', '--diag-up': 'diagUp', '--top': 'top', '--diag-down': 'diagDown', '--bottom': 'bottom' };
 function parseArgs(argv) {
-  const args = { outDir: path.join(__dirname, '..', 'out'), phase: null, spread: 1, eye: EYE_DEFAULT_CM, only: null };
+  const args = { outDir: path.join(__dirname, '..', 'out'), phase: null, spread: 1, eye: EYE_DEFAULT_CM, only: null, measured: {} };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--out-dir') args.outDir = argv[++i];
+    if (MEASURE_ARGS[argv[i]]) {
+      const v = Number(argv[++i]);
+      if (!Number.isFinite(v)) { console.error(`${argv[i - 1]} must be a number (cm)`); process.exit(1); }
+      args.measured[MEASURE_ARGS[argv[i - 1]]] = v;
+    } else if (argv[i] === '--out-dir') args.outDir = argv[++i];
     else if (argv[i] === '--phase') args.phase = Number(argv[++i]);
     else if (argv[i] === '--spread') args.spread = Number(argv[++i]);
     else if (argv[i] === '--eye') args.eye = Number(argv[++i]);
@@ -46,7 +62,8 @@ function parseArgs(argv) {
     else rest.push(argv[i]);
   }
   if (rest.length !== 1) {
-    console.error('usage: node tools/make-trial.js <source.synth> [--out-dir dir] [--spread 1.0] [--phase ticks] [--eye cm] [--only name]');
+    console.error('usage: node tools/make-trial.js <source.synth> [--out-dir dir] [--spread 1.0] [--phase ticks] [--eye cm] [--only name]' +
+      ' [--shoulder cm] [--side cm] [--diag-up cm] [--top cm] [--diag-down cm] [--bottom cm]');
     process.exit(1);
   }
   args.source = rest[0];
@@ -96,46 +113,83 @@ function detectPhase(beatmap) {
 }
 
 // ---- layout ------------------------------------------------------------------
-const nameOf = (step) => (step.pose ? D.poseIndex[step.pose].name : D.moveIndex[step.move].name) + (step.mirror ? '（左右反転）' : '');
+/*
+ * How every trial is built (the rule from the eye-level and simai trials on, now used for all):
+ *  - one move to try = a set of SET_REPS plays with a short rest (SET_REST_BEATS) between,
+ *    every other play mirrored, so the move can be learned before it is judged;
+ *  - at most SETS_PER_FILE sets in one map; more are split into maps of about the same size,
+ *    parts of the same trial (2-1, 2-2, ...). A control case goes in the same map as its cases.
+ * The checks of the dictionary preview are run on every set and written in the cue sheet.
+ * Trial 10 (reach) is a measurement, not moves to try, and keeps its own form.
+ */
+const SET_REPS = 3;
+const SET_REST_BEATS = 2;
+const SETS_PER_FILE = 5;
+const SET_NOTE = `（${SET_REPS}回、2回目は左右反転、間に${SET_REST_BEATS}拍の休み）`;
+// a set of a list of dictionary steps ({ move } / { pose, beats } / { body, beats })
+function setOfSteps(label, steps) {
+  const out = [];
+  for (let i = 0; i < SET_REPS; i++) {
+    if (i) out.push({ rest: SET_REST_BEATS });
+    out.push(...steps.map((st) => ({ ...st, mirror: !!st.mirror !== (i % 2 === 1) })));
+  }
+  return { label: label + SET_NOTE, steps: out, checks: true };
+}
+const setOf = (m, groupName) => setOfSteps(`${m.name}　[${groupName[m.group]}]`, [{ move: m.id }]);
+// the same, for a case built directly as { beats, R, L, B } (no dictionary move), with
+// optional walls [{ beat, wall }]. check: a fixed text for the cue sheet in place of the
+// preview's checks.
+const mirrorTrack = (t) => ({ ...t, points: t.points.map(([b, x, y]) => [b, -x, y]), ...(t.pivot ? { pivot: [-t.pivot[0], t.pivot[1]] } : {}) });
+const MIRROR_WALL = { right: 'left', left: 'right', angle_right: 'angle_left', angle_left: 'angle_right' };
+function setOfEx(label, ex, { check, walls = [] } = {}) {
+  const out = { beats: 0, R: [], L: [], B: [] }, outWalls = [];
+  for (let i = 0; i < SET_REPS; i++) {
+    if (i) out.beats += SET_REST_BEATS;
+    const mir = i % 2 === 1;
+    const src = mir ? { R: ex.L.map(mirrorTrack), L: ex.R.map(mirrorTrack), B: ex.B.map(mirrorTrack) } : ex;
+    for (const h of ['R', 'L', 'B']) for (const t of src[h]) out[h].push({ ...t, points: t.points.map(([b, x, y]) => [b + out.beats, x, y]) });
+    for (const w of walls) outWalls.push({ beat: w.beat + out.beats, wall: mir ? (MIRROR_WALL[w.wall] || w.wall) : w.wall });
+    out.beats += ex.beats;
+  }
+  return { label: label + SET_NOTE, ex: out, walls: outWalls, check, checks: !check };
+}
+// the maps of one trial: at most SETS_PER_FILE sets a map, split into maps of about the same
+// size, named trial-<number>-<key>-1, -2, ... (trial 2-1, 2-2, ...)
+function splitFiles(number, key, title, note, items) {
+  const parts = Math.ceil(items.length / SETS_PER_FILE), size = Math.ceil(items.length / parts);
+  return Array.from({ length: parts }, (_, i) => {
+    const many = parts > 1, k = i + 1;
+    return {
+      number, key, part: many ? k : undefined,
+      file: `trial-${number}-${key}${many ? `-${k}` : ''}`,
+      title: many ? `${title} ${k}` : title, note, items: items.slice(i * size, (i + 1) * size),
+    };
+  });
+}
 
-// one trial file per group; every item is about 8 beats with a long rest after it
+// the trials, in order of their numbers
 function trialGroups(opts = {}) {
   const groups = [];
+  const groupName = Object.fromEntries(D.groups.map((g) => [g.id, g.name]));
+  const N = D.groups.length;
+  const add = (number, key, title, note, items) => groups.push(...splitFiles(number, key, title, note, items));
 
-  // poses: back to the ready pose between hits, so no spot repeats
-  const poseItems = [];
-  for (const p of D.poses) {
-    if (p.id === 'neutral') continue;
-    for (const mirror of (p.L !== 'mirror' && !p.B) ? [false, true] : [false]) {
-      const hit = { pose: p.id, beats: 2, mirror };
-      poseItems.push({ label: nameOf(hit), steps: [{ pose: 'neutral', beats: 2 }, hit, { pose: 'neutral', beats: 2 }, hit] });
-    }
-  }
-  groups.push({ file: 'trial-1-poses', title: 'ポーズ', note: '「構え」→ ポーズ → 「構え」→ ポーズ', items: poseItems });
-
-  // moves, group by group, each repeated to fill 8 beats (sets added later get their own file)
-  const repeatTo8 = (m) => {
-    const reps = Math.max(1, Math.round(8 / m.beats));
-    return { label: `${m.name}（${reps}回）`, steps: Array.from({ length: reps }, () => ({ move: m.id })) };
-  };
-  D.groups.forEach((g, i) => {
-    const items = D.moves.filter((m) => m.group === g.id && !m.set).map(repeatTo8);
-    groups.push({ file: `trial-${i + 2}-${g.id}`, title: g.name, note: g.desc, items });
-  });
-
-  // phrases, then the same phrase mirrored
-  groups.push({
-    file: `trial-${D.groups.length + 2}-phrases`, title: 'フレーズ', note: '同じフレーズを2回。2回目は左右反転',
-    items: D.phrases.map((ph) => ({ label: ph.name, steps: ph.steps.concat(ph.steps.map((st) => ({ ...st, mirror: !st.mirror }))) })),
-  });
-  // walls. Rules from the first wall trial:
+  // 1. poses: from the ready pose to the pose
+  add(1, 'poses', 'ポーズ', '「構え」→ ポーズ',
+    D.poses.filter((p) => p.id !== 'neutral').map((p) => setOfSteps(p.name, [{ pose: 'neutral', beats: 2 }, { pose: p.id, beats: 2 }])));
+  // 2-4. the moves, group by group (sets added later get their own trial)
+  D.groups.forEach((g, i) => add(i + 2, g.id, g.name, g.desc,
+    D.moves.filter((m) => m.group === g.id && !m.set).map((m) => setOf(m, groupName))));
+  // 5. phrases
+  add(N + 2, 'phrases', 'フレーズ', '8カウントのフレーズ', D.phrases.map((ph) => setOfSteps(ph.name, ph.steps)));
+  // 6. walls. Rules from the first wall trial:
   //  - a wall always comes with notes (a map with only walls left seems to end there)
   //  - between two walls there is a hit that brings the body back (same-side walls in a
   //    row just keep the player leaning, with no movement)
-  // A sequence is a list of { beat, body } (wall + hits on the far side) and { beat, pose } (hits).
+  // A sequence is a list of { beat, body } (wall + hits on the far side), { beat, pose }
+  // (hits) and { beat, wall } (a wall with nothing to hit).
   const sequence = (label, steps) => {
-    const beats = Math.max(...steps.map((st) => st.beat)) + 1;
-    const ex = { beats, R: [], L: [], B: [] }, walls = [];
+    const ex = { beats: Math.max(...steps.map((st) => st.beat)) + 1, R: [], L: [], B: [] }, walls = [];
     for (const st of steps) {
       let hit;
       if (st.body) { const b = D.bodyIndex[st.body]; hit = D.resolveMove(b); if (b.wall) walls.push({ beat: st.beat, wall: b.wall }); }
@@ -145,127 +199,44 @@ function trialGroups(opts = {}) {
         for (const tr of hit[h]) ex[h].push({ ...tr, points: tr.points.map((p) => [p[0] + st.beat, p[1], p[2]]) });
       }
     }
-    return { label, ex, walls };
+    return setOfEx(label, ex, { walls });
   };
   const back = (beat, pose = 'neutral') => ({ beat, pose });
   // a wall kind whose dodge is not known yet: ready pose before and after, nothing at the wall
   const lookAt = (label, wall) => sequence(label, [back(0), { beat: 2, wall }, back(4)]);
-  groups.push({
-    file: `trial-${D.groups.length + 3}-walls`, title: '壁', note: '壁を避けて打ち、構えに戻ってまた避ける',
-    items: [
-      sequence('右の壁で左へ傾けて打つ → 構えに戻る ×2',
-        [back(0), { beat: 2, body: 'lean_left' }, back(4), { beat: 6, body: 'lean_left' }, back(8)]),
-      sequence('左の壁で右へ傾けて打つ → 構えに戻る ×2',
-        [back(0), { beat: 2, body: 'lean_right' }, back(4), { beat: 6, body: 'lean_right' }, back(8)]),
-      sequence('しゃがんで低く打つ → 立ってハイV ×2',
-        [back(0), { beat: 2, body: 'squat' }, back(4, 'high_v'), { beat: 6, body: 'squat' }, back(8, 'high_v')]),
-      sequence('左右の壁を交互に（ステップの代わり）',
-        [back(0), { beat: 2, body: 'lean_left' }, { beat: 4, body: 'lean_right' }, { beat: 6, body: 'lean_left' }, { beat: 8, body: 'lean_right' }, back(10)]),
-      sequence('左右の壁としゃがむ壁の組み合わせ',
-        [back(0), { beat: 2, body: 'lean_left' }, back(4, 'high_v'), { beat: 6, body: 'squat' }, back(8, 'high_v'), { beat: 10, body: 'lean_right' }, back(12)]),
-      lookAt('斜めの壁・右（種類2）※避け方の確認。前後は構え', 'angle_right'),
-      lookAt('中央の壁（種類3）※見え方の確認。前後は構え', 'center'),
-      lookAt('斜めの壁・左（種類4）※避け方の確認。前後は構え', 'angle_left'),
-    ],
-  });
-  // parts taken from para para lessons (short moves only, not their order)
-  const groupName = Object.fromEntries(D.groups.map((g) => [g.id, g.name]));
-  groups.push({
-    file: `trial-${D.groups.length + 4}-lesson`, title: 'パラパラのパーツ', note: 'パラパラの講習ページから拾った短い動き。黄色のレールあり',
-    items: D.moves.filter((m) => m.set === 'lesson').map((m) => {
-      const it = repeatTo8(m);
-      return { ...it, label: `${it.label}　[${groupName[m.group]}]` };
-    }),
-  });
-  // candidates: each move, then the same move mirrored ("then the same on the left"),
-  // the way the main tool uses them
-  const withMirror = (m) => {
-    const reps = Math.max(1, Math.round(8 / m.beats));
-    const steps = Array.from({ length: reps }, (_, i) => ({ move: m.id, mirror: i % 2 === 1 }));
-    return { label: `${m.name}${reps > 1 ? `（左右交互に${reps}回）` : ''}　[${groupName[m.group]}]`, steps };
-  };
-  const candidates = D.moves.filter((m) => m.set === 'candidate' || m.set === 'parts2');
-  groups.push({
-    file: `trial-${D.groups.length + 5}-parapara-parts`, title: 'パラパラのパーツ2',
-    note: '曲別ページから拾った動きを、試遊の決まりに合わせて直したもの。右でやったら左で反対',
-    items: candidates.filter((m) => m.set === 'parts2').map(withMirror),
-  });
-  groups.push({
-    file: `trial-${D.groups.length + 6}-theory`, title: '動きの考え方',
-    note: 'ポイの両手の円、指揮の型、同じ円をタイミングだけ変えたもの（docs/movement-theory.md）',
-    items: candidates.filter((m) => m.set === 'candidate').map(withMirror),
-  });
-  groups.push(reachGroup(D.groups.length + 7));
-  // one-hand parts (each answered by the other hand) and the step units inside phrases
-  groups.push({
-    file: `trial-${D.groups.length + 8}-one-hand`, title: '片手のパーツとステップ',
-    note: '片手の動き（右でやったら左で答える）と、フレーズの中に入るステップ（左右に傾ける・しゃがんで伸びる）',
-    items: D.moves.filter((m) => m.set === 'onehand').map(withMirror).concat([
-      { label: 'ステップ：左に傾けて、右に傾ける（2回）', steps: [{ body: 'lean_left', beats: 2 }, { body: 'lean_right', beats: 2 }, { body: 'lean_left', beats: 2 }, { body: 'lean_right', beats: 2 }] },
-      { label: 'ステップ：しゃがんで、伸びてハイV（2回）', steps: [{ body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }, { body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }] },
-    ]),
-  });
-  groups.push(...eyeFiles(D.groups.length + 9, opts.eye == null ? EYE_DEFAULT_CM : opts.eye, opts.bpm || 120));
-  // types counted in simai charts (docs/simai-analysis.md), in sets of three
-  groups.push(...setFiles(D.groups.length + 10, 'simai', 'simai の型',
-    'simai の譜面で数えた型から作った動き（docs/simai-analysis.md）。右でやったら左で反対（風車とリレー回しは逆回りに戻る）',
-    D.moves.filter((m) => m.set === 'simai'), groupName));
-  // the trial number comes from the file name; a trial split into several maps (part) is
-  // numbered 12-1, 12-2, ...
-  return groups.map((g) => {
-    const n = Number(g.file.match(/^trial-(\d+)-/)[1]);
-    return { ...g, number: g.part ? `${n}-${g.part}` : String(n) };
-  });
-}
-
-/*
- * The way trials are built from trial 12 on (trials 1-11 were played before this rule):
- *  - one move to try = a set of SET_REPS plays with a short rest (SET_REST_BEATS) between,
- *    every other play mirrored, so the move can be learned before it is judged;
- *  - at most SETS_PER_FILE sets in one map; more moves are split into further maps, parts of
- *    the same trial (12-1, 12-2, ...). A control case goes in the same map as its cases.
- * The checks of the dictionary preview are run on every set and written in the cue sheet.
- */
-const SET_REPS = 3;
-const SET_REST_BEATS = 2;
-const SETS_PER_FILE = 5;
-function setOf(m, groupName) {
-  const steps = [];
-  for (let i = 0; i < SET_REPS; i++) {
-    if (i) steps.push({ rest: SET_REST_BEATS });
-    steps.push({ move: m.id, mirror: i % 2 === 1 });
-  }
-  return { label: `${m.name}（${SET_REPS}回、2回目は左右反転、間に${SET_REST_BEATS}拍の休み）　[${groupName[m.group]}]`, steps, checks: true };
-}
-// the same, for a case built directly as { beats, R, L, B } (no dictionary move)
-const mirrorTrack = (t) => ({ ...t, points: t.points.map(([b, x, y]) => [b, -x, y]), ...(t.pivot ? { pivot: [-t.pivot[0], t.pivot[1]] } : {}) });
-function setOfEx(label, ex, check) {
-  const out = { beats: 0, R: [], L: [], B: [] };
-  for (let i = 0; i < SET_REPS; i++) {
-    if (i) out.beats += SET_REST_BEATS;
-    const mir = i % 2 === 1;
-    const src = mir ? { R: ex.L.map(mirrorTrack), L: ex.R.map(mirrorTrack), B: ex.B.map(mirrorTrack) } : ex;
-    for (const h of ['R', 'L', 'B']) for (const t of src[h]) out[h].push({ ...t, points: t.points.map(([b, x, y]) => [b + out.beats, x, y]) });
-    out.beats += ex.beats;
-  }
-  return { label: `${label}（${SET_REPS}回、2回目は左右反転、間に${SET_REST_BEATS}拍の休み）`, ex: out, check };
-}
-// number: the trial number; when there are more sets than SETS_PER_FILE the maps are parts
-// of the same trial, named <key>-1, <key>-2, ... (trial 13-1, 13-2, ...)
-function setFiles(number, key, title, note, moves, groupName) {
-  const files = [];
-  for (let i = 0; i < moves.length; i += SETS_PER_FILE) {
-    const k = files.length + 1;
-    const many = moves.length > SETS_PER_FILE;
-    files.push({
-      file: `trial-${number}-${key}${many ? `-${k}` : ''}`,
-      part: many ? k : undefined,
-      title: many ? `${title} ${k}` : title,
-      note,
-      items: moves.slice(i, i + SETS_PER_FILE).map((m) => setOf(m, groupName)),
-    });
-  }
-  return files;
+  add(N + 3, 'walls', '壁', '壁を避けて打ち、構えに戻る。左右反転すると壁も反対側から来ます', [
+    sequence('横の壁で反対へ傾けて打つ → 構えに戻る', [back(0), { beat: 2, body: 'lean_left' }, back(4)]),
+    sequence('しゃがんで低く打つ → 立ってハイV', [back(0), { beat: 2, body: 'squat' }, back(4, 'high_v')]),
+    sequence('左右の壁を交互に（ステップの代わり）', [back(0), { beat: 2, body: 'lean_left' }, { beat: 4, body: 'lean_right' }, back(6)]),
+    sequence('左右の壁としゃがむ壁の組み合わせ',
+      [back(0), { beat: 2, body: 'lean_left' }, back(4, 'high_v'), { beat: 6, body: 'squat' }, back(8, 'high_v'), { beat: 10, body: 'lean_right' }, back(12)]),
+    lookAt('斜めの壁（種類2・4）※避け方の確認。前後は構え', 'angle_right'),
+    lookAt('中央の壁（種類3）※見え方の確認。前後は構え', 'center'),
+  ]);
+  // 7. parts taken from para para lessons (short moves only, not their order)
+  add(N + 4, 'lesson', 'パラパラのパーツ', 'パラパラの講習ページから拾った短い動き。黄色のレールあり',
+    D.moves.filter((m) => m.set === 'lesson').map((m) => setOf(m, groupName)));
+  // 8-9. candidates from the song pages and from the movement theory
+  add(N + 5, 'parapara-parts', 'パラパラのパーツ2', '曲別ページから拾った動きを、試遊の決まりに合わせて直したもの',
+    D.moves.filter((m) => m.set === 'parts2').map((m) => setOf(m, groupName)));
+  add(N + 6, 'theory', '動きの考え方', 'ポイの両手の円、指揮の型、同じ円をタイミングだけ変えたもの（docs/movement-theory.md）',
+    D.moves.filter((m) => m.set === 'candidate').map((m) => setOf(m, groupName)));
+  // 10. reach (a measurement: its own form, see reachGroup)
+  groups.push(reachGroup(N + 7));
+  // 11. one-hand parts (each answered by the other hand) and the step units inside phrases
+  add(N + 8, 'one-hand', '片手のパーツとステップ',
+    '片手の動き（2回目は反対の手で答える）と、フレーズの中に入るステップ（左右に傾ける・しゃがんで伸びる）',
+    D.moves.filter((m) => m.set === 'onehand').map((m) => setOf(m, groupName)).concat([
+      setOfSteps('ステップ：左に傾けて、右に傾けて、構え', [{ body: 'lean_left', beats: 2 }, { body: 'lean_right', beats: 2 }, { pose: 'neutral', beats: 2 }]),
+      setOfSteps('ステップ：しゃがんで、伸びてハイV', [{ body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }]),
+    ]));
+  // 12. types counted in simai charts (docs/simai-analysis.md)
+  add(N + 9, 'simai', 'simai の型',
+    'simai の譜面で数えた型から作った動き（docs/simai-analysis.md）。2回目は左右反転（風車とリレー回しは逆回り）',
+    D.moves.filter((m) => m.set === 'simai').map((m) => setOf(m, groupName)));
+  // 13. what is hard to see at eye height
+  groups.push(...eyeFiles(N + 10, opts.eye == null ? EYE_DEFAULT_CM : opts.eye, opts.bpm || 120));
+  return groups.map((g) => ({ ...g, number: g.part ? `${g.number}-${g.part}` : String(g.number) }));
 }
 
 // Reach test: both hands go out from the ready spot to a target, back, and to the next
@@ -299,7 +270,7 @@ function reachGroup(number) {
     };
   });
   return {
-    file: `trial-${number}-reach`, title: '届く距離の測定', absolute: true,
+    number, key: 'reach', file: `trial-${number}-reach`, title: '届く距離の測定', absolute: true,
     note: '両手を構えの位置から外へ出し、戻ってから少し遠くへ。1方向に6段階で、ノーツは2拍ごと（構え → 1番目 → 構え → 2番目 …）。' +
       '「何番目まで楽に届いたか」を方向ごとに数えてください。距離は体の中心からで、ツールの「横・上・下の上限」と同じ測り方です。難易度による違いはありません。',
     items,
@@ -307,18 +278,16 @@ function reachGroup(number) {
 }
 
 // The names inside the maps are in English: Synth Riders shows little Japanese (and
-// garbles brackets such as 【】). Keyed by the end of the file name.
+// garbles brackets such as 【】). Keyed by the trial's key; a part adds its number.
 const ENGLISH_TITLES = {
   poses: 'Poses', hit: 'Hit Moves', circle: 'Circle Moves', trace: 'Trace Moves', phrases: 'Phrases',
   walls: 'Walls', lesson: 'Para Para Parts', 'parapara-parts': 'Para Para Parts 2', theory: 'Movement Theory',
-  reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps',
-  'eye-level-1': 'Eye Level 1', 'eye-level-2': 'Eye Level 2', 'eye-level-3': 'Eye Level 3',
-  'simai-1': 'Ring Patterns 1', 'simai-2': 'Ring Patterns 2',
+  reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps', simai: 'Ring Patterns', 'eye-level': 'Eye Level',
 };
-function englishTitle(file) {
-  const key = file.replace(/^trial-\d+-/, '');
-  if (!ENGLISH_TITLES[key]) throw new Error(`no English title for ${file}`);
-  return ENGLISH_TITLES[key];
+function englishTitle(group) {
+  const title = ENGLISH_TITLES[group.key];
+  if (!title) throw new Error(`no English title for ${group.file}`);
+  return group.part ? `${title} ${group.part}` : title;
 }
 
 /*
@@ -331,7 +300,7 @@ function englishTitle(file) {
  * runs of 1, 2, 4 and 8 are compared. Each case has a control at chest height, in the
  * same map as the cases it is compared with.
  * Built the way of the newer trials: every case is a set of three plays (see setOfEx),
- * at most SETS_PER_FILE sets a map, so the trial is three maps (12-1, 12-2, 12-3).
+ * at most SETS_PER_FILE sets a map, so the trial is three maps (13-1, 13-2, 13-3).
  * Positions are cm from the body center, the same in every difficulty.
  */
 function eyeFiles(number, eyeCm, bpm) {
@@ -356,7 +325,7 @@ function eyeFiles(number, eyeCm, bpm) {
     ex.beats = last + 1;
     const m = L.measure(ex, scale, bpm);
     const check = [m.eye ? '目の高さのレールあり' : null, m.head ? '頭の前' : null, m.gap ? '両手が近い' : null].filter(Boolean);
-    return setOfEx(label, ex, check.length ? `今のチェック：${check.join('・')}` : '今のチェック：通る');
+    return setOfEx(label, ex, { check: check.length ? `今のチェック：${check.join('・')}` : '今のチェック：通る' });
   };
   const wave = (y) => [[0, 30, y], [1, 70, y], [2, 30, y], [3, 70, y], [4, 30, y]];
   // notes, one a beat, the hands taking turns; heights: 'E' (eye) or 'C' (chest). Each hand
@@ -394,7 +363,7 @@ function eyeFiles(number, eyeCm, bpm) {
         run('ノーツ：目の高さが8つ続く', ['C', 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'C']),
         run('ノーツ：同じ並びを胸の高さで8つ（比べる用）', ['C', 'C', 'C', 'C', 'C', 'C', 'C', 'C', 'C', 'C']),
       ] },
-  ].map((f) => ({ file: `trial-${number}-${f.key}`, part: f.part, title: f.title, note: f.note, absolute: true, items: f.items }));
+  ].map((f) => ({ number, key: 'eye-level', file: `trial-${number}-${f.key}`, part: f.part, title: f.title, note: f.note, absolute: true, items: f.items }));
 }
 
 function buildTimeline(group) {
@@ -402,7 +371,7 @@ function buildTimeline(group) {
   let beat = START_BEAT;
   for (const it of group.items) {
     const ex = it.ex || D.expandPhrase({ steps: it.steps });
-    items.push({ label: it.label, check: it.check, startBeat: beat, ex, walls: it.walls || [] });
+    items.push({ label: it.label, check: it.check, startBeat: beat, ex, walls: it.walls || ex.walls || [] });
     beat += ex.beats + REST_BEATS;
   }
   return { items, lastBeat: beat - REST_BEATS };
@@ -431,18 +400,33 @@ function main() {
   const phaseTick = Number.isFinite(args.phase) ? args.phase : detectPhase(beatmap);
   const sec = (beat) => (phaseTick / 64 + beat) * 60 / bpm;
   fs.mkdirSync(args.outDir, { recursive: true });
-  // the same reach limits as the main tool's defaults (L.REACH_DEFAULTS): notes beyond
-  // them are pulled in toward the body center
+  // the reach limits: the main tool's defaults (L.REACH_DEFAULTS), or the player's measured
+  // values with the size and height the main tool's "fit" gives them. Notes beyond the
+  // limits are pulled in toward the shoulder. The eye height goes into the checks.
+  const measured = Object.keys(args.measured).length > 0;
+  const fitted = measured ? K.fit(args.measured) : null;
+  const limits = measured ? { ...L.REACH_DEFAULTS, ...fitted.limits } : L.REACH_DEFAULTS;
+  const adjust = measured ? { spread: fitted.adjust.spread / 100, height: fitted.adjust.height / 100, lift: fitted.adjust.lift } : {};
   const SCALES = Object.fromEntries(Object.entries(BASE_SCALES).map(([d, s]) => {
-    const pl = L.placement({ x: s.x * args.spread, y: s.y * args.spread }, {}, L.REACH_DEFAULTS);
-    return [d, L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, L.REACH_DEFAULTS)];
+    const pl = L.placement({ x: s.x * args.spread, y: s.y * args.spread }, adjust, limits);
+    const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, limits);
+    if (args.eye !== EYE_DEFAULT_CM) scale.eye = L.cm(args.eye);
+    return [d, scale];
   }));
+  const sh = L.shoulderOf(limits);
 
   const sheet = [
     '# 試作譜面の進行表', '',
     `- 音源：${beatmap.Name}（${beatmap.AudioName}、${mmss(info.duration)}）。BPM ${bpm}`,
     `- 広げ方（--spread）：${args.spread}`,
-    '- 届く範囲の上限（体の中心から）：' + Object.entries({ side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }).map(([k, name]) => `${name} ${L.REACH_DEFAULTS[k]}cm`).join('、') + '。外に出るノーツは体の中心へ寄せています（試作10を除く）',
+    measured
+      ? '- 遊ぶ人の測定の結果（体の中心から）：' + Object.entries(args.measured).map(([k, v]) => `${{ shoulderY: '肩の高さ', side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }[k]} ${v}cm`).join('、') +
+        `。本体の「この結果で合わせる」と同じく、広さ ${fitted.adjust.spread}%・縦の広さ ${fitted.adjust.height}%・高さ ${fitted.adjust.lift > 0 ? '+' : ''}${fitted.adjust.lift}cm にしています` +
+        (fitted.notes.length ? `（${fitted.notes.join('。')}）` : '')
+      : '- 遊ぶ人の測定の結果：なし（最初に測った人の値）',
+    '- 届く範囲の上限（体の中心から）：' + Object.entries({ side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }).map(([k, name]) => `${name} ${limits[k]}cm`).join('、') +
+      `。肩は左右 ${Math.round(sh.x)}cm・高さ ${sh.y > 0 ? '+' : ''}${Math.round(sh.y)}cm、腕は ${Math.round(sh.r)}cm。外に出るノーツは寄せています（試作10・13を除く）`,
+    `- 目の高さ：${args.eye}cm（試作13の位置と、チェックの「目の高さのレール」に使います）`,
     '- 難易度ごとの広さ（体の中心から、横×縦の最大）：' + Object.entries(SCALES).map(([d, s]) => `${d} ${Math.round(s.x * 13.65)}×${Math.round(s.y * 13.65)}cm`).join('、') + '（配置は同じで、広さだけが違います）',
     `- 項目と項目の間は ${REST_BEATS} 拍（約${(REST_BEATS * 60 / bpm).toFixed(1)}秒）空いています。何番目かを数えると特定しやすいです。`,
   ];
@@ -475,7 +459,7 @@ function main() {
       checkWalls(difficulties[d], `${group.title} ${d}`);
     }
     const meta = {
-      name: `Trial ${group.number} - ${englishTitle(group.file)}`,
+      name: `Trial ${group.number} - ${englishTitle(group)}`,
       artist: 'Dance Workshop',
       mapper: 'SynthRiders Dance Workshop',
       bpm,

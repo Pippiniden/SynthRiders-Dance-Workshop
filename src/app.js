@@ -66,22 +66,39 @@
   const fromTrial10 = () => $('#reachSource').value === 'trial10';
   // the steps of a select: the eye from the eye check, the rest from the chosen reach map
   const reachSteps = (id) => (id === 'eye' ? K.sectionIndex.eye.steps : fromTrial10() ? TRIAL10_STEPS[id] : K.sectionIndex[id].steps);
+  // the choices of a select, { cm, label }: each step, and for the measuring maps also the
+  // point halfway between two steps ("between fa and sol"), which still fits the sliders'
+  // steps (the reach steps are 10cm apart and the sliders move by 5cm). Trial 10's steps
+  // are 15cm apart, so it has no halves.
+  const reachChoices = (id) => {
+    const steps = reachSteps(id);
+    if (!steps) return null;
+    const own = steps === K.sectionIndex[id].steps, out = [];
+    steps.forEach((v, i) => {
+      out.push({ cm: v, label: `${i + 1}番目${own ? `・${K.SOLFA[i]}` : ''}（${v}cm）` });
+      if (own && i + 1 < steps.length) {
+        const mid = (v + steps[i + 1]) / 2;
+        out.push({ cm: mid, label: `${i + 1}.5番目・${K.SOLFA[i]}と${K.SOLFA[i + 1]}の間（${mid}cm）` });
+      }
+    });
+    return out;
+  };
   const reachSyncs = [];
   for (const id of K.MEASURE.map((s) => s.id).concat('eye')) {
-    const sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id), own = K.sectionIndex[id].steps;
-    const sync = () => { const steps = reachSteps(id) || [], i = steps.indexOf(+el.value); sel.value = i >= 0 ? String(i + 1) : ''; };
+    const sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id);
+    const sync = () => { const c = (reachChoices(id) || []).find((c) => c.cm === +el.value); sel.value = c ? String(c.cm) : ''; };
     const fill = () => {
-      const steps = reachSteps(id);
-      sel.disabled = !steps;
-      sel.innerHTML = '<option value="">—</option>' + (steps || []).map((v, i) =>
-        `<option value="${i + 1}">${i + 1}番目${steps === own ? `・${K.SOLFA[i]}` : ''}（${v}cm）</option>`).join('');
+      const choices = reachChoices(id);
+      sel.disabled = !choices;
+      sel.innerHTML = '<option value="">—</option>' + (choices || []).map((c) =>
+        `<option value="${c.cm}">${c.label}</option>`).join('');
       sync();
     };
     reachSyncs.push(fill);
     el.addEventListener('input', sync);
     sel.addEventListener('change', () => {
       if (!sel.value) return;
-      el.value = reachSteps(id)[sel.value - 1]; el.dispatchEvent(new Event('input'));
+      el.value = sel.value; el.dispatchEvent(new Event('input'));
     });
   }
   reachSyncs.forEach((f) => f());
@@ -100,7 +117,7 @@
     const values = {}, current = {};
     for (const s of K.MEASURE) {
       const v = document.querySelector(`[data-reach="${s.id}"]`).value;
-      if (v) values[s.id] = reachSteps(s.id)[v - 1];
+      if (v) values[s.id] = +v;
       current[s.id] = +$('#' + s.id).value;
     }
     if (!Object.keys(values).length) { $('#fitOut').textContent = '番号を選んでください。'; return; }
@@ -193,7 +210,7 @@
     const info = audioInfo(new Uint8Array(bytes), ext, state.an.buffer);
     state.file.rate = info.rate; state.file.channels = info.channels;
     $('#fileInfo').textContent = `${name}（${mmss(state.an.buffer.duration)}、${info.rate} Hz）` +
-      (ext === 'ogg' ? '' : '　※ OGG 以外は、ゲームで再生できるか未確認です');
+      (ext === 'ogg' ? '' : '　※ 書き出すときに OGG に変換します');
     const c = state.an.candidates[0] || { bpm: 120, phase: 0 };
     state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto' };
     $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto';
@@ -588,24 +605,46 @@
   });
 
   // ---- export -------------------------------------------------------------------------
+  // The song as it goes in the map. Synth Riders on Quest played OGG, but not an MP3 (no sound,
+  // no cover art), so anything else is converted to Ogg Vorbis (src/ogg-encode.js) from the
+  // decoded audio (44.1 kHz), once per song.
+  async function songAudio() {
+    const f = state.file;
+    if (f.ext === 'ogg') return { bytes: new Uint8Array(f.bytes), ext: 'ogg', rate: f.rate, channels: f.channels };
+    if (!f.ogg) {
+      const buf = state.an.buffer;
+      setStatus('曲を OGG に変換しています…', 0);
+      const bytes = await window.OggEncode.encode(buf, { onProgress: (p) => setStatus('曲を OGG に変換しています…', p) });
+      f.ogg = { bytes, ext: 'ogg', rate: buf.sampleRate, channels: Math.min(2, buf.numberOfChannels) };
+    }
+    return f.ogg;
+  }
   async function buildZip() {
     const diffs = Object.keys(state.results);
     if (!diffs.length) return null;
     const title = $('#title').value.trim() || 'Dance Map';
     const cover = await makeCover(title);
-    const audioName = `song.${state.file.ext}`;
+    const song = await songAudio();
+    const audioName = `song.${song.ext}`;
     const meta = {
       name: title, artist: $('#artist').value.trim() || 'Unknown', mapper: $('#mapper').value.trim(),
-      bpm: state.grid.bpm, audioName, audioRate: state.file.rate, audioChannels: state.file.channels,
+      bpm: state.grid.bpm, audioName, audioRate: song.rate, audioChannels: song.channels,
       coverName: 'cover.png', coverBase64: base64(cover),
     };
     const difficulties = {};
     for (const d of diffs) difficulties[d] = state.results[d].objects;
-    const zip = W.buildSynth({ meta, difficulties, audio: new Uint8Array(state.file.bytes), cover, durationSeconds: state.an.buffer.duration });
+    const zip = W.buildSynth({ meta, difficulties, audio: song.bytes, cover, durationSeconds: state.an.buffer.duration });
     return { zip, title, diffs };
   }
   $('#btnExport').addEventListener('click', async () => {
-    const built = await buildZip();
+    const btn = $('#btnExport');
+    if (btn.dataset.busy) return;
+    btn.dataset.busy = '1';
+    let built;
+    try { built = await buildZip(); } catch (err) {
+      setStatus(`書き出せませんでした（${err.message}）。`);
+      return;
+    } finally { delete btn.dataset.busy; }
     if (!built) return;
     const { zip, title, diffs } = built;
     const a = document.createElement('a');
