@@ -19,8 +19,10 @@
 
   const DIFFICULTIES = ['Easy', 'Normal', 'Hard', 'Expert'];
   const LEVEL_CAP = { Easy: 1, Normal: 2, Hard: 3, Expert: 4 };
-  // hard to read on Quest even when made bigger (only receiving notes, no dancer to copy)
-  const EXCLUDE = new Set(['tut_box', 'tut_steps']);
+  // hard to read on Quest even when made bigger (only receiving notes, no dancer to copy).
+  // hand_wave / wave_down: rails that go left and right three times in 2 beats over only
+  // 30-36 cm; on Quest the line was too narrow to tell what to do
+  const EXCLUDE = new Set(['tut_box', 'tut_steps', 'hand_wave', 'wave_down']);
   // how well a move's energy suits a quiet (0), normal (1) or loud (2) part of the song
   const ENERGY_FIT = [
     { low: 3, mid: 2, high: 0.4 },
