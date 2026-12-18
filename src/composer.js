@@ -51,13 +51,15 @@
   const PHRASE = 8;                // dance counts per phrase
   // "auto" count step: from this BPM on, one dance count = two beats
   // (Normal was too hard on Quest at 146 BPM with a move every beat)
-  const FAST_BPM = { Easy: 110, Normal: 130, Hard: 165, Expert: 165 };
+  const FAST_BPM = { Easy: 110, Normal: 165, Hard: 165, Expert: 165 };
   // "mixed" count step: one count per beat in some parts of the song, two beats in the rest.
   // Normal from 130 BPM was too easy with two beats everywhere (about 2 notes/s, fewer with
   // one-hand moves) and too hard with one beat everywhere (about 3.3, as many as Hard).
   // 'loud1': one beat only where the song is loud; 'quiet2': two beats only where it is quiet.
   const MIXED = { loud1: 2, quiet2: 1 };          // the levels danced one count per beat: >= this
-  const AUTO_MIXED = { Normal: [130, 165, 'quiet2'] };   // auto picks a mixed step in this BPM range
+  // Every difficulty but Easy: one count per beat, two beats only in quiet parts (asked for
+  // after playing: one beat everywhere left no breathing room in calm parts).
+  const AUTO_MIXED = { Normal: [0, 165, 'quiet2'], Hard: [0, 165, 'quiet2'], Expert: [0, 165, 'quiet2'] };   // auto picks a mixed step in this BPM range
   // default amount / speed per difficulty (all can be changed in the tool)
   const DEFAULTS = {
     Easy: { countStep: 'auto', phraseRest: 0, maxHandSpeed: 4 },
@@ -66,6 +68,14 @@
     Expert: { countStep: 'auto', phraseRest: 0, maxHandSpeed: 6 },
   };
   const LEVEL_NAMES = ['静か', '普通', '盛り上がり'];
+  // the last hit of a map: big poses with both arms far out (weight: how often)
+  const FINALES = [
+    { pose: 'high_v', weight: 3 }, { pose: 't', weight: 2 }, { pose: 'touchdown', weight: 2 },
+    { pose: 'diagonal', weight: 2 }, { pose: 'diagonal', mirror: true, weight: 2 },
+    { pose: 'k', weight: 1 }, { pose: 'k', mirror: true, weight: 1 },
+    { pose: 'l', weight: 1 }, { pose: 'l', mirror: true, weight: 1 },
+    { pose: 'punch', weight: 1 }, { pose: 'punch', mirror: true, weight: 1 },
+  ];
 
   function mulberry32(a) {
     return () => {
@@ -448,19 +458,33 @@
       return { prev: lastOf(trimmedEnds(D.expandPhrase({ steps: before })), u0), tail: tl };
     }
 
-    // a clear end: a final pose on the next downbeat, if the song is still playing
+    // a clear end: a final pose on the next downbeat, if the song is still playing. The pose
+    // is a big one (both arms far out: the "kime"), in an order drawn once per seed, so a
+    // swap by hand keeps it unless the hands can no longer reach it in time.
+    const finRng = mulberry32((opts.seed || 1) * 104729 + DIFFICULTIES.indexOf(difficulty) * 31 + 7);
+    const finales = [];
+    for (const left = FINALES.slice(); left.length;) {
+      const f = wpick(finRng, left, (x) => x.weight);
+      finales.push(f); left.splice(left.indexOf(f), 1);
+    }
     const result = { phrases, steps: null, item: null, danceStep: k, danceBpm, stats, settings: { countStep, step, mixed, k, phraseRest, maxHandSpeed } };
     function assemble(first) {
       const { out, cursor } = flatten();
       const steps = out.map((e) => e.st);
       if (phrases.length && cursor <= endBeat) {
-        // a count later if the hands cannot get there in time
-        const fin = trimmedEnds(D.expandPhrase({ steps: [{ pose: 'high_v', beats: 1 }] }));
         const h = first ? { prev, tail } : handsAfter(steps);
-        const tr = h.prev && phrases[phrases.length - 1].kind !== 'rest' ? check(h.prev, h.tail, { pose: 'high_v', beats: 1 }, fin, cursor / k) : null;
-        if (tr && (tr.fast || tr.sameSpot)) {
-          if (cursor + k <= endBeat) steps.push({ rest: 1 }, { pose: 'high_v', beats: 1 });
-        } else steps.push({ pose: 'high_v', beats: 1 });
+        const joins = h.prev && phrases[phrases.length - 1].kind !== 'rest';
+        const fits = (f) => {
+          if (!joins) return true;
+          const st = { pose: f.pose, mirror: f.mirror, beats: 1 };
+          const tr = check(h.prev, h.tail, st, trimmedEnds(D.expandPhrase({ steps: [st] })), cursor / k);
+          return !(tr.fast || tr.sameSpot);
+        };
+        const fin = finales.find(fits);
+        // none in time: the first one, a count later
+        if (fin) steps.push({ pose: fin.pose, mirror: fin.mirror, beats: 1 });
+        else if (cursor + k <= endBeat) steps.push({ rest: 1 }, { pose: finales[0].pose, mirror: finales[0].mirror, beats: 1 });
+        result.finale = steps[steps.length - 1].pose ? stepName(steps[steps.length - 1]) : null;
       }
       const ex = D.expandPhrase({ steps });
       result.steps = steps;
@@ -544,5 +568,5 @@
     return D.poseIndex[st.pose].name;
   }
 
-  return { compose, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, AUTO_MIXED };
+  return { compose, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, AUTO_MIXED, FINALES };
 });

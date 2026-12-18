@@ -421,6 +421,7 @@
     const msgs = $('#msgs'); msgs.innerHTML = '';
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
     for (const n of r.notes) add(n, 'warn');
+    if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
     for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
@@ -492,27 +493,57 @@
     for (const k of [1, -1]) { g.beginPath(); g.arc(px(L.cm(sh.x) * k), py(L.cm(sh.y)), L.cm(sh.r) * U, 0, Math.PI * 2); g.stroke(); }
     g.setLineDash([]);
     if (!viewData) return;
-    const T = songTime(), AHEAD = 1.2;
+    const T = songTime(), AHEAD = 1.2, FLASH = 0.3;
     let wallText = null;
+    // the next note of each hand gets a white outline, so the order is clear when dense
+    const next = {};
+    for (const o of viewData) {
+      if (o.wall || o.t < T) continue;
+      if (!next[o.hand] || o.t < next[o.hand].t) next[o.hand] = o;
+    }
+    const flashes = [], cursors = [];
     for (const o of viewData) {
       if (o.wall) { if (o.t >= T - 0.1 && o.t <= T + AHEAD) wallText = o.wall; continue; }
       const end = o.nodes ? o.nodes[o.nodes.length - 1].t : o.t;
-      if (end < T - 0.05 || o.t > T + AHEAD) continue;
+      if (end < T - FLASH || o.t > T + AHEAD) continue;
       const col = cssVar(HAND_COLOR[o.hand]);
-      if (o.nodes) {
+      if (o.nodes && end >= T - 0.05) {
+        const pts = [{ t: o.t, x: o.x, y: o.y }, ...o.nodes];
         g.strokeStyle = col; g.globalAlpha = 0.75; g.lineWidth = 5; g.beginPath();
         let first = true;
-        for (const n of [{ t: o.t, x: o.x, y: o.y }, ...o.nodes]) {
+        for (const n of pts) {
           if (n.t < T - 0.05 || n.t > T + AHEAD) continue;
           first ? g.moveTo(px(n.x), py(n.y)) : g.lineTo(px(n.x), py(n.y)); first = false;
         }
         g.stroke(); g.globalAlpha = 1;
+        // while the rail is being followed: where the hand should be now
+        if (T >= o.t && T <= end) {
+          let i = 0;
+          while (i < pts.length - 2 && pts[i + 1].t < T) i++;
+          const a = pts[i], b = pts[i + 1], u = b.t > a.t ? (T - a.t) / (b.t - a.t) : 1;
+          cursors.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, col });
+        }
       }
-      if (o.t >= T - 0.05) {
+      if (o.t >= T - 0.02) {
         const near = 1 - Math.min(1, Math.max(0, (o.t - T) / AHEAD));
         g.fillStyle = col; g.globalAlpha = 0.25 + 0.75 * near;
         g.beginPath(); g.arc(px(o.x), py(o.y), 6 + 16 * near, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
-      }
+        if (next[o.hand] === o) {
+          g.strokeStyle = '#fff'; g.lineWidth = 3;
+          g.beginPath(); g.arc(px(o.x), py(o.y), 9 + 16 * near, 0, Math.PI * 2); g.stroke();
+        }
+      } else if (T - o.t < FLASH) flashes.push({ o, col, age: (T - o.t) / FLASH });
+    }
+    // the moment a note is reached: a white flash and a ring that opens out
+    for (const { o, col, age } of flashes) {
+      g.globalAlpha = 1 - age;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(px(o.x), py(o.y), 22 * (1 - 0.4 * age), 0, Math.PI * 2); g.fill();
+      g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.arc(px(o.x), py(o.y), 22 + 30 * age, 0, Math.PI * 2); g.stroke();
+      g.globalAlpha = 1;
+    }
+    for (const c of cursors) {
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(px(c.x), py(c.y), 11, 0, Math.PI * 2); g.fill();
+      g.fillStyle = c.col; g.beginPath(); g.arc(px(c.x), py(c.y), 7, 0, Math.PI * 2); g.fill();
     }
     if (wallText) {
       const name = { right: '右の壁 → 左へ傾ける', left: '左の壁 → 右へ傾ける', crouch: 'しゃがむ壁', center: '中央の壁', angle_right: '斜めの壁', angle_left: '斜めの壁' }[wallText];
@@ -553,13 +584,23 @@
     };
     step();
   }
+  // Keep the playing row in view by scrolling only the table's own box: scrollIntoView
+  // also scrolled the page, pulling it down at every new part while the song played.
+  function scrollRowIntoBox(row) {
+    const box = row.closest('.table');
+    if (!box) return;
+    const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+    const head = box.querySelector('thead'), top = b.top + (head ? head.getBoundingClientRect().height : 0);
+    if (r.top < top) box.scrollTop -= top - r.top;
+    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+  }
   let lastRow = null;
   function highlight() {
     const t = songTime();
     const row = [...document.querySelectorAll('#rows tr')].find((r) => t >= +r.dataset.t && t < +r.dataset.t1);
     if (row === lastRow) return;
     if (lastRow) lastRow.classList.remove('now');
-    if (row) { row.classList.add('now'); if (P.src) row.scrollIntoView({ block: 'nearest' }); }
+    if (row) { row.classList.add('now'); if (P.src) scrollRowIntoBox(row); }
     lastRow = row;
   }
 
