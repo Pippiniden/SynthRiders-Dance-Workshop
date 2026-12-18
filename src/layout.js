@@ -73,6 +73,7 @@
     Normal: { x: 7.5, y: 4.6 },
     Hard: { x: 8, y: 4.9 },
     Expert: { x: 8, y: 4.9 },
+    Master: { x: 8, y: 4.9 },
   };
 
   /*
