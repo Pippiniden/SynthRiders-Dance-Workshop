@@ -7,7 +7,8 @@
  * Runs in the browser and in Node. Input is plain numbers, so it can be tested
  * without audio:
  *   song: { bpm, firstBeat (s, a downbeat), beats, energy[beats] 0..1, silent[beats] 0/1,
- *           lag[bars] (0 = new, n = same as n bars earlier), endBeat }
+ *           lag[bars] (0 = new, n = same as n bars earlier), endBeat,
+ *           loud[beats] (dB, optional: for opts.quietDb) }
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -102,7 +103,8 @@
    *   leadIn (s before the first note, at least),
    *   countStep ('auto' | 1 | 2: music beats per dance count),
    *   phraseRest (0..4 counts at the end of each phrase back in the ready pose),
-   *   maxHandSpeed (m/s, the fastest a hand may move inside a move)
+   *   maxHandSpeed (m/s, the fastest a hand may move inside a move),
+   *   quietDb (dB: a part is quiet only this far below the loud parts; 0 = rank only)
    * }
    * Returns { phrases, steps, item, danceStep, problems }.
    */
@@ -151,8 +153,14 @@
       for (let b = s; b < s + span && b < song.beats; b++) { e += song.energy[b]; n++; sil += song.silent[b]; }
       return !n || sil > n / 2 ? null : e / n;                 // null = rest
     };
+    // loudness in dB (power mean of the sounding beats), for the quiet check below
+    const dbOf = (s) => {
+      let pw = 0, n = 0;
+      for (let b = s; b < s + span && b < song.beats; b++) if (!song.silent[b]) { pw += Math.pow(10, song.loud[b] / 10); n++; }
+      return n ? 10 * Math.log10(pw / n) : null;
+    };
     const slots = [];
-    for (let s = start; s + span - 1 <= endBeat; s += span) slots.push({ start: s, energy: energyOf(s) });
+    for (let s = start; s + span - 1 <= endBeat; s += span) slots.push({ start: s, energy: energyOf(s), db: song.loud ? dbOf(s) : null });
     // quiet / normal / loud relative to this song: the quietest quarter and the loudest 30%
     // (fixed thresholds left almost every part of a song "normal")
     const es = slots.map((sl) => sl.energy).filter((e) => e != null).sort((a, b) => a - b);
@@ -161,6 +169,18 @@
     const flat = hi - lo < 0.08;                               // an even song: all normal
     for (const sl of slots) {
       sl.level = sl.energy == null ? -1 : flat ? 1 : sl.energy <= lo ? 0 : sl.energy >= hi ? 2 : 1;
+    }
+    // quietDb: "quiet" also needs to be truly quieter, at least this many dB below the loud
+    // parts (the median of them). The ranking alone made the calmest quarter of any song
+    // quiet, even in a song that is loud all the way through. 0 = off.
+    const quietDb = song.loud && opts.quietDb > 0 ? +opts.quietDb : 0;
+    let quietLifted = 0, loudRefDb = null;
+    if (quietDb) {
+      const ref = slots.filter((sl) => sl.level === 2 && sl.db != null).map((sl) => sl.db).sort((a, b) => a - b);
+      if (ref.length) {
+        loudRefDb = ref[Math.floor(ref.length / 2)];
+        for (const sl of slots) if (sl.level === 0 && sl.db != null && sl.db > loudRefDb - quietDb) { sl.level = 1; quietLifted++; }
+      }
     }
 
     // ---- candidate moves -------------------------------------------------------------
@@ -501,6 +521,8 @@
     }
     assemble(true);
     stats.usable = pool.length; stats.available = pool0.length; stats.levelCap = cap;
+    stats.quietLifted = quietLifted; stats.quietDb = quietDb;
+    stats.quiet = slots.filter((sl) => sl.level === 0).length; stats.slots = slots.filter((sl) => sl.level >= 0).length;
     result.pool = pool.map((m) => m.id);
 
     // ---- swapping a part by hand ------------------------------------------------------
