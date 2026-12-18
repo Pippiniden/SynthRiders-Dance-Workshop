@@ -206,7 +206,45 @@ function trialGroups(opts = {}) {
     ]),
   });
   groups.push(eyeGroup(D.groups.length + 9, opts.eye == null ? EYE_DEFAULT_CM : opts.eye, opts.bpm || 120));
+  // types counted in simai charts (docs/simai-analysis.md), in sets of three
+  groups.push(...setFiles(D.groups.length + 10, 'simai', 'simai の型',
+    'simai の譜面で数えた型から作った動き（docs/simai-analysis.md）。右でやったら左で反対（風車とリレー回しは逆回りに戻る）',
+    D.moves.filter((m) => m.set === 'simai'), groupName));
   return groups.map((g, i) => ({ ...g, number: i + 1 }));
+}
+
+/*
+ * The way new trials are built from now on (decided after trial 12):
+ *  - one move to try = a set of SET_REPS plays with a short rest (SET_REST_BEATS) between,
+ *    every other play mirrored, so the move can be learned before it is judged;
+ *  - at most SETS_PER_FILE sets in one map; more moves are split into further maps.
+ * The checks of the dictionary preview are run on every set and written in the cue sheet.
+ */
+const SET_REPS = 3;
+const SET_REST_BEATS = 2;
+const SETS_PER_FILE = 5;
+function setOf(m, groupName) {
+  const steps = [];
+  for (let i = 0; i < SET_REPS; i++) {
+    if (i) steps.push({ rest: SET_REST_BEATS });
+    steps.push({ move: m.id, mirror: i % 2 === 1 });
+  }
+  return { label: `${m.name}（${SET_REPS}回、2回目は左右反転、間に${SET_REST_BEATS}拍の休み）　[${groupName[m.group]}]`, steps, checks: true };
+}
+// number: the trial number of the first map; the maps are named <key>-1, <key>-2, ...
+function setFiles(number, key, title, note, moves, groupName) {
+  const files = [];
+  for (let i = 0; i < moves.length; i += SETS_PER_FILE) {
+    const k = files.length + 1;
+    const many = moves.length > SETS_PER_FILE;
+    files.push({
+      file: `trial-${number + files.length}-${key}${many ? `-${k}` : ''}`,
+      title: many ? `${title} ${k}` : title,
+      note,
+      items: moves.slice(i, i + SETS_PER_FILE).map((m) => setOf(m, groupName)),
+    });
+  }
+  return files;
 }
 
 // Reach test: both hands go out from the ready spot to a target, back, and to the next
@@ -253,6 +291,7 @@ const ENGLISH_TITLES = {
   poses: 'Poses', hit: 'Hit Moves', circle: 'Circle Moves', trace: 'Trace Moves', phrases: 'Phrases',
   walls: 'Walls', lesson: 'Para Para Parts', 'parapara-parts': 'Para Para Parts 2', theory: 'Movement Theory',
   reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps', 'eye-level': 'Eye Level',
+  'simai-1': 'Ring Patterns 1', 'simai-2': 'Ring Patterns 2',
 };
 function englishTitle(file) {
   const key = file.replace(/^trial-\d+-/, '');
@@ -384,6 +423,21 @@ function main() {
   for (const group of trialGroups({ eye: args.eye, bpm })) {
     if (args.only && !group.file.includes(args.only)) continue;
     const { items, lastBeat } = buildTimeline(group);
+    // the preview's checks, at every difficulty's reach (sets built with setOf)
+    for (const it of items) {
+      if (!group.items.find((g) => g.label === it.label && g.checks)) continue;
+      const found = new Set();
+      let vmax = 0;
+      for (const scale of Object.values(SCALES)) {
+        const m = L.measure(it.ex, scale, bpm);
+        if (m.head) found.add('頭の前');
+        if (m.eye) found.add('目の高さのレール');
+        if (m.gap) found.add('両手が近い');
+        if (m.fast) found.add('速すぎる');
+        vmax = Math.max(vmax, m.vmax);
+      }
+      it.check = `チェック：${found.size ? [...found].join('・') : '通る'}、手の速さ最大 ${vmax.toFixed(1)} m/秒`;
+    }
     if (sec(lastBeat) > info.duration - END_MARGIN_S) {
       throw new Error(`${group.title}: needs ${mmss(sec(lastBeat))} but the audio is only ${mmss(info.duration)}`);
     }

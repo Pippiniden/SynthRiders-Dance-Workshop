@@ -134,7 +134,7 @@
   function renderMoveList() {
     const box = $('#moves'); box.innerHTML = '';
     for (const [g, title] of Object.entries(MOVE_GROUPS)) {
-      const ms = D.moves.filter((m) => m.group === g && m.set !== 'candidate' && !C.EXCLUDE.has(m.id));
+      const ms = D.moves.filter((m) => m.group === g && !D.previewOnly(m) && !C.EXCLUDE.has(m.id));
       const div = document.createElement('div'); div.className = 'grp';
       div.innerHTML = `<b>${title}（${ms.length}）</b>`;
       for (const m of ms) {

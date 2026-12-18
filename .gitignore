@@ -1,2 +1,5 @@
 # generated maps (contain audio taken from other .synth files)
 out/
+
+# simai charts transcribed by fans (local reference only, not ours to publish)
+docs/simai_sample.txt
