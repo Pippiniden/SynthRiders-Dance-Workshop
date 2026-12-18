@@ -679,17 +679,36 @@
   // Normal reach of the first Quest trial (89 x 55 cm) felt right.
   const DEFAULT_SCALE = { x: 6.5, y: 4 };
 
+  // The shoulder line of the body coordinates: an arm straight out to the side (T, L, bow,
+  // broken T) is at this y.
+  const SHOULDER_LINE = 0.25;
+
+  // body y -> grid y. Without a measured shoulder: y * scale.y + scale.dy, the same stretch
+  // everywhere. With one (scale.shoulderY, grid units): the shoulder line goes to the measured
+  // shoulder, and above / below it the body stretches to the same top (y = 1) and bottom
+  // (y = -1) as without it. So an arm out to the side is at the player's shoulder, an arm up
+  // still reaches the top, and the chest (y = 0) is below the shoulder.
+  function gridY(y, scale) {
+    const dy = scale.dy || 0;
+    if (scale.shoulderY == null) return y * scale.y + dy;
+    const top = scale.y + dy, bottom = -scale.y + dy, span = top - bottom;
+    const sh = Math.min(top - 0.1 * span, Math.max(bottom + 0.1 * span, scale.shoulderY));
+    return y >= SHOULDER_LINE
+      ? sh + (y - SHOULDER_LINE) / (1 - SHOULDER_LINE) * (top - sh)
+      : sh + (y - SHOULDER_LINE) / (1 + SHOULDER_LINE) * (sh - bottom);
+  }
+
   // Converts a point of a track. Shapes (tracks with a pivot) keep their proportions:
   // the pivot moves with the reach scale, the shape around it uses scale.x both ways.
   // scale.dy (optional) moves everything up or down, in grid units
+  // scale.shoulderY (optional): the measured shoulder height, see gridY
   // scale.clamp (optional): (gx, gy) => [gx, gy], keeps points inside the reach limits
   function toGrid(track, x, y, scale = DEFAULT_SCALE) {
-    const dy = scale.dy || 0;
     let g;
     if (track && track.pivot) {
       const [px, py] = track.pivot;
-      g = [px * scale.x + (x - px) * scale.x, py * scale.y + (y - py) * scale.x + dy];
-    } else g = [x * scale.x, y * scale.y + dy];
+      g = [px * scale.x + (x - px) * scale.x, gridY(py, scale) + (y - py) * scale.x];
+    } else g = [x * scale.x, gridY(y, scale)];
     // free tracks (hits of a lean / squat) are not pulled in by the reach limits
     return scale.clamp && !(track && track.free) ? scale.clamp(g[0], g[1]) : g;
   }
@@ -698,7 +717,7 @@
     version: 2,
     poses, moves, groups, body, bodyIndex, phrases,
     poseIndex, moveIndex,
-    resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid,
+    resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid, gridY, SHOULDER_LINE,
     DEFAULT_SCALE, previewOnly,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

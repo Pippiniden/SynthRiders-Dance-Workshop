@@ -406,10 +406,11 @@ function main() {
   const measured = Object.keys(args.measured).length > 0;
   const fitted = measured ? K.fit(args.measured) : null;
   const limits = measured ? { ...L.REACH_DEFAULTS, ...fitted.limits } : L.REACH_DEFAULTS;
-  const adjust = measured ? { spread: fitted.adjust.spread / 100, height: fitted.adjust.height / 100, lift: fitted.adjust.lift } : {};
+  // with a measured shoulder, an arm out to the side goes to it (DanceDictionary.gridY)
+  const adjust = measured ? { spread: fitted.adjust.spread / 100, height: fitted.adjust.height / 100, lift: fitted.adjust.lift, shoulder: args.measured.shoulderY } : {};
   const SCALES = Object.fromEntries(Object.entries(BASE_SCALES).map(([d, s]) => {
     const pl = L.placement({ x: s.x * args.spread, y: s.y * args.spread }, adjust, limits);
-    const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, limits);
+    const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY }, limits);
     if (args.eye !== EYE_DEFAULT_CM) scale.eye = L.cm(args.eye);
     return [d, scale];
   }));

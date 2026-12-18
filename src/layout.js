@@ -77,7 +77,8 @@
 
   /*
    * The scale for one difficulty after the player's adjustments, kept inside the limits.
-   * adjust: { spread (x1 = as is), height (x1), lift (cm, + = up) }
+   * adjust: { spread (x1 = as is), height (x1), lift (cm, + = up),
+   *           shoulder (cm, optional: the measured shoulder height, see DanceDictionary.gridY) }
    * limits: { side, top, bottom } in cm from the body centre (bottom is a positive number).
    * Dictionary shapes stay within |x| <= 1 and |y| <= 1 (body units), so the reach is
    * capped so that +-1 lands inside the limits; the lift is capped the same way.
@@ -96,7 +97,8 @@
       if (dy > dyMax) { dy = dyMax; notes.push('上の上限で高さを下げました'); }
       if (dy < dyMin) { dy = dyMin; notes.push('下の上限で高さを上げました'); }
     }
-    return { x, y, dy, notes };
+    const shoulderY = adjust.shoulder != null ? cm(adjust.shoulder) : null;
+    return { x, y, dy, shoulderY, notes };
   }
 
   // the area in front of the face: HEAD, moved to the measured eye height if there is one

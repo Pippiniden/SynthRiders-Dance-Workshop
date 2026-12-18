@@ -126,6 +126,7 @@
     const set = (id, v) => { const el = $('#' + id); el.value = v; el.dispatchEvent(new Event('input')); };
     for (const [id, v] of Object.entries(f.limits)) set(id, v);
     set('spread', f.adjust.spread); set('height', f.adjust.height); set('lift', f.adjust.lift);
+    if (values.shoulderY != null) { $('#shoulderFit').checked = true; $('#shoulderFit').dispatchEvent(new Event('change', { bubbles: true })); }
     $('#fitOut').textContent = `広さ ${f.adjust.spread}%・縦の広さ ${f.adjust.height}%・高さ ${f.adjust.lift > 0 ? '+' : ''}${f.adjust.lift}cm にしました。` +
       (f.notes.length ? ' ' + f.notes.join('。') + '。' : '');
   });
@@ -137,7 +138,7 @@
   for (const q of ['#title', '#artist', '#mapper']) $(q).addEventListener('input', checkAscii);
   const settings = () => ({
     diffs: [...document.querySelectorAll('[data-diff]')].filter((c) => c.checked).map((c) => c.dataset.diff),
-    adjust: { spread: $('#spread').value / 100, height: $('#height').value / 100, lift: +$('#lift').value },
+    adjust: { spread: $('#spread').value / 100, height: $('#height').value / 100, lift: +$('#lift').value, shoulder: $('#shoulderFit').checked ? +$('#shoulderY').value : null },
     eye: +$('#eye').value,
     limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value, shoulderY: +$('#shoulderY').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
@@ -187,6 +188,7 @@
   }
   markRows();
   $('#walls').addEventListener('change', schedule);
+  $('#shoulderFit').addEventListener('change', schedule);
   $('#quietAbs').addEventListener('change', () => { $('#quietDb').disabled = !$('#quietAbs').checked; schedule(); });
   $('#btnSeed').addEventListener('click', () => { state.seed++; state.edits = {}; $('#seedOut').textContent = state.seed; schedule(); });
 
@@ -301,7 +303,7 @@
       await tick();
       if (v !== version) return;
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
-      const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, st.limits);
+      const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
       const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude, quietDb: st.quietDb }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
