@@ -412,8 +412,10 @@
       tr.querySelector('.t').addEventListener('click', () => seek(+tr.dataset.t));
       const cell = tr.querySelector('.parts');
       const pi = r.comp.phrases.indexOf(ph);
+      // the end of the last phrase that gave way to the final pose (no room after it)
+      const cut = r.comp.finaleCut && r.comp.finaleCut.pi === pi ? r.comp.finaleCut.si : Infinity;
       ph.steps.forEach((st, si) => {
-        if (st.rest) return;
+        if (st.rest || si >= cut) return;
         const name = D.moveIndex[st.move] ? D.moveIndex[st.move].name : st.body ? D.bodyIndex[st.body].name : D.poseIndex[st.pose].name;
         const b = document.createElement(st.body ? 'span' : 'button');
         b.className = 'part' + (state.open && state.open.pi === pi && state.open.si === si ? ' on' : '');
@@ -428,6 +430,12 @@
         }
         cell.appendChild(b);
       });
+      if (cut < Infinity) {
+        const f = document.createElement('span');
+        f.className = 'part'; f.textContent = `${r.comp.finale}（最後の決め）`;
+        f.title = '曲の終わりに余りがないので、このフレーズの最後を決めのポーズにしました';
+        cell.appendChild(f);
+      }
       if (!cell.children.length) cell.textContent = '—';
       rows.appendChild(tr);
       if (state.open && state.open.pi === pi) {

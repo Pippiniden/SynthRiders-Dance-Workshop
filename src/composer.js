@@ -602,10 +602,45 @@
       finales.push(f); left.splice(left.indexOf(f), 1);
     }
     const result = { phrases, steps: null, item: null, danceStep: k, danceBpm, stats, settings: { countStep, step, mixed, k, phraseRest, maxHandSpeed } };
+    // The song ends before the downbeat after the last phrase: then the end of that phrase gives
+    // way to the final pose, on its last count still in the song. Moves are not cut in half:
+    // whole steps go, a rest fills up to the pose, and the pose may come a count or two earlier
+    // if the hands cannot get there in time. At least half of the phrase is kept, and a phrase
+    // with a wall (step) is left as it is. Returns { steps, si, name } or null.
+    function finaleInside(out) {
+      const pi = phrases.length - 1, ph = phrases[pi];
+      if (ph.kind === 'rest' || ph.kind === 'wall') return null;
+      const S = stretchOf(ph.level), p0 = ph.start / k, p1 = p0 + LEN;
+      const last = Math.min(endBeat / k, p1 - 1);
+      for (let t = p0 + Math.floor((last - p0) / S) * S; t >= p0 + LEN / 2; t -= S) {
+        const r = out.findIndex((e) => e.pi === pi && e.at + beatsOf(e.st) > t);
+        if (r < 0) return null;
+        if (out.slice(r).some((e) => e.st.body)) return null;
+        const kept = out.slice(0, r).map((e) => e.st);
+        const gap = t - (r ? out[r - 1].at + beatsOf(out[r - 1].st) : p0);
+        if (gap > 0) kept.push({ rest: gap });
+        const h = handsAfter(kept);
+        const fin = finales.find((f) => {
+          if (!h.prev) return true;
+          const st = { pose: f.pose, mirror: f.mirror, beats: 1 };
+          const tr = check(h.prev, h.tail, st, trimmedEnds(D.expandPhrase({ steps: [st] })), t);
+          return !(tr.fast || tr.sameSpot);
+        });
+        if (fin) {
+          const st = { pose: fin.pose, mirror: fin.mirror, beats: 1 };
+          return { steps: kept.concat([st]), si: out[r].si, name: stepName(st) };
+        }
+      }
+      return null;
+    }
     function assemble(first) {
       const { out, cursor } = flatten();
-      const steps = out.map((e) => e.st);
-      if (phrases.length && cursor <= endBeat) {
+      let steps = out.map((e) => e.st);
+      result.finale = null; result.finaleCut = null;
+      if (phrases.length && cursor > endBeat) {
+        const f = finaleInside(out);
+        if (f) { steps = f.steps; result.finale = f.name; result.finaleCut = { pi: phrases.length - 1, si: f.si }; }
+      } else if (phrases.length && cursor <= endBeat) {
         const h = first ? { prev, tail } : handsAfter(steps);
         const joins = h.prev && phrases[phrases.length - 1].kind !== 'rest';
         const fits = (f) => {
