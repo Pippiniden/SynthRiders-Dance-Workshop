@@ -6,8 +6,12 @@
  * No music analysis: the BPM and beat position are borrowed from an existing .synth.
  *
  *   node tools/make-trial.js <source.synth> [--out-dir out] [--spread 1.0] [--phase <ticks>]
+ *                            [--eye <cm>] [--only <name>]
  *
  * --spread multiplies every distance (how far apart the notes are), e.g. 1.2 = 20% wider.
+ * --eye    the eye height in cm from the body center, for the eye-level trial (default 27,
+ *          the tool's provisional value; calibration/eye-check.synth finds the real one).
+ * --only   build only the trial files whose name contains this, e.g. --only eye-level.
  *
  * Easy / Normal / Hard use the same layout at different reach (scale), so the
  * comfortable reach can be found by switching difficulty.
@@ -27,23 +31,27 @@ const BASE_SCALES = { Easy: L.BASE_SCALES.Easy, Normal: L.BASE_SCALES.Normal, Ha
 const START_BEAT = 8;        // empty beats before the first item
 const REST_BEATS = 8;        // empty beats between items, long enough to notice the break
 const END_MARGIN_S = 1.5;    // keep the last note this far from the end of the audio
+const EYE_DEFAULT_CM = 27;   // the tool's provisional eye height (L.HEAD.y)
 
 // ---- arguments -----------------------------------------------------------
 function parseArgs(argv) {
-  const args = { outDir: path.join(__dirname, '..', 'out'), phase: null, spread: 1 };
+  const args = { outDir: path.join(__dirname, '..', 'out'), phase: null, spread: 1, eye: EYE_DEFAULT_CM, only: null };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--out-dir') args.outDir = argv[++i];
     else if (argv[i] === '--phase') args.phase = Number(argv[++i]);
     else if (argv[i] === '--spread') args.spread = Number(argv[++i]);
+    else if (argv[i] === '--eye') args.eye = Number(argv[++i]);
+    else if (argv[i] === '--only') args.only = argv[++i];
     else rest.push(argv[i]);
   }
   if (rest.length !== 1) {
-    console.error('usage: node tools/make-trial.js <source.synth> [--out-dir dir] [--spread 1.0] [--phase ticks]');
+    console.error('usage: node tools/make-trial.js <source.synth> [--out-dir dir] [--spread 1.0] [--phase ticks] [--eye cm] [--only name]');
     process.exit(1);
   }
   args.source = rest[0];
   if (!(args.spread > 0)) { console.error('--spread must be a positive number'); process.exit(1); }
+  if (!Number.isFinite(args.eye)) { console.error('--eye must be a number (cm)'); process.exit(1); }
   return args;
 }
 
@@ -91,7 +99,7 @@ function detectPhase(beatmap) {
 const nameOf = (step) => (step.pose ? D.poseIndex[step.pose].name : D.moveIndex[step.move].name) + (step.mirror ? '（左右反転）' : '');
 
 // one trial file per group; every item is about 8 beats with a long rest after it
-function trialGroups() {
+function trialGroups(opts = {}) {
   const groups = [];
 
   // poses: back to the ready pose between hits, so no spot repeats
@@ -197,6 +205,7 @@ function trialGroups() {
       { label: 'ステップ：しゃがんで、伸びてハイV（2回）', steps: [{ body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }, { body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }] },
     ]),
   });
+  groups.push(eyeGroup(D.groups.length + 9, opts.eye == null ? EYE_DEFAULT_CM : opts.eye, opts.bpm || 120));
   return groups.map((g, i) => ({ ...g, number: i + 1 }));
 }
 
@@ -243,7 +252,7 @@ function reachGroup(number) {
 const ENGLISH_TITLES = {
   poses: 'Poses', hit: 'Hit Moves', circle: 'Circle Moves', trace: 'Trace Moves', phrases: 'Phrases',
   walls: 'Walls', lesson: 'Para Para Parts', 'parapara-parts': 'Para Para Parts 2', theory: 'Movement Theory',
-  reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps',
+  reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps', 'eye-level': 'Eye Level',
 };
 function englishTitle(file) {
   const key = file.replace(/^trial-\d+-/, '');
@@ -251,12 +260,83 @@ function englishTitle(file) {
   return ENGLISH_TITLES[key];
 }
 
+/*
+ * Eye-level trial: what is hard to see at eye height. The rule so far (dictionary rule 6)
+ * bans every rail that stays mostly at eye height; the guess to check is that only rails
+ * that go back and forth there are a problem (the line of sight flattens every sideways
+ * path at eye height onto one line, so the way out and the way back lie on top of each
+ * other), while a rail that goes one way, single notes, and paths that cross the eye
+ * height are fine. Notes at eye height one after another may be hard to see as well, so
+ * runs of 1, 2, 4 and 8 are compared. Each case has a control at chest height.
+ * Positions are cm from the body center, the same in every difficulty.
+ */
+function eyeGroup(number, eyeCm, bpm) {
+  const g = (cm) => cm / (L.GRID_M * 100);
+  const E = eyeCm, C = 0;                          // eye height, chest height (the body center)
+  const scale = { x: 1, y: 1, dy: 0, eye: g(E) };
+  // parts: { h, rail: [[t, x, y]...], interp } or { h, notes: [[t, x, y]...] }; x is for the
+  // right hand and mirrored for the left. Every rail ends with a note (dictionary rule 1).
+  const build = (label, parts) => {
+    const ex = { R: [], L: [], B: [] };
+    let last = 0;
+    for (const p of parts) {
+      const s = p.h === 'L' ? -1 : 1;
+      const pts = (p.rail || p.notes).map(([t, x, y]) => [t, g(s * x), g(y)]);
+      last = Math.max(last, ...pts.map((q) => q[0]));
+      if (p.rail) {
+        ex[p.h].push({ kind: 'rail', interp: p.interp || 'linear', points: pts });
+        ex[p.h].push({ kind: 'notes', points: [pts[pts.length - 1].slice()], endHit: true });
+      } else ex[p.h].push({ kind: 'notes', points: pts });
+    }
+    ex.beats = last + 1;
+    const m = L.measure(ex, scale, bpm);
+    const check = [m.eye ? '目の高さのレールあり' : null, m.head ? '頭の前' : null, m.gap ? '両手が近い' : null].filter(Boolean);
+    return { label, ex, check: check.length ? `今のチェック：${check.join('・')}` : '今のチェック：通る' };
+  };
+  // the hands take turns, one rail each, starting every `every` beats
+  const turns = (count, every, rail, interp) => Array.from({ length: count }, (_, i) => ({
+    h: i % 2 ? 'L' : 'R', interp, rail: rail.map(([t, x, y]) => [t + i * every, x, y]),
+  }));
+  const wave = (y) => [[0, 30, y], [1, 70, y], [2, 30, y], [3, 70, y], [4, 30, y]];
+  // notes, one a beat, the hands taking turns; heights: 'E' (eye) or 'C' (chest). Each hand
+  // moves between 40 and 60 cm so no spot is hit twice in a row.
+  const run = (label, heights) => build(label, ['R', 'L'].map((h, k) => ({
+    h, notes: heights.map((y, i) => [i, [40, 60][Math.floor(i / 2) % 2], y === 'E' ? E : C]).filter((_, i) => i % 2 === k),
+  })));
+  const items = [
+    build('レール：目の高さで左右に往復（基準。見えにくいはず）', [
+      { h: 'R', interp: 'smooth', rail: wave(E) }, { h: 'L', interp: 'smooth', rail: wave(E).map(([t, x, y]) => [t + 5, x, y]) }]),
+    build('レール：同じ往復を胸の高さで（比べる用）', [
+      { h: 'R', interp: 'smooth', rail: wave(C) }, { h: 'L', interp: 'smooth', rail: wave(C).map(([t, x, y]) => [t + 5, x, y]) }]),
+    build('レール：目の高さで外へ一方向（2拍、左右交互に4回）', turns(4, 3, [[0, 25, E], [2, 80, E]])),
+    build('レール：目の高さで内へ一方向（2拍、左右交互に4回）', turns(4, 3, [[0, 80, E], [2, 25, E]])),
+    build('レール：目の高さで外へ一方向・速め（1拍、左右交互に4回）', turns(4, 2, [[0, 25, E], [1, 80, E]])),
+    build('レール：目の高さで両手を同時に外へ（2拍、2回）', [0, 4].flatMap((t) => ['R', 'L'].map((h) => ({ h, rail: [[t, 25, E], [t + 2, 80, E]] })))),
+    build('レール：下から上へ目の高さを通り抜ける（2拍、左右交互に4回）', turns(4, 3, [[0, 45, E - 40], [2, 45, E + 35]])),
+    build('レール：目の高さで外へ一方向、胸の高さで内へ戻る（右・左）', ['R', 'L'].flatMap((h, i) => [
+      { h, rail: [[i * 6, 25, E], [i * 6 + 2, 80, E]] }, { h, rail: [[i * 6 + 3, 80, C], [i * 6 + 5, 25, C]] }])),
+    run('ノーツ：目の高さが1つずつ（胸・胸・目の繰り返し）', ['C', 'C', 'E', 'C', 'C', 'E', 'C', 'C', 'E', 'C']),
+    run('ノーツ：目の高さが2つ続く', ['C', 'C', 'E', 'E', 'C', 'C', 'E', 'E', 'C', 'C']),
+    run('ノーツ：目の高さが4つ続く（2回）', ['C', 'E', 'E', 'E', 'E', 'C', 'C', 'E', 'E', 'E', 'E', 'C']),
+    run('ノーツ：目の高さが8つ続く', ['C', 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'C']),
+    run('ノーツ：同じ並びを胸の高さで8つ（比べる用）', ['C', 'C', 'C', 'C', 'C', 'C', 'C', 'C', 'C', 'C']),
+  ];
+  return {
+    file: `trial-${number}-eye-level`, title: '目の高さ', absolute: true,
+    note: `目の高さ（体の中心から ${E}cm）で、何が見えにくいかを確かめます。胸の高さは ${C}cm。` +
+      'ノーツは1拍ごとに左右交互、レールの終わりには必ずノーツがあります。' +
+      '①が見えにくくなければ、目の高さの値がずれています（calibration/eye-check.synth で測って --eye で直す）。' +
+      '項目ごとに「見やすい／少し見にくい／見えない」を覚えてください。難易度による違いはありません。',
+    items,
+  };
+}
+
 function buildTimeline(group) {
   const items = [];
   let beat = START_BEAT;
   for (const it of group.items) {
     const ex = it.ex || D.expandPhrase({ steps: it.steps });
-    items.push({ label: it.label, startBeat: beat, ex, walls: it.walls || [] });
+    items.push({ label: it.label, check: it.check, startBeat: beat, ex, walls: it.walls || [] });
     beat += ex.beats + REST_BEATS;
   }
   return { items, lastBeat: beat - REST_BEATS };
@@ -296,12 +376,13 @@ function main() {
     '# 試作譜面の進行表', '',
     `- 音源：${beatmap.Name}（${beatmap.AudioName}、${mmss(info.duration)}）。BPM ${bpm}`,
     `- 広げ方（--spread）：${args.spread}`,
-    '- 届く範囲の上限（体の中心から）：' + Object.entries(L.REACH_DEFAULTS).map(([k, v]) => `${{ side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }[k]} ${v}cm`).join('、') + '。外に出るノーツは体の中心へ寄せています（試作10を除く）',
+    '- 届く範囲の上限（体の中心から）：' + Object.entries({ side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }).map(([k, name]) => `${name} ${L.REACH_DEFAULTS[k]}cm`).join('、') + '。外に出るノーツは体の中心へ寄せています（試作10を除く）',
     '- 難易度ごとの広さ（体の中心から、横×縦の最大）：' + Object.entries(SCALES).map(([d, s]) => `${d} ${Math.round(s.x * 13.65)}×${Math.round(s.y * 13.65)}cm`).join('、') + '（配置は同じで、広さだけが違います）',
     `- 項目と項目の間は ${REST_BEATS} 拍（約${(REST_BEATS * 60 / bpm).toFixed(1)}秒）空いています。何番目かを数えると特定しやすいです。`,
   ];
 
-  for (const group of trialGroups()) {
+  for (const group of trialGroups({ eye: args.eye, bpm })) {
+    if (args.only && !group.file.includes(args.only)) continue;
     const { items, lastBeat } = buildTimeline(group);
     if (sec(lastBeat) > info.duration - END_MARGIN_S) {
       throw new Error(`${group.title}: needs ${mmss(sec(lastBeat))} but the audio is only ${mmss(info.duration)}`);
@@ -333,10 +414,11 @@ function main() {
 
     sheet.push('', `## 試作${group.number}：${group.title}（${group.file}.synth、ゲーム内では「${meta.name}」）`, '', group.note, '',
       '| 番号 | 時刻 | 内容 |', '|---|---|---|',
-      ...items.map((it, i) => `| ${CIRCLED[i] || i + 1} | ${mmss(sec(it.startBeat))} | ${it.label} |`),
+      ...items.map((it, i) => `| ${CIRCLED[i] || i + 1} | ${mmss(sec(it.startBeat))} | ${it.label}${it.check ? `（${it.check}）` : ''} |`),
       `| | ${mmss(sec(lastBeat))} | 終わり |`);
   }
-  const cuePath = path.join(args.outDir, 'trial-cuesheet.md');
+  // with --only, a cue sheet of its own, so the full one is not overwritten
+  const cuePath = path.join(args.outDir, args.only ? `trial-cuesheet-${args.only}.md` : 'trial-cuesheet.md');
   fs.writeFileSync(cuePath, sheet.join('\n') + '\n');
   console.log(`wrote ${cuePath}`);
 }
