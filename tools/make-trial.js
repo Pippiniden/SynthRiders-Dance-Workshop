@@ -57,7 +57,7 @@ function parseArgs(argv) {
     } else if (argv[i] === '--out-dir') args.outDir = argv[++i];
     else if (argv[i] === '--phase') args.phase = Number(argv[++i]);
     else if (argv[i] === '--spread') args.spread = Number(argv[++i]);
-    else if (argv[i] === '--eye') args.eye = Number(argv[++i]);
+    else if (argv[i] === '--eye') { args.eye = Number(argv[++i]); args.eyeGiven = true; }
     else if (argv[i] === '--only') args.only = argv[++i];
     else rest.push(argv[i]);
   }
@@ -404,14 +404,17 @@ function main() {
   // values with the size and height the main tool's "fit" gives them. Notes beyond the
   // limits are pulled in toward the shoulder. The eye height goes into the checks.
   const measured = Object.keys(args.measured).length > 0;
-  const fitted = measured ? K.fit(args.measured) : null;
+  // the eye goes in too: a shoulder not measured is then inferred from it (and the other way round)
+  const fitted = measured ? K.fit(Object.assign({}, args.measured, args.eyeGiven ? { eye: args.eye } : {})) : null;
   const limits = measured ? { ...L.REACH_DEFAULTS, ...fitted.limits } : L.REACH_DEFAULTS;
   // with a measured shoulder, an arm out to the side goes to it (DanceDictionary.gridY)
-  const adjust = measured ? { spread: fitted.adjust.spread / 100, height: fitted.adjust.height / 100, lift: fitted.adjust.lift, shoulder: args.measured.shoulderY } : {};
+  const adjust = measured ? { spread: fitted.adjust.spread / 100, height: fitted.adjust.height / 100, lift: fitted.adjust.lift, shoulder: fitted.limits.shoulderY } : {};
+  // the eye for the checks: measured, or else inferred from the shoulder (trial 13 keeps --eye)
+  const checkEye = args.eyeGiven || !(fitted && fitted.guessed.eye) ? args.eye : fitted.eye;
   const SCALES = Object.fromEntries(Object.entries(BASE_SCALES).map(([d, s]) => {
     const pl = L.placement({ x: s.x * args.spread, y: s.y * args.spread }, adjust, limits);
-    const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY }, limits);
-    if (args.eye !== EYE_DEFAULT_CM) scale.eye = L.cm(args.eye);
+    const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, limits);
+    if (checkEye !== EYE_DEFAULT_CM) scale.eye = L.cm(checkEye);
     return [d, scale];
   }));
   const sh = L.shoulderOf(limits);
@@ -427,7 +430,7 @@ function main() {
       : '- 遊ぶ人の測定の結果：なし（最初に測った人の値）',
     '- 届く範囲の上限（体の中心から）：' + Object.entries({ side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }).map(([k, name]) => `${name} ${limits[k]}cm`).join('、') +
       `。肩は左右 ${Math.round(sh.x)}cm・高さ ${sh.y > 0 ? '+' : ''}${Math.round(sh.y)}cm、腕は ${Math.round(sh.r)}cm。外に出るノーツは寄せています（試作10・13を除く）`,
-    `- 目の高さ：${args.eye}cm（試作13の位置と、チェックの「目の高さのレール」に使います）`,
+    `- 目の高さ：${checkEye}cm` + (args.eyeGiven || !(fitted && fitted.guessed.eye) ? '（試作13の位置と、チェックの「目の高さのレール」に使います）' : `（肩から推測。チェックの「目の高さのレール」に使います。試作13の位置は ${args.eye}cm のまま）`),
     '- 難易度ごとの広さ（体の中心から、横×縦の最大）：' + Object.entries(SCALES).map(([d, s]) => `${d} ${Math.round(s.x * 13.65)}×${Math.round(s.y * 13.65)}cm`).join('、') + '（配置は同じで、広さだけが違います）',
     `- 項目と項目の間は ${REST_BEATS} 拍（約${(REST_BEATS * 60 / bpm).toFixed(1)}秒）空いています。何番目かを数えると特定しやすいです。`,
   ];

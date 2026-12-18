@@ -161,7 +161,10 @@
    * values: { shoulderY, side, diagUp, top, diagDown, bottom, eye } in cm (missing = not
    *   measured; current, or else L.REACH_DEFAULTS, is used for those)
    * Returns { limits (with shoulderY), adjust: { spread, height, lift } (%, %, cm),
-   *   shoulder: { x, y, r } (cm, see DanceLayout.shoulderOf), eye (cm or undefined), notes }.
+   *   shoulder: { x, y, r } (cm, see DanceLayout.shoulderOf), eye (cm or undefined),
+   *   guessed: { eye, shoulderY } (true when inferred from the other), notes }.
+   * The eye and the shoulder are about EYE_ABOVE_SHOULDER apart: when only one of them was
+   * measured, the other is inferred from it.
    * The reach and the size of the moves keep the proportions of the first player: their
    * limits (L.REACH_DEFAULTS) went with 100% size and no shift, so the size follows the
    * measured reach (across: the side reach; up and down: the mean of the two), and the
@@ -169,10 +172,16 @@
    * between the top and bottom reach when the shoulder was not measured.
    */
   const SLIDERS = { spread: [70, 130], height: [70, 130], lift: [-20, 20] };
+  // cm from the shoulder up to the eyes (the one player who measured both: eye 32, shoulder 8)
+  const EYE_ABOVE_SHOULDER = 24;
   const clamp = (v, [a, b]) => Math.min(b, Math.max(a, v));
   const round5 = (v) => Math.round(v / 5) * 5;
   function fit(values, current = {}) {
     const ref = L.REACH_DEFAULTS;
+    const guessed = { eye: false, shoulderY: false };
+    values = Object.assign({}, values);
+    if (values.shoulderY == null && values.eye != null) { values.shoulderY = values.eye - EYE_ABOVE_SHOULDER; guessed.shoulderY = true; }
+    else if (values.eye == null && values.shoulderY != null) { values.eye = values.shoulderY + EYE_ABOVE_SHOULDER; guessed.eye = true; }
     const pick = (id) => (values[id] != null ? values[id] : (current[id] != null ? current[id] : ref[id]));
     const lim = {};
     for (const id of ['side', 'top', 'bottom', 'diagUp', 'diagDown', 'shoulderY']) lim[id] = pick(id);
@@ -189,8 +198,10 @@
     if (adjust.spread !== round5(want.spread)) notes.push(`広さは ${Math.round(want.spread)}% になるところを、設定の端（${adjust.spread}%）にしました`);
     if (adjust.height !== round5(want.height)) notes.push(`縦の広さは ${Math.round(want.height)}% になるところを、設定の端（${adjust.height}%）にしました`);
     if (adjust.lift !== Math.round(want.lift)) notes.push(`高さは ${Math.round(want.lift)}cm になるところを、設定の端（${adjust.lift}cm）にしました`);
-    return { limits: lim, adjust, shoulder: L.shoulderOf(lim), eye: values.eye, notes };
+    if (guessed.eye) notes.push(`目の高さは測っていないので、肩から ${EYE_ABOVE_SHOULDER}cm 上の ${values.eye}cm にしました`);
+    if (guessed.shoulderY) notes.push(`肩の高さは測っていないので、目から ${EYE_ABOVE_SHOULDER}cm 下の ${values.shoulderY}cm にしました`);
+    return { limits: lim, adjust, shoulder: L.shoulderOf(lim), eye: values.eye, guessed, notes };
   }
 
-  return { BPM, MAPS, MEASURE, EYE, sectionIndex, SOLFA, STAGE_BEATS, timeline, objects, renderAudio, fit };
+  return { BPM, MAPS, MEASURE, EYE, sectionIndex, SOLFA, STAGE_BEATS, timeline, objects, renderAudio, fit, EYE_ABOVE_SHOULDER };
 });
