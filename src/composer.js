@@ -120,7 +120,12 @@
    *   countStep ('auto' | 1 | 2: music beats per dance count),
    *   phraseRest (0..4 counts at the end of each phrase back in the ready pose),
    *   maxHandSpeed (m/s, the fastest a hand may move inside a move),
-   *   quietDb (dB: a part is quiet only this far below the loud parts; 0 = rank only)
+   *   quietDb (dB: a part is quiet only this far below the loud parts; 0 = rank only),
+   *   levels ([{ from, to, level }]: parts of the song set by hand, in music beats from beat 0;
+   *     level -1 rest, 0 quiet, 1 normal, 2 loud. A phrase whose middle is inside takes it),
+   *   repeats ([{ from, to, of }]: phrases starting inside from..to dance the phrase starting
+   *     (from - of) beats earlier, the same way; of = null: never a repeat, not even the
+   *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag))
    * }
    * Returns { phrases, steps, item, danceStep, problems }.
    */
@@ -198,6 +203,16 @@
         for (const sl of slots) if (sl.level === 0 && sl.db != null && sl.db > loudRefDb - quietDb) { sl.level = 1; quietLifted++; }
       }
     }
+    // levels set by hand: they win over everything above (the last one set first)
+    let levelEdits = 0;
+    const levelSet = (opts.levels || []).filter((e) => e && e.to > e.from && [-1, 0, 1, 2].includes(e.level));
+    for (const sl of slots) {
+      const mid = sl.start + span / 2, e = levelSet.slice().reverse().find((x) => x.from <= mid && mid < x.to);
+      if (e) { sl.auto = sl.level; sl.level = e.level; levelEdits++; }
+    }
+    // repeats set by hand: the one covering a phrase's start
+    const repeatSet = (opts.repeats || []).filter((e) => e && e.to > e.from);
+    const repeatAt = (s) => repeatSet.slice().reverse().find((x) => x.from <= s && s < x.to) || null;
 
     // ---- candidate moves -------------------------------------------------------------
     // set 'candidate': not used in the main tool (trial 9 was hard to read), preview only
@@ -509,19 +524,22 @@
     }
     slots.forEach((slot, i) => {
       const at0 = slot.start / k;
-      const ph = { start: slot.start, beats: LEN, level: slot.level, kind: 'move', steps: null, copyOf: null };
+      const ph = { start: slot.start, beats: LEN, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level };
       if (slot.level < 0) {
         ph.kind = 'rest'; ph.steps = [{ rest: LEN }]; prev = null; tail = [];
       } else {
         const bar = slot.start / 4;
         const lag = song.lag && bar < song.lag.length ? song.lag[bar] : 0;
-        const src = lag > 0 ? byStart.get(slot.start - 4 * lag) : null;
+        const rep = repeatAt(slot.start);
+        const src = rep ? (rep.of == null ? null : byStart.get(slot.start - (rep.from - rep.of)) || null)
+          : lag > 0 ? byStart.get(slot.start - 4 * lag) : null;
+        if (rep) ph.repeatSet = rep.of == null ? 'none' : 'copy';
         const next = slots[i + 1];
         const before = phrases[phrases.length - 1];
         if (src && src.kind !== 'rest') {
           // the same part of the song comes again: dance it the same way
           ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.steps; ph.wall = src.wall;
-        } else if (hook && slot.level === 2 && !(before && before.level === 2)) {
+        } else if (hook && slot.level === 2 && !(before && before.level === 2) && !(rep && rep.of == null)) {
           // a loud part starts: open with the chorus hook (the first loud phrase)
           ph.kind = 'copy'; ph.copyOf = hook.start; ph.steps = hook.steps; ph.wall = hook.wall; ph.hook = true;
           stats.hooks++;
@@ -670,7 +688,7 @@
     }
     assemble(true);
     stats.usable = pool.length; stats.available = pool0.length; stats.levelCap = cap;
-    stats.quietLifted = quietLifted; stats.quietDb = quietDb;
+    stats.quietLifted = quietLifted; stats.quietDb = quietDb; stats.levelEdits = levelEdits;
     stats.quiet = slots.filter((sl) => sl.level === 0).length; stats.slots = slots.filter((sl) => sl.level >= 0).length;
     result.pool = pool.map((m) => m.id);
 

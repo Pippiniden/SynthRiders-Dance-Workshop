@@ -97,8 +97,10 @@
       if (dy > dyMax) { dy = dyMax; notes.push('上の上限で高さを下げました'); }
       if (dy < dyMin) { dy = dyMin; notes.push('下の上限で高さを上げました'); }
     }
+    // the measured shoulder: its height, and its distance from the center as shoulderOf finds it
     const shoulderY = adjust.shoulder != null ? cm(adjust.shoulder) : null;
-    return { x, y, dy, shoulderY, notes };
+    const shoulderX = adjust.shoulder != null ? cm(shoulderOf(Object.assign({}, limits || REACH_DEFAULTS, { shoulderY: adjust.shoulder })).x) : null;
+    return { x, y, dy, shoulderY, shoulderX, notes };
   }
 
   // the area in front of the face: HEAD, moved to the measured eye height if there is one

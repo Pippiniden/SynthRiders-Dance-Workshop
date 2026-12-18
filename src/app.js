@@ -21,6 +21,8 @@
     tab: null,
     edits: {},             // difficulty -> parts swapped by hand: [{ start, si, steps, all }]
     open: null,            // the step whose swap list is shown: { pi, si }
+    sections: { levels: [], repeats: [] },   // song parts set by hand (beats), see Composer opts.levels / repeats
+    openSec: null,         // the phrase (start beat) whose section editor is shown
   };
 
   // ---- settings ------------------------------------------------------------------
@@ -121,12 +123,15 @@
       if (v) values[s.id] = +v;
       current[s.id] = +$('#' + s.id).value;
     }
+    // the eye (its own map): measured when the slider was moved from the provisional value
+    if (+$('#eye').value !== EYE_DEFAULT) values.eye = +$('#eye').value;
     if (!Object.keys(values).length) { $('#fitOut').textContent = '番号を選んでください。'; return; }
     const f = K.fit(values, current);
     const set = (id, v) => { const el = $('#' + id); el.value = v; el.dispatchEvent(new Event('input')); };
+    if (f.guessed.eye) set('eye', f.eye);
     for (const [id, v] of Object.entries(f.limits)) set(id, v);
     set('spread', f.adjust.spread); set('height', f.adjust.height); set('lift', f.adjust.lift);
-    if (values.shoulderY != null) { $('#shoulderFit').checked = true; $('#shoulderFit').dispatchEvent(new Event('change', { bubbles: true })); }
+    if (f.limits.shoulderY != null && (values.shoulderY != null || f.guessed.shoulderY)) { $('#shoulderFit').checked = true; $('#shoulderFit').dispatchEvent(new Event('change', { bubbles: true })); }
     $('#fitOut').textContent = `広さ ${f.adjust.spread}%・縦の広さ ${f.adjust.height}%・高さ ${f.adjust.lift > 0 ? '+' : ''}${f.adjust.lift}cm にしました。` +
       (f.notes.length ? ' ' + f.notes.join('。') + '。' : '');
   });
@@ -203,6 +208,7 @@
     stopPlay();
     const ext = (name.match(/\.([a-z0-9]+)$/i) || [, 'ogg'])[1].toLowerCase();
     state.file = { name, bytes, ext };
+    state.sections = { levels: [], repeats: [] }; state.openSec = null;
     $('#title').value = name.replace(/\.[^.]+$/, '');
     checkAscii();
     state.cover = { song: window.CoverArt.fromAudio(new Uint8Array(bytes)), pick: null, use: 'song' };
@@ -303,9 +309,9 @@
       await tick();
       if (v !== version) return;
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
-      const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY }, st.limits);
+      const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude, quietDb: st.quietDb }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude, quietDb: st.quietDb, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -329,6 +335,55 @@
     if (r.objects.pulled) r.notes.push(`上限の外に出るノーツ ${r.objects.pulled} 個を、体の中心へ寄せました（斜めの上限、肩から届く範囲、両手を反対に伸ばすところ）`);
     r.problems = L.checkWalls(r.objects);
     return r;
+  }
+
+  // ---- a song part by hand: its level and whether it repeats an earlier part ---------------
+  // Kept in beats, so they hold for every difficulty (a phrase there takes the level of the
+  // part its middle is in, and repeats when it starts in the part).
+  const LEVELS_JA = [[-1, '休み'], [0, '静か'], [1, '普通'], [2, '盛り上がり']];
+  function setSection(kind, from, to, value) {
+    state.sections[kind] = state.sections[kind].filter((e) => !(e.from === from && e.to === to));
+    if (value) state.sections[kind].push(Object.assign({ from, to }, value));
+    schedule();
+  }
+  function sectionPanel(r, ph) {
+    const k = r.comp.danceStep, from = ph.start, to = ph.start + ph.beats * k;
+    const box = document.createElement('div'); box.className = 'swap sec';
+    const name = (v) => (LEVELS_JA.find(([x]) => x === v) || [, '休み'])[1];
+    const lvEdit = state.sections.levels.find((e) => e.from === from && e.to === to);
+    const repEdit = state.sections.repeats.find((e) => e.from === from && e.to === to);
+    box.innerHTML = `<div class="head">${mmss(secOfBeat(from))}〜${mmss(secOfBeat(to))} の区間を手で決める` +
+      '<span class="hint">（すべての難易度に効きます）</span></div>';
+    // level
+    const lab1 = document.createElement('label'); lab1.textContent = '強さ';
+    const lv = document.createElement('select');
+    lv.innerHTML = `<option value="auto">自動（${name(ph.autoLevel)}）</option>` + LEVELS_JA.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+    lv.value = lvEdit ? String(lvEdit.level) : 'auto';
+    lv.addEventListener('change', () => setSection('levels', from, to, lv.value === 'auto' ? null : { level: +lv.value }));
+    lab1.appendChild(lv); box.appendChild(lab1);
+    // repeat
+    const lab2 = document.createElement('label'); lab2.textContent = 'くり返し';
+    const rp = document.createElement('select');
+    const auto = ph.kind === 'copy' && !ph.repeatSet
+      ? `自動（${mmss(secOfBeat(ph.copyOf))} の区間と同じ${ph.hook ? '・サビの振り' : ''}）` : '自動（くり返しではない）';
+    const earlier = r.comp.phrases.filter((q) => q.start < from && q.kind !== 'rest');
+    rp.innerHTML = `<option value="auto">${auto}</option><option value="none">くり返さない</option>` +
+      earlier.map((q) => `<option value="${q.start}">${mmss(secOfBeat(q.start))} の区間と同じ振り（${q.label}）</option>`).join('');
+    if (repEdit && repEdit.of != null && !earlier.some((q) => q.start === repEdit.of)) {
+      rp.insertAdjacentHTML('beforeend', `<option value="${repEdit.of}">${mmss(secOfBeat(repEdit.of))} の区間と同じ振り</option>`);
+    }
+    rp.value = repEdit ? (repEdit.of == null ? 'none' : String(repEdit.of)) : 'auto';
+    rp.addEventListener('change', () => setSection('repeats', from, to, rp.value === 'auto' ? null : { of: rp.value === 'none' ? null : +rp.value }));
+    lab2.appendChild(rp); box.appendChild(lab2);
+    if (ph.repeatSet === 'copy' && ph.kind !== 'copy') {
+      const n = document.createElement('div'); n.className = 'hint';
+      n.textContent = 'この難易度では、選んだ区間と区切りが合わないので、くり返しになっていません。';
+      box.appendChild(n);
+    }
+    const hint = document.createElement('div'); hint.className = 'hint';
+    hint.textContent = '音が少し違っても同じフレーズのつもりの所は「同じ振り」にすると、前と同じ動きで踊ります。くり返しの区間は、その強さではなく元の区間の振りになります。';
+    box.appendChild(hint);
+    return box;
   }
 
   // ---- swapping a part by hand --------------------------------------------------------
@@ -410,7 +465,12 @@
       tr.dataset.t = secOfBeat(ph.start);
       tr.dataset.t1 = secOfBeat(ph.start + ph.beats * k);
       const color = cssVar(COLORS[ph.label] || '--rest');
-      tr.innerHTML = `<td class="t">${mmss(+tr.dataset.t)}</td><td><span class="tag" style="background:${color};color:${ph.label === '休み' ? 'var(--muted)' : '#fff'}">${ph.label}</span></td><td class="parts"></td>`;
+      const set = !!(ph.repeatSet || ph.level !== ph.autoLevel);
+      tr.innerHTML = `<td class="t">${mmss(+tr.dataset.t)}</td><td><button class="tag${set ? ' set' : ''}" title="クリックで、この区間の強さ（静か・普通・盛り上がり・休み）とくり返しを変える" style="background:${color};color:${ph.label === '休み' ? 'var(--muted)' : '#fff'}">${ph.label}</button></td><td class="parts"></td>`;
+      tr.querySelector('.tag').addEventListener('click', () => {
+        state.openSec = state.openSec === ph.start ? null : ph.start; state.open = null;
+        seek(secOfBeat(ph.start)); renderResult();
+      });
       tr.querySelector('.t').addEventListener('click', () => seek(+tr.dataset.t));
       const cell = tr.querySelector('.parts');
       const pi = r.comp.phrases.indexOf(ph);
@@ -425,7 +485,7 @@
         if (!st.body) {
           b.title = 'クリックで入れ替え';
           b.addEventListener('click', () => {
-            state.open = state.open && state.open.pi === pi && state.open.si === si ? null : { pi, si };
+            state.open = state.open && state.open.pi === pi && state.open.si === si ? null : { pi, si }; state.openSec = null;
             seek(secOfBeat(ph.start));
             renderResult();
           });
@@ -440,6 +500,11 @@
       }
       if (!cell.children.length) cell.textContent = '—';
       rows.appendChild(tr);
+      if (state.openSec === ph.start) {
+        const extra = document.createElement('tr'), td = document.createElement('td');
+        td.colSpan = 3; td.appendChild(sectionPanel(r, ph)); extra.appendChild(td); extra.className = 'swaprow';
+        rows.appendChild(extra);
+      }
       if (state.open && state.open.pi === pi) {
         const extra = document.createElement('tr'), td = document.createElement('td');
         td.colSpan = 3; td.appendChild(swapPanel(r, pi, state.open.si)); extra.appendChild(td); extra.className = 'swaprow';
@@ -463,6 +528,14 @@
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
     if (!msgs.querySelector('.warn')) add('チェック（頭の前・目の高さ・両手の間隔・速さ・壁のルール）はすべて通りました。');
+    const nl = state.sections.levels.length, nr = state.sections.repeats.length;
+    if (nl || nr) {
+      const li = document.createElement('li');
+      li.textContent = `手で変えた区間：${[nl ? `強さ ${nl} か所` : '', nr ? `くり返し ${nr} か所` : ''].filter(Boolean).join('・')}（すべての難易度に効きます） `;
+      const b = document.createElement('button'); b.textContent = '自動に戻す';
+      b.addEventListener('click', () => { state.sections = { levels: [], repeats: [] }; state.openSec = null; build(); });
+      li.appendChild(b); msgs.appendChild(li);
+    }
     const edits = (state.edits[state.tab] || []).length;
     if (edits) {
       const li = document.createElement('li');
