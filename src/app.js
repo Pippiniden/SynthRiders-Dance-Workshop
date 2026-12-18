@@ -29,7 +29,7 @@
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
     f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
     f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'),
-    minMove: (v) => `${v} cm`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
+    minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
     const el = $('#' + id), out = $('#' + id + 'Out');
@@ -141,6 +141,7 @@
     eye: +$('#eye').value,
     limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value, shoulderY: +$('#shoulderY').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
+    quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value },
     exclude: [...state.off],
   });
@@ -186,6 +187,7 @@
   }
   markRows();
   $('#walls').addEventListener('change', schedule);
+  $('#quietAbs').addEventListener('change', () => { $('#quietDb').disabled = !$('#quietAbs').checked; schedule(); });
   $('#btnSeed').addEventListener('click', () => { state.seed++; state.edits = {}; $('#seedOut').textContent = state.seed; schedule(); });
 
   // ---- loading -----------------------------------------------------------------------
@@ -291,7 +293,7 @@
   async function build() {
     if (!state.grid) return;
     const v = ++version, st = settings(), g = state.grid;
-    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat };
+    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat };
     const phaseTick = Math.round(g.offset * g.bpm / 60 * W.TICKS_PER_BEAT);
     const results = {};
     for (const diff of st.diffs) {
@@ -301,7 +303,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude, quietDb: st.quietDb }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -442,6 +444,11 @@
     const msgs = $('#msgs'); msgs.innerHTML = '';
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
     for (const n of r.notes) add(n, 'warn');
+    if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
+    { const cs = r.comp.stats;
+      add(`「静か」の区間：${cs.quiet} / ${cs.slots}` + (cs.quietDb
+        ? (cs.quietLifted ? `（盛り上がりより ${cs.quietDb}dB 以上小さくない ${cs.quietLifted} 区間を「普通」にしました）` : `（盛り上がりより ${cs.quietDb}dB 以上小さい所だけ）`)
+        : '（曲の中の順位だけで決めています）')); }
     for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
@@ -513,27 +520,57 @@
     for (const k of [1, -1]) { g.beginPath(); g.arc(px(L.cm(sh.x) * k), py(L.cm(sh.y)), L.cm(sh.r) * U, 0, Math.PI * 2); g.stroke(); }
     g.setLineDash([]);
     if (!viewData) return;
-    const T = songTime(), AHEAD = 1.2;
+    const T = songTime(), AHEAD = 1.2, FLASH = 0.3;
     let wallText = null;
+    // the next note of each hand gets a white outline, so the order is clear when dense
+    const next = {};
+    for (const o of viewData) {
+      if (o.wall || o.t < T) continue;
+      if (!next[o.hand] || o.t < next[o.hand].t) next[o.hand] = o;
+    }
+    const flashes = [], cursors = [];
     for (const o of viewData) {
       if (o.wall) { if (o.t >= T - 0.1 && o.t <= T + AHEAD) wallText = o.wall; continue; }
       const end = o.nodes ? o.nodes[o.nodes.length - 1].t : o.t;
-      if (end < T - 0.05 || o.t > T + AHEAD) continue;
+      if (end < T - FLASH || o.t > T + AHEAD) continue;
       const col = cssVar(HAND_COLOR[o.hand]);
-      if (o.nodes) {
+      if (o.nodes && end >= T - 0.05) {
+        const pts = [{ t: o.t, x: o.x, y: o.y }, ...o.nodes];
         g.strokeStyle = col; g.globalAlpha = 0.75; g.lineWidth = 5; g.beginPath();
         let first = true;
-        for (const n of [{ t: o.t, x: o.x, y: o.y }, ...o.nodes]) {
+        for (const n of pts) {
           if (n.t < T - 0.05 || n.t > T + AHEAD) continue;
           first ? g.moveTo(px(n.x), py(n.y)) : g.lineTo(px(n.x), py(n.y)); first = false;
         }
         g.stroke(); g.globalAlpha = 1;
+        // while the rail is being followed: where the hand should be now
+        if (T >= o.t && T <= end) {
+          let i = 0;
+          while (i < pts.length - 2 && pts[i + 1].t < T) i++;
+          const a = pts[i], b = pts[i + 1], u = b.t > a.t ? (T - a.t) / (b.t - a.t) : 1;
+          cursors.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, col });
+        }
       }
-      if (o.t >= T - 0.05) {
+      if (o.t >= T - 0.02) {
         const near = 1 - Math.min(1, Math.max(0, (o.t - T) / AHEAD));
         g.fillStyle = col; g.globalAlpha = 0.25 + 0.75 * near;
         g.beginPath(); g.arc(px(o.x), py(o.y), 6 + 16 * near, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
-      }
+        if (next[o.hand] === o) {
+          g.strokeStyle = '#fff'; g.lineWidth = 3;
+          g.beginPath(); g.arc(px(o.x), py(o.y), 9 + 16 * near, 0, Math.PI * 2); g.stroke();
+        }
+      } else if (T - o.t < FLASH) flashes.push({ o, col, age: (T - o.t) / FLASH });
+    }
+    // the moment a note is reached: a white flash and a ring that opens out
+    for (const { o, col, age } of flashes) {
+      g.globalAlpha = 1 - age;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(px(o.x), py(o.y), 22 * (1 - 0.4 * age), 0, Math.PI * 2); g.fill();
+      g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.arc(px(o.x), py(o.y), 22 + 30 * age, 0, Math.PI * 2); g.stroke();
+      g.globalAlpha = 1;
+    }
+    for (const c of cursors) {
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(px(c.x), py(c.y), 11, 0, Math.PI * 2); g.fill();
+      g.fillStyle = c.col; g.beginPath(); g.arc(px(c.x), py(c.y), 7, 0, Math.PI * 2); g.fill();
     }
     if (wallText) {
       const name = { right: '右の壁 → 左へ傾ける', left: '左の壁 → 右へ傾ける', crouch: 'しゃがむ壁', center: '中央の壁', angle_right: '斜めの壁', angle_left: '斜めの壁' }[wallText];
@@ -580,13 +617,23 @@
     };
     step();
   }
+  // Keep the playing row in view by scrolling only the table's own box: scrollIntoView
+  // also scrolled the page, pulling it down at every new part while the song played.
+  function scrollRowIntoBox(row) {
+    const box = row.closest('.table');
+    if (!box) return;
+    const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+    const head = box.querySelector('thead'), top = b.top + (head ? head.getBoundingClientRect().height : 0);
+    if (r.top < top) box.scrollTop -= top - r.top;
+    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+  }
   let lastRow = null;
   function highlight() {
     const t = songTime();
     const row = [...document.querySelectorAll('#rows tr')].find((r) => t >= +r.dataset.t && t < +r.dataset.t1);
     if (row === lastRow) return;
     if (lastRow) lastRow.classList.remove('now');
-    if (row) { row.classList.add('now'); if (P.src) row.scrollIntoView({ block: 'nearest' }); }
+    if (row) { row.classList.add('now'); if (P.src) scrollRowIntoBox(row); }
     lastRow = row;
   }
 
