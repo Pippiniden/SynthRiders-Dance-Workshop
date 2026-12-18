@@ -69,7 +69,7 @@ const D = window.DanceDictionary;
 const GRID_M = 0.1365;
 const HEAD = { x: 0, y: 2, r: 1.5 };      // grid units, provisional
 const REACH = { x: D.DEFAULT_SCALE.x, y: D.DEFAULT_SCALE.y };  // the Normal reach that felt right on Quest
-const SOURCE_JA = { cheer:'チア', parapara:'パラパラ', locking:'ロッキング', popping:'ポッピング', tutting:'タッティング', waacking:'ワッキング', wotagei:'ヲタ芸', poi:'ポイ', conducting:'指揮', theory:'タイミング' };
+const SOURCE_JA = { cheer:'チア', parapara:'パラパラ', locking:'ロッキング', popping:'ポッピング', tutting:'タッティング', waacking:'ワッキング', wotagei:'ヲタ芸', poi:'ポイ', conducting:'指揮', theory:'タイミング', simai:'simai' };
 const ENERGY_JA = { low:'静か', mid:'普通', high:'盛り上がり' };
 
 const $ = (id) => document.getElementById(id);
@@ -203,7 +203,7 @@ function renderList() {
   for (const it of items) {
     if (it.type !== cur) { cur = it.type; html += `<h2>${SECTION[cur]}</h2>`; }
     const c = check(expand(it, false), s.scale, s.bpm);
-    const tag = it.type === 'phrase' ? `Lv${it.data.level}` : `${SOURCE_JA[it.data.source] || ''} Lv${it.data.level}` + (it.data.set === 'candidate' ? ' 候補' : it.data.set === 'onehand' ? ' 片手' : it.data.set === 'parts2' ? ' 試作8' : '');
+    const tag = it.type === 'phrase' ? `Lv${it.data.level}` : `${SOURCE_JA[it.data.source] || ''} Lv${it.data.level}` + (it.data.set === 'candidate' ? ' 候補' : it.data.set === 'onehand' ? ' 片手' : it.data.set === 'parts2' ? ' 試作8' : it.data.set === 'simai' ? ' 試作13' : '');
     html += `<div class="item${it === sel ? ' sel' : ''}" data-id="${it.type}:${it.data.id}"><span>${it.data.name}</span>` +
       `<span class="tag">${c.warn ? '<span class="w">⚠ </span>' : ''}${tag}</span></div>`;
   }

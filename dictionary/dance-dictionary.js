@@ -443,7 +443,44 @@
     { id: 'circle_whip', group: 'circle', set: 'candidate', name: '大きな円（投げる）', source: 'theory', beats: 4, level: 2, energy: 'high',
       desc: '「等間隔」と同じ円を、ゆっくり振りかぶって（1拍と1/4）、加速して投げる（3/4拍、1/2拍、1/2拍）。',
       R: quarterCircle({ cx: 0.55, cy: -0.25, r: 0.42, dir: -1, start: 270, times: [0, 1.25, 2, 2.5, 3] }) },
+
+    // -- trials 13-14: types counted in simai charts (docs/simai-analysis.md) --
+    // set 'simai': preview and trials only, like 'candidate', until played on Quest.
+    // The eight buttons of the ring, as body positions (right side; the left mirrors x):
+    //   1 = up (0.35, 0.95), 2 = side a little up (0.9, 0.4),
+    //   3 = side a little down (0.9, -0.35), 4 = down (0.35, -0.9).
+    // Only general types are used (how the hands step around the ring), never a chart's order.
+    { id: 'fan_open', group: 'hit', set: 'simai', name: '交互に開く（扇）', source: 'simai', beats: 4, level: 3, energy: 'high',
+      desc: '下で右・左、横の少し下で右・左、横の少し上で右・左、上で右・左と、半拍ずつ左右交互に、下から外を回って上へ開いていく。各手は1拍ごとに45度ずつ上がる。',
+      R: notes([[0, 0.35, -0.9], [1, 0.9, -0.35], [2, 0.9, 0.4], [3, 0.35, 0.95]]),
+      L: notes([[0.5, -0.35, -0.9], [1.5, -0.9, -0.35], [2.5, -0.9, 0.4], [3.5, -0.35, 0.95]]) },
+    { id: 'windmill', group: 'hit', set: 'simai', name: '風車（対角を回す）', source: 'simai', beats: 4, level: 2, energy: 'mid',
+      desc: '右手は上、左手は下の一直線から、両手を同時に時計回りに45度ずつ、1拍ごとに叩く。両手はいつも体の中心をはさんで反対側にいて、交差しない。左右反転すると逆回りに戻る。',
+      R: notes([[0, 0.35, 0.95], [1, 0.9, 0.4], [2, 0.9, -0.35], [3, 0.35, -0.9]]),
+      L: notes([[0, -0.35, -0.9], [1, -0.9, -0.35], [2, -0.9, 0.4], [3, -0.35, 0.95]]) },
+    { id: 'relay_circle', group: 'circle', set: 'simai', name: 'リレー回し', source: 'simai', beats: 8, level: 2, energy: 'mid',
+      desc: '右手が上から横を通って下まで、1拍ずつ外周を下りる。下で左手が引き継ぎ、左の横を通って上まで上る。2本の手で順番に1つの円を描く。',
+      R: notes([[0, 0.35, 0.95], [1, 0.9, 0.4], [2, 0.9, -0.35], [3, 0.35, -0.9]]),
+      L: notes([[4, -0.35, -0.9], [5, -0.9, -0.35], [6, -0.9, 0.4], [7, -0.35, 0.95]]) },
+    { id: 'sym_steps_down', group: 'hit', set: 'simai', name: '対称に4段で下ろす', source: 'simai', beats: 4, level: 1, energy: 'low',
+      desc: '両手を上（タッチダウン）→ 横の少し上 → 横の少し下 → 下（ロータッチダウン）と、左右対称に1拍ずつ下ろす。「両腕の外回し」の半周を点で区切ったもの。',
+      R: notes([[0, 0.35, 0.95], [1, 0.9, 0.4], [2, 0.9, -0.35], [3, 0.35, -0.9]]),
+      L: 'mirror' },
+    { id: 'base_one_hand', group: 'hit', set: 'simai', name: '構えを叩いて片手ずつ', source: 'simai', beats: 4, level: 1, energy: 'mid',
+      desc: '両手を下で叩く → 右手だけ斜め上 → 両手を下で叩く → 左手だけ斜め上。動かない方の手は下で2回叩く（同じ場所の叩き直しになるので、分かるかも確かめる）。',
+      R: notes([[0, 0.35, -0.9], [1, 0.8, 0.7], [2, 0.35, -0.9]]),
+      L: notes([[0, -0.35, -0.9], [2, -0.35, -0.9], [3, -0.8, 0.7]]) },
+    { id: 'tap_hold_flow', group: 'trace', set: 'simai', name: '叩いて溜めてから流す', source: 'simai', beats: 4, level: 2, energy: 'low',
+      desc: '右手で左の少し上を叩き、そのまま1拍止める（その場に止まるレール）。そこから3拍かけて、胸の前を通って右下へまっすぐ流し、終点で決める。',
+      R: rail([[0, -0.6, 0.3], [1, -0.6, 0.3], [4, 0.85, -0.6]], 'linear') },
+    { id: 'pull_center_out', group: 'trace', set: 'simai', name: '胸に引いて反対へ', source: 'simai', beats: 2, level: 2, energy: 'mid',
+      desc: '右手を右の横から胸の前へ引き（1拍）、胸の前で角を作って、左斜め上へ打ち出す（1拍）。角にはノーツがある（2本目のレールの頭）。',
+      R: corners([[0, 0.9, 0.3], [1, 0.05, -0.15], [2, -0.6, 0.5]]) },
   ];
+
+  // sets kept out of the main tool (preview and trial maps only)
+  const PREVIEW_ONLY_SETS = new Set(['candidate', 'simai']);
+  const previewOnly = (m) => PREVIEW_ONLY_SETS.has(m.set);
 
   // ---- body moves (walls) -------------------------------------------------
   // wall: the wall that makes the move (synth-writer kinds). A 'right' wall makes the
@@ -662,6 +699,6 @@
     poses, moves, groups, body, bodyIndex, phrases,
     poseIndex, moveIndex,
     resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid,
-    DEFAULT_SCALE,
+    DEFAULT_SCALE, previewOnly,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

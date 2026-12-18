@@ -152,8 +152,8 @@
     }
 
     // ---- candidate moves -------------------------------------------------------------
-    // set 'candidate': not tried on Quest yet, preview only
-    const pool1 = D.moves.filter((m) => m.set !== 'candidate' && m.level <= cap && !EXCLUDE.has(m.id) && (m.id !== 'waack_alt' || difficulty === 'Expert'));
+    // sets 'candidate' / 'simai': not tried on Quest yet, preview only
+    const pool1 = D.moves.filter((m) => !D.previewOnly(m) && m.level <= cap && !EXCLUDE.has(m.id) && (m.id !== 'waack_alt' || difficulty === 'Expert'));
     const yellow = new Map();                     // moves with both-hands (yellow) notes
     const isYellow = (m) => { if (!yellow.has(m.id)) yellow.set(m.id, D.expandPhrase({ steps: [{ move: m.id }] }).B.length > 0); return yellow.get(m.id); };
     const freqOf = (m) => (freq[m.group] != null ? freq[m.group] : 5) / 5 * (isYellow(m) ? freq.yellow / 5 : 1);
