@@ -30,8 +30,8 @@
     spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`, eye: (v) => `${v} cm`, shoulderY: (v) => `${v > 0 ? '+' : ''}${v} cm`,
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
     f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
-    f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'),
-    silence: (v) => `最大から ${-v} dB 下`, minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
+    f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'), f_onehand: (v) => (+v ? v : '出さない'),
+    silence: (v) => `最大から ${-v} dB 下`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
     const el = $('#' + id), out = $('#' + id + 'Out');
@@ -40,7 +40,7 @@
     el.addEventListener('input', () => { show(); id === 'nudge' || id === 'silence' ? onTempoChange() : schedule(); });
   }
   // per-difficulty amount and speed
-  const DIFF_ON = { Easy: true, Normal: true, Hard: true, Expert: false, Master: false };
+  const DIFF_ON = { Easy: true, Normal: true, Hard: true, Expert: true, Master: true };
   const opt = (v, text, sel) => `<option value="${v}"${String(sel) === String(v) ? ' selected' : ''}>${text}</option>`;
   for (const d of C.DIFFICULTIES) {
     const def = C.DEFAULTS[d], tr = document.createElement('tr');
@@ -148,7 +148,8 @@
     limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value, shoulderY: +$('#shoulderY').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
     quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
-    freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value },
+    freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value },
+    answer: +$('#answer').value / 100, kime: +$('#kime').value, finale: $('#finale').checked,
     exclude: [...state.off],
   });
 
@@ -193,6 +194,7 @@
   }
   markRows();
   $('#walls').addEventListener('change', schedule);
+  $('#finale').addEventListener('change', schedule);
   $('#shoulderFit').addEventListener('change', schedule);
   $('#quietAbs').addEventListener('change', () => { $('#quietDb').disabled = !$('#quietAbs').checked; schedule(); });
   $('#btnSeed').addEventListener('click', () => { state.seed++; state.edits = {}; $('#seedOut').textContent = state.seed; schedule(); });
@@ -322,7 +324,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, exclude: st.exclude, quietDb: st.quietDb, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, finale: st.finale, exclude: st.exclude, quietDb: st.quietDb, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -539,6 +541,7 @@
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
     for (const n of r.notes) add(n, 'warn');
     if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
+    if (r.comp.stats.lopsided) add(`片手や左右で形の違う動き ${r.comp.stats.lopsided} 個のうち ${r.comp.stats.answered} 個を、すぐあとに反対の手でもくり返しました。`);
     if (r.comp.stats.silenced) add(`曲の無音の所に当たる動き ${r.comp.stats.silenced} 個を休みにしました。`);
     { const cs = r.comp.stats;
       add(`「静か」の区間：${cs.quiet} / ${cs.slots}` + (cs.quietDb
@@ -669,21 +672,37 @@
   }
 
   // click track to check the tempo
-  let clickOn = false, clickNodes = [];
-  function stopClicks() { for (const n of clickNodes) { try { n.stop(); } catch (e) { /* done */ } } clickNodes = []; }
+  // Scheduled a little ahead while the song plays (not all at once: a fixed number of clicks ran
+  // out before the end of a long or fast song), so a tempo change also takes effect at once.
+  let clickOn = false, clickNodes = [], clickTimer = 0, clickBeat = 0;
+  const CLICK_AHEAD = 1.5;     // seconds scheduled ahead
+  function stopClicks() {
+    clearInterval(clickTimer); clickTimer = 0;
+    for (const n of clickNodes) { try { n.stop(); } catch (e) { /* done */ } }
+    clickNodes = [];
+  }
   function startClicks() {
     stopClicks();
     if (!P.src || !state.grid) return;
-    const ac = P.ac, p = 60 / state.grid.bpm, now = songTime();
-    let b = Math.max(0, Math.ceil((now - state.grid.offset) / p));
-    for (let i = 0; i < 400; i++, b++) {
-      const t = state.grid.offset + b * p;
-      if (t > state.an.buffer.duration) break;
+    const p = 60 / state.grid.bpm;
+    clickBeat = Math.max(0, Math.ceil((songTime() - state.grid.offset) / p - 1e-6));
+    scheduleClicks();
+    clickTimer = setInterval(scheduleClicks, 200);
+  }
+  function scheduleClicks() {
+    if (!P.src || !state.grid) { stopClicks(); return; }
+    const ac = P.ac, p = 60 / state.grid.bpm, until = songTime() + CLICK_AHEAD;
+    for (;;) {
+      const b = clickBeat, t = state.grid.offset + b * p;
+      if (t > until || t > state.an.buffer.duration) break;
+      clickBeat++;
+      if (P.t0 + t < ac.currentTime) continue;      // fell behind (the tab was busy): skip, do not pile up
       // a short, bright tick (square wave) cuts through the song better than a soft sine
       const o = ac.createOscillator(), g = ac.createGain();
       o.type = 'square'; o.frequency.value = b % 4 === 0 ? 2000 : 1400;
       g.gain.setValueAtTime(b % 4 === 0 ? 0.5 : 0.35, P.t0 + t); g.gain.exponentialRampToValueAtTime(0.001, P.t0 + t + 0.05);
       o.connect(g); g.connect(ac.destination); o.start(P.t0 + t); o.stop(P.t0 + t + 0.06);
+      o.onended = () => { const i = clickNodes.indexOf(o); if (i >= 0) clickNodes.splice(i, 1); };
       clickNodes.push(o);
     }
   }

@@ -17,7 +17,7 @@
   header h1 { margin: 0; font-size: 22px; }
   header p { margin: 4px 0 0; color: var(--muted); }
   main { max-width: 1100px; margin: 0 auto; padding: 8px 24px 48px; display: grid; gap: 16px; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }   /* wide tables scroll inside, not the page */
   section h2 { margin: 0 0 10px; font-size: 16px; }
   section h2 .n { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; margin-right: 6px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
@@ -221,14 +221,26 @@
       <label class="field"><span class="top">なぞる系 <output id="f_traceOut"></output></span><input type="range" id="f_trace" min="0" max="10" step="1" value="5"></label>
       <label class="field"><span class="top">黄色ノーツ（両手を合わせる） <output id="f_yellowOut"></output></span><input type="range" id="f_yellow" min="0" max="10" step="1" value="5"></label>
       <label class="field"><span class="top">ステップ（壁） <output id="f_wallsOut"></output></span><input type="range" id="f_walls" min="0" max="10" step="1" value="5"></label>
+      <label class="field" title="片手だけの動き（片手Y・肩から降ろすなど）の出やすさ"><span class="top">片手の動き <output id="f_onehandOut"></output></span><input type="range" id="f_onehand" min="0" max="10" step="1" value="5"></label>
     </div>
-    <p class="hint">出やすさを 0〜10 で。5 が今までどおり、0 にするとその種類は出ません。</p>
+    <p class="hint">出やすさを 0〜10 で。5 が今までどおり、0 にするとその種類は出ません。片手の動きは 10 で約2倍になります。</p>
     <div class="row" style="margin-top:6px"><label class="chip"><input type="checkbox" id="walls" checked>壁（ステップ）を入れる（Normal 以上）</label></div>
     <details id="moveList" class="moves">
       <summary>動きごとのオン・オフと使った回数（<span id="offCount">0</span> 個オフ）</summary>
       <div class="row" style="margin:6px 0"><button id="btnAllOn">全部オン</button><span class="hint">回数は、結果で選んでいる難易度のものです。灰色はその難易度で使えない動き（レベル・手の速さ）。✋ は片手の動き、● は黄色ノーツのある動き。</span></div>
       <div id="moves"></div>
     </details>
+    </details>
+    <details class="grp" open>
+      <summary>振り付けのきまり</summary>
+      <div class="grid">
+        <label class="field" title="片手だけの動きや、両手で左右の形が違う動きのあとに、同じ動きを左右逆でくり返す割合"><span class="top">反対の手でもくり返す <output id="answerOut"></output></span><input type="range" id="answer" min="0" max="100" step="10" value="100"></label>
+        <label class="field" title="8カウントのフレーズの最後のカウントを、両腕を大きく使うポーズで決める出やすさ"><span class="top">フレーズの最後を決めのポーズに <output id="kimeOut"></output></span><input type="range" id="kime" min="0" max="10" step="1" value="5"></label>
+      </div>
+      <div class="row" style="margin-top:6px"><label class="chip"><input type="checkbox" id="finale" checked>曲の最後を決めのポーズで終える</label></div>
+      <details class="help"><summary>説明</summary><p class="hint">反対の手でもくり返す：片手だけの動き（✋）や、両手で左右の形が違う動きは、そのままだと片側に偏ります。そのすぐあとに同じ動きを左右逆でくり返して「右でやったら左でも」にする割合です。100% にすると、くり返す長さが空いている所にだけその動きを入れます。どの動きも左右逆にできるので、反対側でできない動きはありません。左右で同じ形の動きは今までどおり（2カウントの動きはくり返し、4カウントは多く）です。<br>
+      フレーズの最後を決めのポーズに：5 が今までどおり（静かな所は無し、普通の所は約半分、盛り上がりは多め。2つ組のフレーズの2つ目と、サビの最初は決めやすい）。0 で決めのポーズを入れず、10 で約2倍です。<br>
+      曲の最後を決めのポーズで終える：外すと、最後のフレーズの動きで終わります。</p></details>
     </details>
     <details class="grp">
       <summary>遊ぶ人に合わせる（測定の結果）</summary>
