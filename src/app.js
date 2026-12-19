@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DanceDictionary, W = window.SynthWriter, L = window.DanceLayout;
-  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, M = window.DanceMannequin;
+  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView;
   const $ = (s) => document.querySelector(s);
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -449,6 +449,7 @@
       box.appendChild(b);
     }
     $('#btnExport').disabled = !Object.keys(state.results).length;
+    $('#btnEditor').disabled = !Object.keys(state.results).length;
   }
 
   const secOfBeat = (b) => state.grid.offset + b * 60 / state.grid.bpm;
@@ -580,115 +581,15 @@
     seek((e.clientX - rect.left) / rect.width * state.an.buffer.duration);
   });
 
-  let viewData = null, handPaths = null;
-  // where the mannequin's hands meet on a both-hands note: half a hand to each side
-  const BOTH_GAP = 0.35;
-  function prepareView(r) {
-    const sec = (t) => t / 64 * 60 / state.grid.bpm;
-    viewData = r.objects.map((o) => o.wall
-      ? { wall: o.wall, t: sec(o.tick) }
-      : { hand: o.hand, t: sec(o.head.tick), x: o.head.x, y: o.head.y, nodes: o.nodes && o.nodes.map((n) => ({ t: sec(n.tick), x: n.x, y: n.y })) });
-    // each hand's hits, for the mannequin (a both-hands note is a hit of each hand)
-    handPaths = { R: [], L: [] };
-    for (const o of viewData) {
-      if (o.wall) continue;
-      for (const h of o.hand === 'B' ? ['R', 'L'] : [o.hand]) {
-        const off = o.hand === 'B' ? (h === 'R' ? BOTH_GAP : -BOTH_GAP) : 0;
-        const pts = [{ t: o.t, x: o.x, y: o.y }, ...(o.nodes || [])].map((p) => ({ t: p.t, x: p.x + off, y: p.y }));
-        handPaths[h].push({ t0: pts[0].t, t1: pts[pts.length - 1].t, pts });
-      }
-    }
-    for (const h of ['R', 'L']) handPaths[h].sort((a, b) => a.t0 - b.t0);
-  }
-  const HAND_COLOR = { R: '--right', L: '--left', B: '--both' };
+  // the front view (src/front-view.js)
+  let viewData = null;
+  function prepareView(r) { viewData = V.prepare(r.objects, state.grid.bpm); }
   function drawView() {
-    const g = view.getContext('2d'), W2 = view.width, U = W2 / 20, cx = W2 / 2, cy = W2 / 2 + U;
-    const px = (x) => cx + x * U, py = (y) => cy - y * U;
-    g.fillStyle = '#191b22'; g.fillRect(0, 0, W2, W2);
-    // limits
     const st = settings();
-    g.strokeStyle = 'rgba(255,255,255,.18)'; g.setLineDash([6, 6]); g.lineWidth = 1.5;
-    // the reach limits: a box with its corners cut by the diagonal limits
-    const lm = st.limits, sx = L.cm(lm.side), ty = L.cm(lm.top), by = L.cm(lm.bottom);
-    const du = L.cm(lm.diagUp) * Math.SQRT2, dd = L.cm(lm.diagDown) * Math.SQRT2;
-    const ux = Math.min(sx, Math.max(0, du - ty)), uy = Math.min(ty, Math.max(0, du - sx));
-    const lx = Math.min(sx, Math.max(0, dd - by)), ly = Math.min(by, Math.max(0, dd - sx));
-    const oct = [[-ux, ty], [ux, ty], [sx, uy], [sx, -ly], [lx, -by], [-lx, -by], [-sx, -ly], [-sx, uy]];
-    g.beginPath(); oct.forEach(([x, y], i) => (i ? g.lineTo(px(x), py(y)) : g.moveTo(px(x), py(y)))); g.closePath(); g.stroke();
-    const head = L.headOf(st.eye !== EYE_DEFAULT ? { eye: L.cm(st.eye) } : null);
-    g.beginPath(); g.arc(px(head.x), py(head.y), head.r * U, 0, Math.PI * 2); g.stroke();
-    // the reach of each arm around its shoulder
-    const sh = L.shoulderOf(lm);
-    g.strokeStyle = 'rgba(255,255,255,.08)';
-    for (const k of [1, -1]) { g.beginPath(); g.arc(px(L.cm(sh.x) * k), py(L.cm(sh.y)), L.cm(sh.r) * U, 0, Math.PI * 2); g.stroke(); }
-    g.setLineDash([]);
-    if (!viewData) return;
-    const T = songTime(), AHEAD = 1.2, FLASH = 0.3;
-    // the mannequin, under the notes: the hands where the hits put them now
-    if ($('#mannequin').checked) {
-      const body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
-      M.draw(g, {
-        px, py, U, shoulder: body, eye: head.y,
-        hands: { R: M.handAt(handPaths.R, T, M.restOf(body, 1)), L: M.handAt(handPaths.L, T, M.restOf(body, -1)) },
-        colors: { body: '#dfe4f2', R: cssVar('--right'), L: cssVar('--left'), warn: '#ff6b6b' },
-      });
-    }
-    let wallText = null;
-    // the next note of each hand gets a white outline, so the order is clear when dense
-    const next = {};
-    for (const o of viewData) {
-      if (o.wall || o.t < T) continue;
-      if (!next[o.hand] || o.t < next[o.hand].t) next[o.hand] = o;
-    }
-    const flashes = [], cursors = [];
-    for (const o of viewData) {
-      if (o.wall) { if (o.t >= T - 0.1 && o.t <= T + AHEAD) wallText = o.wall; continue; }
-      const end = o.nodes ? o.nodes[o.nodes.length - 1].t : o.t;
-      if (end < T - FLASH || o.t > T + AHEAD) continue;
-      const col = cssVar(HAND_COLOR[o.hand]);
-      if (o.nodes && end >= T - 0.05) {
-        const pts = [{ t: o.t, x: o.x, y: o.y }, ...o.nodes];
-        g.strokeStyle = col; g.globalAlpha = 0.75; g.lineWidth = 5; g.beginPath();
-        let first = true;
-        for (const n of pts) {
-          if (n.t < T - 0.05 || n.t > T + AHEAD) continue;
-          first ? g.moveTo(px(n.x), py(n.y)) : g.lineTo(px(n.x), py(n.y)); first = false;
-        }
-        g.stroke(); g.globalAlpha = 1;
-        // while the rail is being followed: where the hand should be now
-        if (T >= o.t && T <= end) {
-          let i = 0;
-          while (i < pts.length - 2 && pts[i + 1].t < T) i++;
-          const a = pts[i], b = pts[i + 1], u = b.t > a.t ? (T - a.t) / (b.t - a.t) : 1;
-          cursors.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, col });
-        }
-      }
-      if (o.t >= T - 0.02) {
-        const near = 1 - Math.min(1, Math.max(0, (o.t - T) / AHEAD));
-        g.fillStyle = col; g.globalAlpha = 0.25 + 0.75 * near;
-        g.beginPath(); g.arc(px(o.x), py(o.y), 6 + 16 * near, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
-        if (next[o.hand] === o) {
-          g.strokeStyle = '#fff'; g.lineWidth = 3;
-          g.beginPath(); g.arc(px(o.x), py(o.y), 9 + 16 * near, 0, Math.PI * 2); g.stroke();
-        }
-      } else if (T - o.t < FLASH) flashes.push({ o, col, age: (T - o.t) / FLASH });
-    }
-    // the moment a note is reached: a white flash and a ring that opens out
-    for (const { o, col, age } of flashes) {
-      g.globalAlpha = 1 - age;
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(px(o.x), py(o.y), 22 * (1 - 0.4 * age), 0, Math.PI * 2); g.fill();
-      g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.arc(px(o.x), py(o.y), 22 + 30 * age, 0, Math.PI * 2); g.stroke();
-      g.globalAlpha = 1;
-    }
-    for (const c of cursors) {
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(px(c.x), py(c.y), 11, 0, Math.PI * 2); g.fill();
-      g.fillStyle = c.col; g.beginPath(); g.arc(px(c.x), py(c.y), 7, 0, Math.PI * 2); g.fill();
-    }
-    if (wallText) {
-      const name = { right: '右の壁 → 左へ傾ける', left: '左の壁 → 右へ傾ける', crouch: 'しゃがむ壁', center: '中央の壁', angle_right: '斜めの壁', angle_left: '斜めの壁' }[wallText];
-      g.fillStyle = cssVar('--wall'); g.font = `${U * 0.9}px system-ui`; g.textAlign = 'center';
-      g.fillText(name, cx, U * 1.2);
-    }
+    V.draw(view, viewData, {
+      T: songTime(), limits: st.limits, eye: st.eye !== EYE_DEFAULT ? st.eye : null, mannequin: $('#mannequin').checked,
+      colors: { R: cssVar('--right'), L: cssVar('--left'), B: cssVar('--both'), wall: cssVar('--wall') },
+    });
   }
 
   // ---- playback -----------------------------------------------------------------------
@@ -807,6 +708,46 @@
     const zip = W.buildSynth({ meta, difficulties, audio: song.bytes, cover, durationSeconds: state.an.buffer.duration });
     return { zip, title, diffs };
   }
+  // ---- to the editor ------------------------------------------------------------------
+  // The map as parts (the composer's steps, each at its own tick), so the editor can move and
+  // swap them; it is kept in this browser (src/project-store.js) and editor.html picks it up.
+  function editorProject() {
+    const st = settings(), g = state.grid, TPB = W.TICKS_PER_BEAT;
+    const phaseTick = Math.round(g.offset * g.bpm / 60 * TPB);
+    const diffs = {};
+    let id = 1;
+    for (const d of Object.keys(state.results)) {
+      const r = state.results[d], k = r.comp.danceStep, items = [];
+      let u = 0;
+      for (const step of r.comp.steps) {
+        const len = step.rest || (step.move ? D.moveIndex[step.move].beats * (step.stretch || 1) : step.beats || (step.body ? D.bodyIndex[step.body].beats : 1) || 1);
+        if (!step.rest) items.push({ id: id++, type: 'part', tick: phaseTick + (r.comp.item.startBeat + u * k) * TPB, k, step: JSON.parse(JSON.stringify(step)) });
+        u += len;
+      }
+      const pl = L.placement(L.BASE_SCALES[d], st.adjust, st.limits);
+      diffs[d] = { k, scale: { x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, items };
+    }
+    const c = coverSource();
+    return {
+      version: 1, handoff: true, title: $('#title').value.trim(), artist: $('#artist').value.trim(), mapper: $('#mapper').value.trim(),
+      bpm: g.bpm, offset: g.offset, limits: Object.assign({}, st.limits), eye: st.eye !== EYE_DEFAULT ? st.eye : null,
+      cover: c ? { mime: c.mime, bytes: c.bytes } : null, diffs,
+    };
+  }
+  $('#btnEditor').addEventListener('click', async () => {
+    if (!Object.keys(state.results).length) return;
+    const tab = window.open('', '_blank');      // now, while the click still counts (popup blockers)
+    try {
+      const f = state.file;
+      await window.ProjectStore.save('current', editorProject());
+      await window.ProjectStore.save('current-audio', { name: f.name, ext: f.ext, bytes: f.bytes, rate: f.rate || null, channels: f.channels || null });
+      if (tab) tab.location.href = 'editor.html'; else location.href = 'editor.html';
+    } catch (err) {
+      if (tab) tab.close();
+      setStatus(`エディタに渡せませんでした（${err.message}）。`);
+    }
+  });
+
   $('#btnExport').addEventListener('click', async () => {
     const btn = $('#btnExport');
     if (btn.dataset.busy) return;
@@ -869,33 +810,7 @@
     if (state.cover && state.cover.use === 'drawn') { clearTimeout(coverTimer); coverTimer = setTimeout(showCover, 300); }
   });
 
-  async function makeCover(title) {
-    const c = document.createElement('canvas'); c.width = c.height = 512;
-    const g = c.getContext('2d');
-    const src = coverSource();
-    if (src) {
-      try {
-        const img = await createImageBitmap(new Blob([src.bytes], { type: src.mime }));
-        const s = Math.min(img.width, img.height);       // the middle square, scaled to 512
-        g.imageSmoothingQuality = 'high';
-        g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 512, 512);
-        img.close();
-        const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-        return new Uint8Array(await blob.arrayBuffer());
-      } catch (err) { /* not an image the browser can read: draw one instead */ }
-    }
-    const grad = g.createLinearGradient(0, 0, 512, 512);
-    grad.addColorStop(0, '#2b1d4f'); grad.addColorStop(1, '#c2410c');
-    g.fillStyle = grad; g.fillRect(0, 0, 512, 512);
-    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 44px system-ui, sans-serif';
-    const words = [...title]; let line = '', y = 230; const lines = [];
-    for (const ch of words) { if (g.measureText(line + ch).width > 440) { lines.push(line); line = ''; } line += ch; }
-    lines.push(line);
-    lines.slice(0, 3).forEach((l, i) => g.fillText(l, 256, y + i * 54 - (Math.min(3, lines.length) - 1) * 27));
-    g.font = '24px system-ui, sans-serif'; g.globalAlpha = 0.8; g.fillText('Dance Workshop', 256, 470);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-    return new Uint8Array(await blob.arrayBuffer());
-  }
+  const makeCover = (title) => window.CoverArt.toPng(coverSource(), title);
 
   window.addEventListener('resize', () => { drawStrip(); });
 

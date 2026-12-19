@@ -160,5 +160,35 @@
     } catch (e) { return null; }
   }
 
-  return { fromAudio };
+  // The map's jacket as a 512x512 PNG (browser only): the middle square of a picture
+  // ({ mime, bytes }), or, without one or if the browser cannot read it, a drawn cover with
+  // the title.
+  async function toPng(src, title) {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d');
+    const png = async () => new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer());
+    if (src) {
+      try {
+        const img = await createImageBitmap(new Blob([src.bytes], { type: src.mime }));
+        const s = Math.min(img.width, img.height);       // the middle square, scaled to 512
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 512, 512);
+        img.close();
+        return png();
+      } catch (err) { /* not an image the browser can read: draw one instead */ }
+    }
+    const grad = g.createLinearGradient(0, 0, 512, 512);
+    grad.addColorStop(0, '#2b1d4f'); grad.addColorStop(1, '#c2410c');
+    g.fillStyle = grad; g.fillRect(0, 0, 512, 512);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 44px system-ui, sans-serif';
+    let line = '';
+    const lines = [];
+    for (const ch of [...title]) { if (g.measureText(line + ch).width > 440) { lines.push(line); line = ''; } line += ch; }
+    lines.push(line);
+    lines.slice(0, 3).forEach((l, i) => g.fillText(l, 256, 230 + i * 54 - (Math.min(3, lines.length) - 1) * 27));
+    g.font = '24px system-ui, sans-serif'; g.globalAlpha = 0.8; g.fillText('Dance Workshop', 256, 470);
+    return png();
+  }
+
+  return { fromAudio, toPng, sniff };
 });

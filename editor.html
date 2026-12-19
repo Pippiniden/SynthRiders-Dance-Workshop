@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synth Riders ダンス譜面エディタ</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1f2328; --muted: #6a6f76; --line: #dedbd4;
+    --accent: #c2410c; --accent-soft: #fde7da; --warn: #b45309;
+    --wall: #8b6fc2; --right: #d14b6b; --left: #2f6fd6; --both: #d4a017;
+    --hit: #e0875a; --circle: #7fb08f; --trace: #9fb7d9; --pose: #c9a2d8; --body: #b9b3a6; --raw: #a3a8b0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 12px 18px 4px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline; }
+  header h1 { margin: 0; font-size: 19px; }
+  header a { color: var(--accent); font-size: 13px; }
+  main { padding: 6px 18px 30px; display: grid; gap: 12px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  section h2 { margin: 0 0 8px; font-size: 15px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  .hint { color: var(--muted); font-size: 12px; }
+  button { font: inherit; padding: 4px 12px; border-radius: 7px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=number], input[type=text], select { font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  input[type=number] { width: 6.5em; }
+  label.f { display: inline-flex; gap: 6px; align-items: center; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tabs button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .tabs button .n { color: var(--muted); font-size: 11px; margin-left: 3px; }
+  .work { display: grid; grid-template-columns: 250px minmax(0, 1fr) 360px; gap: 12px; align-items: start; }
+  .palette { max-height: 640px; overflow: auto; }
+  .palette input[type=text] { width: 100%; margin-bottom: 6px; }
+  .palette .grp > b { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 2px; }
+  .palette button.p { display: flex; justify-content: space-between; width: 100%; text-align: left; margin: 1px 0; padding: 2px 8px; border-radius: 5px; font-size: 13px; }
+  .palette button.p:hover { border-color: var(--accent); background: #fff4ec; }
+  .palette button.p .len { color: var(--muted); font-size: 11px; white-space: nowrap; margin-left: 6px; }
+  #timeline { display: block; width: 100%; height: 230px; border: 1px solid var(--line); border-radius: 8px; background: #fcfbf8; cursor: default; touch-action: none; }
+  #overview { display: block; width: 100%; height: 22px; border: 1px solid var(--line); border-radius: 6px; background: #faf9f6; cursor: pointer; margin-top: 6px; }
+  #view { display: block; width: 100%; aspect-ratio: 1 / 1; border-radius: 8px; background: #191b22; }
+  .insp { margin-top: 10px; font-size: 13px; }
+  .insp .name { font-weight: 600; font-size: 14px; }
+  .insp .row { margin: 4px 0; }
+  .stats { font-size: 12px; color: var(--muted); }
+  .msgs { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+  .msgs li.warn { color: var(--warn); }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #fff; }
+  #openSec summary { cursor: pointer; display: flex; gap: 12px; align-items: baseline; }
+  #openSec summary h2 { display: inline; margin: 0; }
+  #openSec[open] summary { margin-bottom: 8px; }
+  .start { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .start > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .start b { display: block; margin-bottom: 4px; }
+  @media (max-width: 1150px) { .work { grid-template-columns: 220px minmax(0, 1fr); } .side { grid-column: 1 / -1; display: grid; grid-template-columns: 320px 1fr; gap: 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Synth Riders ダンス譜面エディタ</h1>
+  <a href="index.html">← 譜面工房（自動で作る）へ</a>
+  <span class="hint">ファイルはこのブラウザの中だけで処理され、どこにも送られません。作業は自動でこのブラウザに保存されます。</span>
+</header>
+<main>
+  <section>
+   <details id="openSec" open>
+    <summary><h2>開く</h2><span id="status" class="hint"></span></summary>
+    <div class="start">
+      <div><b>自動で作った譜面</b><span class="hint">譜面工房の「エディタで開く」を押すと、ここに入ります。パーツごとのまとまりのまま直せます。</span><div class="row" style="margin-top:6px"><button id="btnResume" disabled>保存してある作業を開く</button></div></div>
+      <div><b>既にある譜面（.synth）</b><span class="hint">ノーツとレールが1つずつ入ります（どのパーツかは分からないため）。</span><div style="margin-top:6px"><input type="file" id="synthFile" accept=".synth,.zip"></div></div>
+      <div><b>まっさらから</b><span class="hint">曲を選ぶと、BPM と拍の位置を曲から測ります。パーツの一覧から入れていきます。</span><div style="margin-top:6px"><input type="file" id="audioFile" accept=".ogg,.mp3,.wav,audio/*"></div></div>
+    </div>
+   </details>
+  </section>
+
+  <section id="songSec" hidden>
+    <div class="row">
+      <label class="f">曲名 <input type="text" id="title" style="width:14em"></label>
+      <label class="f">アーティスト <input type="text" id="artist" style="width:10em"></label>
+      <label class="f">譜面作者 <input type="text" id="mapper" style="width:8em"></label>
+      <label class="f">BPM <input type="number" id="bpm" min="40" max="300" step="0.01"></label>
+      <label class="f">1拍目の位置（秒） <input type="number" id="offset" min="0" step="0.001"></label>
+      <button id="btnMeasure" title="曲を解析して、BPM に合う拍の位置を探します">曲から測る</button>
+      <button id="btnExport" class="primary">.synth を書き出す</button>
+    </div>
+    <p class="hint" style="margin:4px 0 0">BPM を変えると、ノーツは拍の上の位置を保ったまま時刻が変わります。1拍目の位置は、目盛りとパーツを入れる位置だけに効きます。</p>
+  </section>
+
+  <section id="editSec" hidden>
+    <div class="row" style="margin-bottom:8px">
+      <div class="tabs" id="tabs"></div>
+      <label class="f">1カウント <select id="countLen"><option value="0.5">半拍</option><option value="1">1拍</option><option value="2">2拍</option></select></label>
+      <label class="f">寄せる幅 <select id="snap"><option value="1">1カウント</option><option value="0.5">半カウント</option><option value="0.25">1/4カウント</option><option value="0">寄せない</option></select></label>
+      <label class="f">ほかの難易度から <select id="copyFrom"><option value="">コピー…</option></select></label>
+      <button id="btnUndo" title="Ctrl+Z">元に戻す</button>
+      <button id="btnRedo" title="Ctrl+Y">やり直す</button>
+    </div>
+    <div class="work">
+      <div class="palette" id="palette">
+        <input type="text" id="search" placeholder="パーツを探す">
+        <label class="f hint"><input type="checkbox" id="insMirror"> 左右逆で入れる</label>
+        <label class="f hint"><input type="checkbox" id="insPrep"> ポーズは起点から</label>
+        <div id="palList"></div>
+      </div>
+      <div>
+        <div class="row" style="margin-bottom:6px">
+          <button id="btnPlay">再生</button>
+          <span id="clock" class="stats">0:00.0</span>
+          <span class="hint"><kbd>Space</kbd> 再生 ・ <kbd>Delete</kbd> 消す ・ <kbd>M</kbd> 左右逆 ・ <kbd>←</kbd><kbd>→</kbd> 動かす ・ <kbd>Ctrl</kbd>+<kbd>D</kbd> 複製 ・ ホイールで前後、<kbd>Ctrl</kbd>+ホイールで拡大</span>
+        </div>
+        <canvas id="timeline"></canvas>
+        <canvas id="overview"></canvas>
+        <p class="stats" id="stats"></p>
+        <ul class="msgs" id="msgs"></ul>
+      </div>
+      <div class="side">
+        <div>
+          <canvas id="view" width="640" height="640"></canvas>
+          <label class="f hint"><input type="checkbox" id="mannequin" checked> マネキン</label>
+        </div>
+        <div class="insp" id="insp"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="dictionary/dance-dictionary.js"></script>
+<script src="src/synth-writer.js"></script>
+<script src="src/synth-reader.js"></script>
+<script src="src/layout.js"></script>
+<script src="src/audio-analysis.js"></script>
+<script src="src/cover-art.js"></script>
+<script src="src/mannequin.js"></script>
+<script src="src/front-view.js"></script>
+<script src="src/project-store.js"></script>
+<script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
+<script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
+<script src="src/ogg-encode.js"></script>
+<script src="src/editor.js"></script>
+</body>
+</html>
