@@ -492,6 +492,12 @@
         }
         cell.appendChild(b);
       });
+      if (ph.build) {
+        const f = document.createElement('span');
+        f.className = 'part'; f.textContent = '↑盛り上げ';
+        f.title = '次の盛り上がりに向けて、後半はポーズを下から上へ1カウントずつ重ね、最後の1カウントは空けています';
+        cell.appendChild(f);
+      }
       if (cut < Infinity) {
         const f = document.createElement('span');
         f.className = 'part'; f.textContent = `${r.comp.finale}（最後の決め）`;

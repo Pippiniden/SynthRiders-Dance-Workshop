@@ -150,7 +150,9 @@
       out.first[h] = pts.length ? { t: pts[0][0], x: pts[0][1], y: pts[0][2] } : null;
       const z = pts[pts.length - 1];
       // hit: the hand ends on a plain note (not the end of a rail)
-      out.last[h] = pts.length ? { t: z[0], x: z[1], y: z[2], hit: !z[3] } : null;
+      // rail: the hand ends following a rail (also when its end note is the last point)
+      const rail = pts.some((p) => p[3] && Math.abs(p[0] - z[0]) < 1e-6);
+      out.last[h] = pts.length ? { t: z[0], x: z[1], y: z[2], hit: !z[3], rail } : null;
     }
     return out;
   }

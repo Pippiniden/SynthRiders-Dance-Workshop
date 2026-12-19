@@ -285,11 +285,13 @@
       R: notes([[0, 0.7, 0.45], [0.5, 0.3, 0.0], [1, 0.9, 0.75]]),
       L: notes([[2, -0.7, 0.45], [2.5, -0.3, 0.0], [3, -0.9, 0.75]]) },
     { id: 'circle_meet_open', group: 'circle', set: 'lesson', name: '回して合わせて開く', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '両手で外側を回って肩の上で止め、胸の前で合わせ（黄色）、上下に開く。',
+      desc: '両手で外側を1拍で回って肩の上で止め、2拍目で胸の前で合わせ（黄色）、上下に開く。',
       // the circle stops wide apart, so the yellow note is clearly where the hands meet
       // (ending the circle near the centre left the hands almost together before the yellow note)
-      R: [rail([[0, 0.2, -0.45], [0.5, 0.65, -0.35], [1, 0.8, 0.15], [1.5, 0.55, 0.55]]), notes([[3, 0.35, 0.95]])],
-      L: [rail([[0, -0.2, -0.45], [0.5, -0.65, -0.35], [1, -0.8, 0.15], [1.5, -0.55, 0.55]]), notes([[3, -0.35, -0.75]])],
+      // the circle takes one beat, so the yellow note comes a beat after its end (a note half a
+      // beat after a rail's end was hard to hit)
+      R: [rail([[0, 0.2, -0.45], [0.333, 0.65, -0.35], [0.667, 0.8, 0.15], [1, 0.55, 0.55]]), notes([[3, 0.35, 0.95]])],
+      L: [rail([[0, -0.2, -0.45], [0.333, -0.65, -0.35], [0.667, -0.8, 0.15], [1, -0.55, 0.55]]), notes([[3, -0.35, -0.75]])],
       B: notes([[2, 0, -0.05]]) },
     // Yellow notes alone only move both hands together (Quest: did not feel like clapping),
     // so the hands open wide between claps.
@@ -350,8 +352,8 @@
       desc: '右手を左下から右上へ、8拍かけてゆっくり流す。静かな区間や曲の終わりに。終わりは頭より低めの斜め上。',
       R: rail([[0, -0.55, -0.7], [4, 0.3, -0.1], [8, 0.85, 0.7]]) },
     { id: 'wave2_clap', group: 'trace', set: 'parts2', name: '波2つで手拍子', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '右手で左から右へ大きな波を2つ描き（2拍半）、その間に左手は左へ開いておく（3拍目）。4拍目に両手を寄せて体の右寄りで叩く（黄色）。動いて、開いて、叩く。元は波3つだが、小さい波は読めないので2つにして大きくした。',
-      R: shape(wave({ x0: -0.3, x1: 0.75, y: -0.3, amp: 0.25, beats: 2.5, cycles: 2, steps: 16 }), [0.22, -0.3]),
+      desc: '右手で左から右へ大きな波を2つ描き（2拍）、その間に左手は左へ開いておく（3拍目）。4拍目に両手を寄せて体の右寄りで叩く（黄色）。動いて、開いて、叩く。元は波3つだが、小さい波は読めないので2つにして大きくした。波の終わりから手拍子まで1拍あける（レールの終わりの半拍後のノーツは叩きにくかった）。',
+      R: shape(wave({ x0: -0.3, x1: 0.75, y: -0.3, amp: 0.25, beats: 2, cycles: 2, steps: 16 }), [0.22, -0.3]),
       L: notes([[2, -0.5, 0.1]]),
       B: notes([[3, 0.25, -0.05]]) },
     { id: 'draw_z', group: 'trace', set: 'parts2', name: 'Zを描く', source: 'parapara', beats: 4, level: 2, energy: 'mid',
@@ -368,13 +370,13 @@
       desc: '両手をそろえて胸の前から右斜め上へ投げ出す（黄色）。次は左斜め上へ。',
       B: notes([[0, 0.1, -0.2], [1, 0.75, 0.85], [2, -0.1, -0.2], [3, -0.75, 0.85]]) },
     { id: 'side_circles', group: 'circle', set: 'parts2', name: '横で両手回し', source: 'parapara', beats: 4, level: 2, energy: 'mid',
-      desc: '両手を同じ向きに、体の右側で1周、次に左側で1周（2拍ずつ）。体ごと左右に寄る。1周は1.5拍で、残りの半拍で反対側へ移る。',
+      desc: '両手を同じ向きに、体の右側で1周、次に左側で1周（2拍ずつ）。体ごと左右に寄る。1周は1拍で、残りの1拍で反対側へ移る（レールの終わりの半拍後に次のレールが来ると叩きにくかった）。',
       // circles a little low and not too far apart, so the hand inside does not pass the
       // head and the move to the other side stays under the speed limit
-      R: [shape(circle({ cx: 0.6, cy: -0.35, r: 0.28, beats: 1.5, start: 270, dir: -1 }), [0.6, -0.35]),
-          shape(circle({ cx: -0.1, cy: -0.35, r: 0.28, beats: 1.5, start: 270, dir: 1, t0: 2 }), [-0.1, -0.35])],
-      L: [shape(circle({ cx: 0.1, cy: -0.35, r: 0.28, beats: 1.5, start: 270, dir: -1 }), [0.1, -0.35]),
-          shape(circle({ cx: -0.6, cy: -0.35, r: 0.28, beats: 1.5, start: 270, dir: 1, t0: 2 }), [-0.6, -0.35])] },
+      R: [shape(circle({ cx: 0.6, cy: -0.35, r: 0.28, beats: 1, start: 270, dir: -1 }), [0.6, -0.35]),
+          shape(circle({ cx: -0.1, cy: -0.35, r: 0.28, beats: 1, start: 270, dir: 1, t0: 2 }), [-0.1, -0.35])],
+      L: [shape(circle({ cx: 0.1, cy: -0.35, r: 0.28, beats: 1, start: 270, dir: -1 }), [0.1, -0.35]),
+          shape(circle({ cx: -0.6, cy: -0.35, r: 0.28, beats: 1, start: 270, dir: 1, t0: 2 }), [-0.6, -0.35])] },
     { id: 'diag_alt_112', group: 'hit', set: 'parts2', name: '斜めに交互（1・1・2）', source: 'parapara', beats: 4, level: 1, energy: 'mid',
       desc: '右手が右上・左手が左下 → 逆 → 戻して2拍止める。「交互に上下」の斜め版で、リズムが1・1・2。',
       R: notes([[0, 0.7, 0.75], [1, 0.6, -0.6], [2, 0.7, 0.75]]),
@@ -634,6 +636,7 @@
   const MIRROR_WALL = { right: 'left', left: 'right', angle_right: 'angle_left', angle_left: 'angle_right' };
 
   // steps: { move } | { pose, beats, prep } | { body } (a wall with hits) | { rest: beats }
+  // (any but a rest may also have mirror, stretch and size)
   // out.walls lists the walls of body steps: { beat, wall }
   function expandPhrase(phrase, mirror = false) {
     const out = { beats: 0, R: [], L: [], B: [], walls: [] };
@@ -653,6 +656,12 @@
         const k = step.stretch;
         const st = (t) => ({ ...t, points: t.points.map((p) => [p[0] * k, p[1], p[2]]) });
         res = { ...res, R: res.R.map(st), L: res.L.map(st), B: res.B.map(st), beats: res.beats * k };
+      }
+      // size: smaller around the body center (a calmer part of the song danced smaller)
+      if (step.size && step.size !== 1) {
+        const z = step.size;
+        const sz = (t) => ({ ...t, points: t.points.map((p) => [p[0], r3(p[1] * z), r3(p[2] * z)]), ...(t.pivot ? { pivot: [t.pivot[0] * z, t.pivot[1] * z] } : {}) });
+        res = { ...res, R: res.R.map(sz), L: res.L.map(sz), B: res.B.map(sz) };
       }
       for (const h of ['R', 'L', 'B']) {
         for (const t of res[h]) out[h].push({ ...t, points: t.points.map((p) => [r3(p[0] + out.beats), p[1], p[2]]) });
