@@ -230,5 +230,5 @@ function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
 }
 // beat phase (in analysis frames) for a tempo typed by hand
 function phaseFor(A, bpm) { return combBest(A.env.combS, A.fps, bpm, 0.1).phase; }
-root.SongAnalysis = { analyzeFile, beatGrid, detectTempo, refineBpm, phaseToSec, phaseFor, SR };
+root.SongAnalysis = { analyzeFile, beatGrid, soundRange, detectTempo, refineBpm, phaseToSec, phaseFor, SR };
 })(typeof self !== 'undefined' ? self : this);

@@ -674,12 +674,56 @@
     // kime: phrases ending on a set; pairs: phrases keeping the first half of the one before;
     // hooks: loud parts opening with the first loud phrase
     // frag: phrases whose second half is one-count poses; build: build-ups before a loud part
-    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0 };
+    // silenced: steps that fell on silence and became rests (see silenceCut)
+    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0 };
     let prev = null, tail = [], sinceWall = 99, started = false, danced = 0;   // no walls in the first two phrases
     let canStep = false;                          // a step unit may go in the next phrase
     const wallsK = freq.walls / 5;
     // the chorus hook: the first loud phrase built; a later loud part opens with it
     let hook = null;
+    // No dancing in silence (as in the PowerBeats tool): a phrase is a rest when more than half
+    // of it is silent, but a shorter silence inside it (the song stopping before the phrase
+    // ends, a break) was danced through. Now a step whose counts reach a silent beat (or the
+    // end of the song) gives way to a rest of its length. A pose needs only the counts it is
+    // hit on to sound; it may be held into the silence.
+    const silentBeat = (b) => b > endBeat || b >= song.beats || !!song.silent[Math.floor(b)];
+    function countSilent(u) {                    // u: a count (units from the song's beat 0)
+      const b0 = u * k;
+      for (let b = Math.floor(b0 + 1e-6); b < b0 + k - 1e-6; b++) if (silentBeat(b)) return true;
+      return false;
+    }
+    // the counts a step is hit on, from its start: up to its last hit (some moves hit the
+    // count after their end, a rail's end hit)
+    const hitCache = new Map();
+    function hitCounts(st) {
+      if (st.rest) return 0;
+      if (st.pose) return st.prep ? beatsOf(st) / 2 + 1 : 1;
+      const key = `${st.move || st.body}/${st.stretch || 1}/${st.beats || ''}`;
+      if (!hitCache.has(key)) {
+        const ex = D.expandPhrase({ steps: [Object.assign({}, st, { mirror: false, size: 1 }), { rest: 8 }] });
+        let last = 0;
+        for (const h of ['R', 'L', 'B']) for (const tr of ex[h]) for (const pt of tr.points) last = Math.max(last, pt[0]);
+        hitCache.set(key, Math.max(beatsOf(st), Math.floor(last + 1e-6) + 1));
+      }
+      return hitCache.get(key);
+    }
+    // steps from count at0 -> { steps, cut (steps turned to rests) }
+    function silenceCut(steps, at0) {
+      const out = [];
+      let at = at0, cut = 0;
+      for (const st of steps) {
+        const len = beatsOf(st), h = hitCounts(st);
+        let silent = false;
+        for (let u = Math.floor(at + 1e-6); u < at + h - 1e-6 && !silent; u++) silent = countSilent(u);
+        if (silent) {
+          cut++;
+          const last = out[out.length - 1];
+          if (last && last.rest) out[out.length - 1] = { rest: last.rest + len }; else out.push({ rest: len });
+        } else out.push(st);
+        at += len;
+      }
+      return { steps: cut ? out : steps, cut };
+    }
     // the first half of a built phrase, as its steps (null when it does not end on a step boundary
     // at half the phrase, or holds a step unit)
     function firstHalf(steps) {
@@ -709,10 +753,10 @@
         const before = phrases[phrases.length - 1];
         if (src && src.kind !== 'rest') {
           // the same part of the song comes again: dance it the same way
-          ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.steps; ph.wall = src.wall;
+          ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.full || src.steps; ph.wall = src.wall;
         } else if (hook && slot.level === 2 && !(before && before.level === 2) && !(rep && rep.of == null)) {
           // a loud part starts: open with the chorus hook (the first loud phrase)
-          ph.kind = 'copy'; ph.copyOf = hook.start; ph.steps = hook.steps; ph.wall = hook.wall; ph.hook = true;
+          ph.kind = 'copy'; ph.copyOf = hook.start; ph.steps = hook.full || hook.steps; ph.wall = hook.wall; ph.hook = true;
           stats.hooks++;
         } else if (opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
           ph.kind = 'wall'; ph.wall = true;
@@ -738,6 +782,17 @@
           if (built.stepped) ph.wall = true;
           if (!hook && slot.level === 2 && !ph.wall) hook = ph;
         }
+        // silence inside the phrase: those steps become rests (a copy keeps the full steps of
+        // its source for the next copy)
+        const sc = silenceCut(ph.steps, at0);
+        if (sc.cut) {
+          ph.full = ph.steps; ph.steps = sc.steps; ph.silenced = sc.cut; stats.silenced += sc.cut;
+          ph.wall = ph.steps.some((st) => st.body);
+        }
+      }
+      if (slot.level >= 0 && ph.steps.every((st) => st.rest)) {
+        ph.kind = 'rest'; ph.steps = [{ rest: LEN }]; prev = null; tail = [];
+      } else if (slot.level >= 0) {
         // the opening step of a wall or repeated phrase was not chosen for where the hands are:
         // if it is a repeat of the same spot or too fast to reach, wait instead
         const first = ph.steps[0];
@@ -823,6 +878,7 @@
       const S = stretchOf(ph.level), p0 = ph.start / k, p1 = p0 + LEN;
       const last = Math.min(endBeat / k, p1 - 1);
       for (let t = p0 + Math.floor((last - p0) / S) * S; t >= p0 + LEN / 2; t -= S) {
+        if (countSilent(t)) continue;           // the pose is hit where the song still sounds
         const r = out.findIndex((e) => e.pi === pi && e.at + beatsOf(e.st) > t);
         if (r < 0) return null;
         const kept = out.slice(0, r).map((e) => e.st);
@@ -838,7 +894,7 @@
         if (fin) {
           const st = { pose: fin.pose, mirror: fin.mirror, beats: 1 };
           // a count of rest or more before it: the hands set at the pose's start on its last count
-          if (gap >= 1) {
+          if (gap >= 1 && !countSilent(t - 1)) {
             const before = kept.slice(0, -1).concat(gap > 1 ? [{ rest: gap - 1 }] : []);
             const pr = prepFinale(before, fin, t - 1);
             if (pr) return { steps: before.concat([pr]), si: out[r].si, name: stepName(pr) };
@@ -852,11 +908,15 @@
       const { out, cursor } = flatten();
       let steps = out.map((e) => e.st);
       result.finale = null; result.finaleCut = null;
-      if (phrases.length && cursor > endBeat) {
+      // the downbeat after the last phrase is past the song, or silent (the song stopped
+      // inside the last phrase): the pose goes inside it
+      if (phrases.length && (cursor > endBeat || countSilent(cursor / k))) {
         const f = finaleInside(out);
         if (f) { steps = f.steps; result.finale = f.name; result.finaleCut = { pi: phrases.length - 1, si: f.si }; }
-      } else if (phrases.length && cursor <= endBeat) {
-        const h = first ? { prev, tail } : handsAfter(steps);
+      } else if (phrases.length) {
+        // where the hands are after the last step (not the composer's running state: rest
+        // phrases at the end, dropped above, reset it and let any pose through)
+        const h = handsAfter(steps);
         const joins = h.prev && phrases[phrases.length - 1].kind !== 'rest';
         const fits = (f) => {
           if (!joins) return true;
@@ -867,7 +927,7 @@
         const fin = finales.find(fits);
         // none in time: the first one a count later, from its start if the hands can get there
         if (fin) steps.push({ pose: fin.pose, mirror: fin.mirror, beats: 1 });
-        else if (cursor + k <= endBeat) {
+        else if (cursor + k <= endBeat && !countSilent(cursor / k + 1)) {
           const pr = prepFinale(steps, finales[0], cursor / k);
           steps.push(...(pr ? [pr] : [{ rest: 1 }, { pose: finales[0].pose, mirror: finales[0].mirror, beats: 1 }]));
         }
