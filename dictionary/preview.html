@@ -45,6 +45,8 @@
       <button id="play">一時停止</button>
       <label>BPM <input id="bpm" type="number" value="150" min="60" max="240"></label>
       <label><input id="mirror" type="checkbox"> 左右反転</label>
+      <label><input id="mannequin" type="checkbox" checked> マネキン</label>
+      <label title="ポーズを、1拍前に起点へ手を置いてから取る（2拍）"><input id="prep" type="checkbox"> ポーズは起点から</label>
       <label>横の届く範囲 <input id="sx" type="number" value="6.5" step="0.5" min="1" max="10"> マス</label>
       <label>縦 <input id="sy" type="number" value="4" step="0.5" min="1" max="10"> マス</label>
     </div>
@@ -53,7 +55,7 @@
       <span><i style="background:var(--R)"></i>右手</span>
       <span><i style="background:var(--L)"></i>左手</span>
       <span><i style="background:var(--B)"></i>両手ノーツ</span>
-      <span>○ ノーツ（数字は拍）　線 レール　◎ レールの終点　点線の枠 Questで確かめた範囲（Normal）　灰色の円 頭（視界をふさぐ範囲）</span>
+      <span>○ ノーツ（数字は拍）　半透明の人 本体の初期の上限から出した体（腕が届かない所は赤い点線）　線 レール　◎ レールの終点　点線の枠 Questで確かめた範囲（Normal）　灰色の円 頭（視界をふさぐ範囲）</span>
     </div>
     <h1 id="title"></h1>
     <div class="meta" id="meta"></div>
@@ -63,6 +65,9 @@
   </main>
 </div>
 <script src="dance-dictionary.js"></script>
+<script src="../src/synth-writer.js"></script>
+<script src="../src/layout.js"></script>
+<script src="../src/mannequin.js"></script>
 <script>
 'use strict';
 const D = window.DanceDictionary;
@@ -84,9 +89,10 @@ const items = [
 ];
 const SECTION = { pose: 'ポーズ（チアの型）', move: '動き', phrase: '8カウントのフレーズ（例）' };
 
-function expand(item, mirror) {
+// prep: a pose from its start (the hands set there a count before)
+function expand(item, mirror, prep = false) {
   if (item.type === 'phrase') return D.expandPhrase(item.data, mirror);
-  return D.expandItem(item.type, item.data.id, mirror);
+  return D.expandItem(item.type, item.data.id, mirror, prep);
 }
 
 // ---- geometry (all results in grid units) ---------------------------------
@@ -118,6 +124,10 @@ function handAt(tracks, t, scale) {
   return [z[1], z[2]];
 }
 const toPx = (g) => [OX + g[0] * PX, OY - g[1] * PX];
+// the mannequin: the player of the main tool's default limits (the body stays as it is when
+// the reach above changes: the reach is the map's, the body the player's)
+const LY = window.DanceLayout, M = window.DanceMannequin;
+const BODY = (() => { const s = LY.shoulderOf(LY.REACH_DEFAULTS); return { x: LY.cm(s.x), y: LY.cm(s.y), r: LY.cm(s.r) }; })();
 
 // ---- checks -------------------------------------------------------------
 const FAST_MS = 6;  // m/s, "too fast" line. Waack at ~5.5 m/s played fine on Quest (provisional)
@@ -195,14 +205,14 @@ function check(ex, scale, bpm) {
 // ---- state --------------------------------------------------------------
 let sel = items.find((i) => i.data.id === 'arm_circle_out');
 let playing = true, beat = 0, last = performance.now();
-const settings = () => ({ bpm: +$('bpm').value || 150, mirror: $('mirror').checked, scale: { x: +$('sx').value || D.DEFAULT_SCALE.x, y: +$('sy').value || D.DEFAULT_SCALE.y } });
+const settings = () => ({ bpm: +$('bpm').value || 150, mirror: $('mirror').checked, prep: $('prep').checked, scale: { x: +$('sx').value || D.DEFAULT_SCALE.x, y: +$('sy').value || D.DEFAULT_SCALE.y } });
 
 function renderList() {
   const s = settings();
   let html = '', cur = '';
   for (const it of items) {
     if (it.type !== cur) { cur = it.type; html += `<h2>${SECTION[cur]}</h2>`; }
-    const c = check(expand(it, false), s.scale, s.bpm);
+    const c = check(expand(it, false, s.prep), s.scale, s.bpm);
     const tag = it.type === 'phrase' ? `Lv${it.data.level}` : `${SOURCE_JA[it.data.source] || ''} Lv${it.data.level}` + (it.data.set === 'candidate' ? ' 候補' : it.data.set === 'onehand' ? ' 片手' : it.data.set === 'parts2' ? ' 試作8' : it.data.set === 'simai' ? ' 試作12' : '');
     html += `<div class="item${it === sel ? ' sel' : ''}" data-id="${it.type}:${it.data.id}"><span>${it.data.name}</span>` +
       `<span class="tag">${c.warn ? '<span class="w">⚠ </span>' : ''}${tag}</span></div>`;
@@ -217,7 +227,7 @@ $('list').addEventListener('click', (e) => {
 });
 
 function renderInfo() {
-  const s = settings(), d = sel.data, ex = expand(sel, s.mirror), c = check(ex, s.scale, s.bpm);
+  const s = settings(), d = sel.data, ex = expand(sel, s.mirror, s.prep), c = check(ex, s.scale, s.bpm);
   $('title').textContent = d.name;
   const parts = [];
   if (d.source) parts.push(SOURCE_JA[d.source]);
@@ -241,7 +251,7 @@ function renderInfo() {
 // ---- drawing ------------------------------------------------------------
 const COLOR = { R: '#e5484d', L: '#1fa7b8', B: '#d79b00' };
 function draw() {
-  const s = settings(), ex = expand(sel, s.mirror);
+  const s = settings(), ex = expand(sel, s.mirror, s.prep);
   ctx.clearRect(0, 0, cv.width, cv.height);
   // grid
   ctx.lineWidth = 1;
@@ -263,6 +273,15 @@ function draw() {
   ctx.fillStyle = 'rgba(0,0,0,0.07)'; ctx.beginPath(); ctx.arc(hx, hy, HEAD.r * PX, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#999'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('頭', hx, hy + 4);
 
+  // mannequin, under the notes
+  if ($('mannequin').checked) {
+    const hands = {};
+    for (const h of ['R', 'L']) { const tr = handTracks(ex, h); hands[h] = tr.length ? handAt(tr, beat, s.scale) : null; }
+    M.draw(ctx, {
+      px: (x) => OX + x * PX, py: (y) => OY - y * PX, U: PX, shoulder: BODY, eye: HEAD.y, hands,
+      colors: { body: '#6b7285', R: COLOR.R, L: COLOR.L, warn: '#e5484d' }, alpha: { body: 0.16, arms: 0.35 },
+    });
+  }
   // tracks
   for (const h of ['R', 'L', 'B']) {
     for (const tr of ex[h]) {
@@ -303,7 +322,7 @@ function drawNote([x, y], color, b, end) {
 }
 
 function tick(now) {
-  const s = settings(), ex = expand(sel, s.mirror);
+  const s = settings(), ex = expand(sel, s.mirror, s.prep);
   if (playing) {
     beat += (now - last) / 1000 * s.bpm / 60;
     const loop = ex.beats + (sel.type === 'pose' ? 0 : 0.5);
@@ -314,7 +333,7 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '一時停止' : '再生'; };
-for (const id of ['bpm', 'mirror', 'sx', 'sy']) $(id).addEventListener('input', () => { renderList(); renderInfo(); });
+for (const id of ['bpm', 'mirror', 'prep', 'sx', 'sy']) $(id).addEventListener('input', () => { renderList(); renderInfo(); });
 renderList(); renderInfo(); requestAnimationFrame(tick);
 </script>
 </body>

@@ -62,6 +62,9 @@
   // loud). simai puts its emphasis (BREAK) on the last beat of 8; para para moves three
   // counts and sets on the fourth.
   const KIME_CHANCE = [0, 0.5, 0.8];
+  // how often the set is hit from its start: the hands set at the pose's start a count before
+  // (cheer sets the hands before a pose), so the set takes the last two counts
+  const KIME_PREP = 0.5;
   const KIME_POSES = { 1: ['high_v', 'touchdown', 't', 'low_v'], 2: ['high_v', 'touchdown', 't', 'diagonal', 'punch', 'k', 'l'] };
   // "once more" (para para's most common instruction): the next phrase at the same level keeps
   // the first half of the one before and goes on with a new second half (A A').
@@ -407,7 +410,8 @@
       // the set on the last count (not after a step unit in the second half: the step is the accent)
       const kimeLen = S;
       const kime = stepAt !== LEN / 2 && restAt - pos >= 3 * kimeLen && rng() < (KIME_CHANCE[Math.max(0, level)] || 0);
-      const end = kime ? restAt - kimeLen : restAt;
+      const kimePrep = kime && restAt - pos >= 4 * kimeLen && rng() < KIME_PREP;
+      const end = kime ? restAt - kimeLen * (kimePrep ? 2 : 1) : restAt;
       while (pos < end && guard++ < 20) {
         const rem = end - pos;
         if (stepAt >= 0 && !stepped && pos >= stepAt && rem >= 4 * S) {
@@ -466,19 +470,29 @@
         }
       }
       if (kime && pos === end) {
-        // the set: a two-hand pose on the last count, one that the hands can reach from here
-        const names = KIME_POSES[Math.min(2, Math.max(1, level))].filter((id) => D.poseIndex[id].level <= cap && kimeOk(id));
-        for (let tries = 0; tries < 3 && names.length; tries++) {
-          const id = names.splice(Math.floor(rng() * names.length), 1)[0];
-          const st = { pose: id, beats: kimeLen };
-          const e = trimmedEnds(D.expandPhrase({ steps: [st] }));
-          const tr = check(prev, tail, st, e, at0 + pos);
-          if (!tr.ok) continue;
-          steps.push(st); tail = extend(tail, st);
-          prev = asHit(mergeLast(prev, lastOf(e, at0 + pos)));
-          pos += kimeLen; stats.kime++;
-          break;
-        }
+        // the set: a two-hand pose on the last count, one that the hands can reach from here.
+        // From its start: the start on the count before (the two counts kept for it). If no
+        // pose can be hit that way, a count of rest and the pose alone.
+        const all = KIME_POSES[Math.min(2, Math.max(1, level))].filter((id) => D.poseIndex[id].level <= cap);
+        const tryKime = (names, make, wait) => {
+          for (let tries = 0; tries < 3 && names.length; tries++) {
+            const id = names.splice(Math.floor(rng() * names.length), 1)[0];
+            const st = make(id);
+            const e = trimmedEnds(D.expandPhrase({ steps: [st] }));
+            if (!check(prev, wait ? [] : tail, st, e, at0 + pos + wait).ok) continue;
+            if (wait) { steps.push({ rest: wait }); tail = []; pos += wait; }
+            steps.push(st); tail = extend(tail, st);
+            prev = asHit(mergeLast(prev, lastOf(e, at0 + pos)));
+            pos += beatsOf(st); stats.kime++;
+            return true;
+          }
+          return false;
+        };
+        const plain = (id) => ({ pose: id, beats: kimeLen });
+        if (kimePrep) {
+          if (tryKime(all.filter((id) => kimeOk(id, true)), (id) => ({ pose: id, prep: true, beats: 2 * kimeLen }), 0)) stats.kimePrep++;
+          else tryKime(all.filter((id) => kimeOk(id)), plain, kimeLen);
+        } else tryKime(all.filter((id) => kimeOk(id)), plain, 0);
       }
       if (pos < LEN) {
         // back to the ready pose, unless the hands are already there (a same-spot repeat)
@@ -493,9 +507,18 @@
     }
     // a set pose must keep clear of the head (it is held at the end of a phrase)
     const kimeCache = new Map();
-    function kimeOk(id) {
-      if (!kimeCache.has(id)) { const m = L.measure(D.expandPhrase({ steps: [{ pose: id, beats: 1 }] }), scale, danceBpm); kimeCache.set(id, !m.head && !m.gap); }
-      return kimeCache.get(id);
+    // prep: hit from its start (the move from the start to the pose within the hand speed)
+    function kimeOk(id, prep = false) {
+      const key = id + (prep ? '+' : '');
+      if (!kimeCache.has(key)) {
+        if (prep && !D.poseIndex[id].prep) kimeCache.set(key, false);
+        else {
+          const st = prep ? { pose: id, prep: true, beats: 2 } : { pose: id, beats: 1 };
+          const m = L.measure(D.expandPhrase({ steps: [st] }), scale, danceBpm);
+          kimeCache.set(key, !m.head && !m.gap && !m.eye && (!prep || m.vmax <= maxHandSpeed));
+        }
+      }
+      return kimeCache.get(key);
     }
     const asHit = (p) => ({ R: p.R && Object.assign({}, p.R, { hit: true }), L: p.L && Object.assign({}, p.L, { hit: true }) });
     function mergeLast(prev, next) {
@@ -516,7 +539,7 @@
     // compromise: no move met the distance / speed rule; flow: sum of the chosen moves' flow();
     // kime: phrases ending on a set; pairs: phrases keeping the first half of the one before;
     // hooks: loud parts opening with the first loud phrase
-    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, pairs: 0, hooks: 0 };
+    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0 };
     let prev = null, tail = [], sinceWall = 99, started = false, danced = 0;   // no walls in the first two phrases
     let canStep = false;                          // a step unit may go in the next phrase
     const wallsK = freq.walls / 5;
@@ -633,6 +656,18 @@
     // whole steps go, a rest fills up to the pose, and the pose may come a count or two earlier
     // if the hands cannot get there in time. At least half of the phrase is kept. Steps (walls)
     // at the end go too, so the map never ends on a wall. Returns { steps, si, name } or null.
+    // the final pose f from its start (2 counts, the start at count t), after the steps
+    // `before`, if its start joins them and the move to the pose is within the hand speed
+    function prepFinale(before, f, t) {
+      if (!D.poseIndex[f.pose].prep || !kimeOk(f.pose, true)) return null;
+      const st = { pose: f.pose, mirror: f.mirror, prep: true, beats: 2 };
+      const h = handsAfter(before);
+      if (h.prev) {
+        const tr = check(h.prev, h.tail, st, trimmedEnds(D.expandPhrase({ steps: [st] })), t);
+        if (tr.fast || tr.sameSpot) return null;
+      }
+      return st;
+    }
     function finaleInside(out) {
       const pi = phrases.length - 1, ph = phrases[pi];
       if (ph.kind === 'rest') return null;
@@ -653,6 +688,12 @@
         });
         if (fin) {
           const st = { pose: fin.pose, mirror: fin.mirror, beats: 1 };
+          // a count of rest or more before it: the hands set at the pose's start on its last count
+          if (gap >= 1) {
+            const before = kept.slice(0, -1).concat(gap > 1 ? [{ rest: gap - 1 }] : []);
+            const pr = prepFinale(before, fin, t - 1);
+            if (pr) return { steps: before.concat([pr]), si: out[r].si, name: stepName(pr) };
+          }
           return { steps: kept.concat([st]), si: out[r].si, name: stepName(st) };
         }
       }
@@ -675,9 +716,12 @@
           return !(tr.fast || tr.sameSpot);
         };
         const fin = finales.find(fits);
-        // none in time: the first one, a count later
+        // none in time: the first one a count later, from its start if the hands can get there
         if (fin) steps.push({ pose: fin.pose, mirror: fin.mirror, beats: 1 });
-        else if (cursor + k <= endBeat) steps.push({ rest: 1 }, { pose: finales[0].pose, mirror: finales[0].mirror, beats: 1 });
+        else if (cursor + k <= endBeat) {
+          const pr = prepFinale(steps, finales[0], cursor / k);
+          steps.push(...(pr ? [pr] : [{ rest: 1 }, { pose: finales[0].pose, mirror: finales[0].mirror, beats: 1 }]));
+        }
         result.finale = steps[steps.length - 1].pose ? stepName(steps[steps.length - 1]) : null;
       }
       const ex = D.expandPhrase({ steps });
@@ -761,7 +805,7 @@
   function stepName(st) {
     if (st.move) return D.moveIndex[st.move].name;
     if (st.body) return D.bodyIndex[st.body].name;
-    return D.poseIndex[st.pose].name;
+    return D.poseIndex[st.pose].name + (st.prep ? '（起点から）' : '');
   }
 
   return { compose, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };

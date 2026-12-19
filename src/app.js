@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DanceDictionary, W = window.SynthWriter, L = window.DanceLayout;
-  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration;
+  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, M = window.DanceMannequin;
   const $ = (s) => document.querySelector(s);
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -478,7 +478,7 @@
       const cut = r.comp.finaleCut && r.comp.finaleCut.pi === pi ? r.comp.finaleCut.si : Infinity;
       ph.steps.forEach((st, si) => {
         if (st.rest || si >= cut) return;
-        const name = D.moveIndex[st.move] ? D.moveIndex[st.move].name : st.body ? D.bodyIndex[st.body].name : D.poseIndex[st.pose].name;
+        const name = D.moveIndex[st.move] ? D.moveIndex[st.move].name : st.body ? D.bodyIndex[st.body].name : D.poseIndex[st.pose].name + (st.prep ? '（起点から）' : '');
         const b = document.createElement(st.body ? 'span' : 'button');
         b.className = 'part' + (state.open && state.open.pi === pi && state.open.si === si ? ' on' : '');
         b.textContent = name + (st.mirror ? '（左右逆）' : '');
@@ -567,18 +567,32 @@
     const t = songTime();
     g.fillStyle = cssVar('--accent'); g.fillRect(x(t) - 1, 0, 2, h);
   }
+  $('#mannequin').addEventListener('change', () => drawView());
   strip.addEventListener('click', (e) => {
     if (!state.an) return;
     const rect = strip.getBoundingClientRect();
     seek((e.clientX - rect.left) / rect.width * state.an.buffer.duration);
   });
 
-  let viewData = null;
+  let viewData = null, handPaths = null;
+  // where the mannequin's hands meet on a both-hands note: half a hand to each side
+  const BOTH_GAP = 0.35;
   function prepareView(r) {
     const sec = (t) => t / 64 * 60 / state.grid.bpm;
     viewData = r.objects.map((o) => o.wall
       ? { wall: o.wall, t: sec(o.tick) }
       : { hand: o.hand, t: sec(o.head.tick), x: o.head.x, y: o.head.y, nodes: o.nodes && o.nodes.map((n) => ({ t: sec(n.tick), x: n.x, y: n.y })) });
+    // each hand's hits, for the mannequin (a both-hands note is a hit of each hand)
+    handPaths = { R: [], L: [] };
+    for (const o of viewData) {
+      if (o.wall) continue;
+      for (const h of o.hand === 'B' ? ['R', 'L'] : [o.hand]) {
+        const off = o.hand === 'B' ? (h === 'R' ? BOTH_GAP : -BOTH_GAP) : 0;
+        const pts = [{ t: o.t, x: o.x, y: o.y }, ...(o.nodes || [])].map((p) => ({ t: p.t, x: p.x + off, y: p.y }));
+        handPaths[h].push({ t0: pts[0].t, t1: pts[pts.length - 1].t, pts });
+      }
+    }
+    for (const h of ['R', 'L']) handPaths[h].sort((a, b) => a.t0 - b.t0);
   }
   const HAND_COLOR = { R: '--right', L: '--left', B: '--both' };
   function drawView() {
@@ -604,6 +618,15 @@
     g.setLineDash([]);
     if (!viewData) return;
     const T = songTime(), AHEAD = 1.2, FLASH = 0.3;
+    // the mannequin, under the notes: the hands where the hits put them now
+    if ($('#mannequin').checked) {
+      const body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
+      M.draw(g, {
+        px, py, U, shoulder: body, eye: head.y,
+        hands: { R: M.handAt(handPaths.R, T, M.restOf(body, 1)), L: M.handAt(handPaths.L, T, M.restOf(body, -1)) },
+        colors: { body: '#dfe4f2', R: cssVar('--right'), L: cssVar('--left'), warn: '#ff6b6b' },
+      });
+    }
     let wallText = null;
     // the next note of each hand gets a white outline, so the order is clear when dense
     const next = {};
