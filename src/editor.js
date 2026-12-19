@@ -407,10 +407,16 @@
       }
       box.appendChild(g);
     };
+    // "the other hand too": the move, then the same move mirrored right after it
+    const answer = $('#insAnswer').checked;
     for (const grp of D.groups) {
       add(grp.name, D.moves.filter((m) => m.group === grp.id).map((m) => ({
-        id: m.id, name: m.name, extra: D.previewOnly(m) ? '（試作）' : '', len: `${m.beats}カウント`, desc: m.desc, counts: () => m.beats,
-        step: () => ({ move: m.id, mirror: $('#insMirror').checked || undefined }),
+        id: m.id, name: m.name, extra: (oneHand(m.id) ? ' ✋' : '') + (D.previewOnly(m) ? '（試作）' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
+        desc: m.desc + (oneHand(m.id) ? '\n✋ 片手だけの動き' : ''), counts: () => m.beats * (answer ? 2 : 1),
+        step: () => {
+          const mirror = $('#insMirror').checked;
+          return answer ? [{ move: m.id, mirror: mirror || undefined }, { move: m.id, mirror: !mirror || undefined }] : { move: m.id, mirror: mirror || undefined };
+        },
       })));
     }
     add('ポーズ', D.poses.map((p) => ({
@@ -425,7 +431,16 @@
       step: () => ({ body: b.id, beats: 2, mirror: $('#insMirror').checked || undefined }),
     })));
   }
-  for (const q of ['#search', '#insFit', '#insPrep']) $(q).addEventListener(q === '#search' ? 'input' : 'change', renderPalette);
+  // a move danced by one hand only (the other hand can answer it)
+  const oneHandCache = new Map();
+  function oneHand(id) {
+    if (!oneHandCache.has(id)) {
+      const ex = D.expandPhrase({ steps: [{ move: id }] });
+      oneHandCache.set(id, !ex.B.length && (!ex.R.length || !ex.L.length));
+    }
+    return oneHandCache.get(id);
+  }
+  for (const q of ['#search', '#insFit', '#insPrep', '#insAnswer']) $(q).addEventListener(q === '#search' ? 'input' : 'change', renderPalette);
 
   // where a new part goes: after the selected part, else at the play position (on the count grid)
   function snapTick(tick, k) {
@@ -438,13 +453,18 @@
     const k = dd().k, sel = ed.sel && findItem(ed.sel);
     return sel ? (sel.type === 'part' ? sel.tick + partTicks(sel) : endOfObj(sel.obj) + k * TPB) : snapTick(tickOfSec(songTime()), k);
   }
-  function insert(step) {
-    const k = dd().k;
-    const tick = insertAt();
-    const it = { id: newId(), type: 'part', tick: Math.max(0, tick), k, step: JSON.parse(JSON.stringify(step)) };
-    edit(() => { dd().items.push(it); ed.sel = it.id; });
-    P.cursor = secOf(it.tick + partTicks(it));
-    keepInView(it.tick, it.tick + partTicks(it));
+  // one step, or several one after another (a move and its answer by the other hand)
+  function insert(steps) {
+    const k = dd().k, list = Array.isArray(steps) ? steps : [steps];
+    let tick = Math.max(0, insertAt());
+    const t0 = tick, add = [];
+    for (const step of list) {
+      const it = { id: newId(), type: 'part', tick, k, step: JSON.parse(JSON.stringify(step)) };
+      add.push(it); tick += partTicks(it);
+    }
+    edit(() => { dd().items.push(...add); ed.sel = add[add.length - 1].id; });
+    P.cursor = secOf(tick);
+    keepInView(t0, tick);
     drawAll();
   }
 

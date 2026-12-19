@@ -177,7 +177,15 @@
     const cap = Math.max(1, Math.min(4, +opts.maxLevel || LEVEL_CAP[difficulty] || 2));
     // freq: how often each kind of move comes, 0..10 (5 = as tuned; 0 = never)
     //   hit / circle / trace: the move groups, yellow: moves with both-hands notes, walls: steps
-    const freq = Object.assign({ hit: 5, circle: 5, trace: 5, yellow: 5, walls: 5 }, opts.freq || {});
+    const freq = Object.assign({ hit: 5, circle: 5, trace: 5, yellow: 5, walls: 5, onehand: 5 }, opts.freq || {});
+    // the share of one-hand moves (each answered by the other hand): 5 keeps HAND_TARGET, 10
+    // doubles it (the other kinds share what is left), 0 leaves them out
+    const oneK = freq.onehand / 5;
+    const handTarget = HAND_TARGET.map((t) => {
+      const one = Math.min(0.85, t.one * oneK), rest = (1 - t.one) || 1, out = { one };
+      for (const kd of ['alt', 'sym', 'asym']) out[kd] = t[kd] / rest * (1 - one);
+      return out;
+    });
     const off = new Set(opts.exclude || []);      // moves turned off by hand
     const scale = opts.scale;
     const rng = mulberry32((opts.seed || 1) * 7919 + DIFFICULTIES.indexOf(difficulty) * 101 + 1);
@@ -314,14 +322,15 @@
     function handBias(id, level, norm) {
       const use = handUse[level], kind = info(id, false).hands;
       const total = use.one + use.alt + use.sym + use.asym;
-      return (norm[kind] || 1) * Math.max(0.5, Math.min(2, HAND_TARGET[level][kind] / (use[kind] / total)));
+      // one-hand moves need room for their answer, so they get fewer chances: let them catch up more
+      return (norm[kind] || 1) * Math.max(0.5, Math.min(kind === 'one' ? 4 : 2, (handTarget[level][kind] || 1e-3) / (use[kind] / total)));
     }
     function kindNorm(choices, weight, level) {
       const mass = { one: 0, alt: 0, sym: 0, asym: 0 };
       let all = 0;
       for (const c of choices) { const w = weight(c); mass[info(c.id, false).hands] += w; all += w; }
       const out = {};
-      for (const kd in mass) out[kd] = mass[kd] > 0 ? Math.max(0.2, Math.min(5, HAND_TARGET[level][kd] / (mass[kd] / all))) : 1;
+      for (const kd in mass) out[kd] = mass[kd] > 0 ? Math.max(0.2, Math.min(5, (handTarget[level][kd] || 1e-3) / (mass[kd] / all))) : 1;
       return out;
     }
 
@@ -509,7 +518,10 @@
             continue;
           }
         }
-        const choices = ppool.filter((m) => m.beats * S <= limit && m.id !== lastId);
+        // a short one-hand move only where the other hand can answer it (twice its length)
+        const isOne = (m) => info(m.id, false).hands === 'one';
+        const choices = ppool.filter((m) => m.beats * S <= limit && m.id !== lastId &&
+          (!isOne(m) || (oneK > 0 && (m.beats > 4 || m.beats * S * 2 <= limit))));
         // moves that pass the rules (a few, drawn by the usual weights), then the one that flows
         // best from where the hands are (flow(); the start of a phrase wants the opposite)
         let best = null;

@@ -221,8 +221,9 @@
       <label class="field"><span class="top">なぞる系 <output id="f_traceOut"></output></span><input type="range" id="f_trace" min="0" max="10" step="1" value="5"></label>
       <label class="field"><span class="top">黄色ノーツ（両手を合わせる） <output id="f_yellowOut"></output></span><input type="range" id="f_yellow" min="0" max="10" step="1" value="5"></label>
       <label class="field"><span class="top">ステップ（壁） <output id="f_wallsOut"></output></span><input type="range" id="f_walls" min="0" max="10" step="1" value="5"></label>
+      <label class="field" title="片手だけの動きを、すぐあとに反対の手でもくり返します"><span class="top">片手の動き（反対の手でもくり返す） <output id="f_onehandOut"></output></span><input type="range" id="f_onehand" min="0" max="10" step="1" value="5"></label>
     </div>
-    <p class="hint">出やすさを 0〜10 で。5 が今までどおり、0 にするとその種類は出ません。</p>
+    <p class="hint">出やすさを 0〜10 で。5 が今までどおり、0 にするとその種類は出ません。片手の動きは、すぐあとに反対の手で同じ動きをします（10 で約2倍）。</p>
     <div class="row" style="margin-top:6px"><label class="chip"><input type="checkbox" id="walls" checked>壁（ステップ）を入れる（Normal 以上）</label></div>
     <details id="moveList" class="moves">
       <summary>動きごとのオン・オフと使った回数（<span id="offCount">0</span> 個オフ）</summary>
