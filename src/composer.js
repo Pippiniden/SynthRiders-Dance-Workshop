@@ -181,6 +181,13 @@
     // the share of one-hand moves (each answered by the other hand): 5 keeps HAND_TARGET, 10
     // doubles it (the other kinds share what is left), 0 leaves them out
     const oneK = freq.onehand / 5;
+    // a lopsided move (one hand alone, or the hands in different shapes) is answered by its
+    // mirror this often (opts.answer, 0..1); the set on the last count of a phrase comes
+    // kimeK times as often (opts.kime, 0..10, 5 as tuned); opts.finale: end on a set pose
+    const answerP = opts.answer != null ? Math.max(0, Math.min(1, +opts.answer)) : 1;
+    const kimeK = opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1;
+    const finaleOn = opts.finale !== false;
+    const lopsided = (kind) => kind === 'one' || kind === 'asym';
     const handTarget = HAND_TARGET.map((t) => {
       const one = Math.min(0.85, t.one * oneK), rest = (1 - t.one) || 1, out = { one };
       for (const kd of ['alt', 'sym', 'asym']) out[kd] = t[kd] / rest * (1 - one);
@@ -486,7 +493,7 @@
       let stepAt = -1;
       if (!build && opts.walls && wallsK > 0 && canStep && rng() < Math.min(0.9, (STEP_CHANCE[difficulty] || 0) * wallsK)) stepAt = Math.floor(rng() * 2) * LEN / 2;
       // the set on the last count (not after a step unit in the second half: the step is the accent)
-      const kimeChance = role.kime != null ? role.kime : (KIME_CHANCE[Math.max(0, level)] || 0);
+      const kimeChance = Math.min(1, (role.kime != null ? role.kime : (KIME_CHANCE[Math.max(0, level)] || 0)) * kimeK);
       const kime = !build && stepAt !== LEN / 2 && restAt - pos >= 3 * kimeLen && rng() < kimeChance;
       const kimePrep = kime && restAt - pos >= 4 * kimeLen && rng() < KIME_PREP;
       const end = build ? restAt - kimeLen : kime ? restAt - kimeLen * (kimePrep ? 2 : 1) : restAt;
@@ -518,10 +525,13 @@
             continue;
           }
         }
-        // a short one-hand move only where the other hand can answer it (twice its length)
-        const isOne = (m) => info(m.id, false).hands === 'one';
+        // this pick answers a lopsided move with its mirror (see answerP): then a short one
+        // goes only where the answer fits too (twice its length)
+        const wantAnswer = answerP >= 1 || rng() < answerP;
+        const kindOf = (m) => info(m.id, false).hands;
         const choices = ppool.filter((m) => m.beats * S <= limit && m.id !== lastId &&
-          (!isOne(m) || (oneK > 0 && (m.beats > 4 || m.beats * S * 2 <= limit))));
+          (kindOf(m) !== 'one' || oneK > 0) &&
+          (!wantAnswer || !lopsided(kindOf(m)) || m.beats > 4 || m.beats * S * 2 <= limit));
         // moves that pass the rules (a few, drawn by the usual weights), then the one that flows
         // best from where the hands are (flow(); the start of a phrase wants the opposite)
         let best = null;
@@ -557,13 +567,14 @@
         stats.moves++;
         if (!best.ok) stats.compromise++;
         place(best.m, best.mirror);
-        // "then the same on the other side": a 2-count move is answered by its mirror,
-        // a one-hand move always (the other hand answers), another 4-count move sometimes
-        const oneHand = info(best.m.id, best.mirror, S, Z).hands === 'one';
-        const again = (fragged ? end : fragAt) - pos >= best.m.beats * S && (best.m.beats <= 2 || oneHand || rng() < ANSWER_4);
+        // "then the same on the other side": a lopsided move is answered by its mirror as
+        // set (answerP); of the others a 2-count move always, a 4-count move sometimes
+        const lop = lopsided(info(best.m.id, best.mirror, S, Z).hands);
+        const again = (fragged ? end : fragAt) - pos >= best.m.beats * S && (lop ? wantAnswer : best.m.beats <= 2 || rng() < ANSWER_4);
+        if (lop) stats.lopsided++;
         if (again) {
           const it = info(best.m.id, !best.mirror, S, Z);
-          if (it.ok && check(prev, tail, sized({ move: best.m.id, mirror: !best.mirror }, S, Z), it.ends, at0 + pos).ok) { place(best.m, !best.mirror); lastId = best.m.id; }
+          if (it.ok && check(prev, tail, sized({ move: best.m.id, mirror: !best.mirror }, S, Z), it.ends, at0 + pos).ok) { place(best.m, !best.mirror); lastId = best.m.id; if (lop) stats.answered++; }
         }
       }
       // n one-count poses from here (each a count long at this stretch), none twice; for a
@@ -687,7 +698,7 @@
     // hooks: loud parts opening with the first loud phrase
     // frag: phrases whose second half is one-count poses; build: build-ups before a loud part
     // silenced: steps that fell on silence and became rests (see silenceCut)
-    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0 };
+    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0, lopsided: 0, answered: 0 };
     let prev = null, tail = [], sinceWall = 99, started = false, danced = 0;   // no walls in the first two phrases
     let canStep = false;                          // a step unit may go in the next phrase
     const wallsK = freq.walls / 5;
@@ -922,7 +933,8 @@
       result.finale = null; result.finaleCut = null;
       // the downbeat after the last phrase is past the song, or silent (the song stopped
       // inside the last phrase): the pose goes inside it
-      if (phrases.length && (cursor > endBeat || countSilent(cursor / k))) {
+      if (!finaleOn) { /* no set pose at the end: the song ends on the last phrase */ }
+      else if (phrases.length && (cursor > endBeat || countSilent(cursor / k))) {
         const f = finaleInside(out);
         if (f) { steps = f.steps; result.finale = f.name; result.finaleCut = { pi: phrases.length - 1, si: f.si }; }
       } else if (phrases.length) {
