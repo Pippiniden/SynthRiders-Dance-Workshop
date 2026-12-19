@@ -218,6 +218,7 @@
     $('#bpm').value = project.bpm; $('#offset').value = (+project.offset).toFixed(3);
     $('#songSec').hidden = $('#editSec').hidden = false;
     $('#openSec').open = false;
+    document.body.classList.add('opened');
     P.cursor = 0;
     ed.scroll = Math.max(0, project.offset * project.bpm / 60 - 2);
     setStatus(note || '開きました。');
@@ -455,10 +456,11 @@
   };
   function renderInspector() {
     if ($('#insFit').checked) renderPalette();
+    renderRange();       // the copy / delete buttons follow the selection too
     const box = $('#insp');
     const it = ed.sel && findItem(ed.sel);
     if (!it) {
-      box.innerHTML = '<p class="hint">タイムラインのパーツかノーツを押すと、ここで直せます。<br>パーツは左右逆・起点から・長さ・大きさを変えられます。「ばらす」とノーツ1つずつになり、正面の画面でドラッグして動かせます。<br>正面の画面の「右手を置く」などで、再生位置にノーツを置けます。</p>';
+      box.innerHTML = '<p class="hint">タイムラインのパーツかノーツを押すと、ここで直せます。<br>パーツは左右逆・起点から・長さ・大きさを変えられます。「ばらす」とノーツ1つずつになり、正面の画面でドラッグして動かせます。<br>正面の画面の下で「右手」などを選んで画面を押すと、再生位置にノーツを置けます。</p>';
       return;
     }
     if (it.type === 'obj') {
@@ -896,7 +898,7 @@
         : '目盛りの上をドラッグすると範囲を選べます（ダブルクリックで8カウント）。';
     document.querySelectorAll('[data-r]').forEach((b) => {
       const a = b.dataset.r;
-      b.disabled = a.startsWith('paste') ? !ed.clip : !ed.range && !(a !== 'del' && ed.sel);
+      b.disabled = a.startsWith('paste') ? !ed.clip : !ed.range && !ed.sel;
     });
   }
   // what to copy: the range, else the selected item
@@ -940,7 +942,7 @@
     if (a === 'cut') copyRange(true);
     if (a === 'paste') pasteClip(false);
     if (a === 'pasteMirror') pasteClip(true);
-    if (a === 'del') deleteRange();
+    if (a === 'del') { if (ed.sel) removeSel(); else deleteRange(); }
   }));
 
   // ---- the front view: choose, move and place notes --------------------------------------

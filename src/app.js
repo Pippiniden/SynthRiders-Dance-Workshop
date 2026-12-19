@@ -198,7 +198,14 @@
   $('#btnSeed').addEventListener('click', () => { state.seed++; state.edits = {}; $('#seedOut').textContent = state.seed; schedule(); });
 
   // ---- loading -----------------------------------------------------------------------
-  const setStatus = (text, p) => { $('#status').textContent = text; if (p != null) $('#prog').style.width = `${(p * 100).toFixed(1)}%`; };
+  const setStatus = (text, p) => {
+    $('#status').textContent = text; $('#dockStatus').textContent = text;
+    if (p != null) $('#prog').style.width = `${(p * 100).toFixed(1)}%`;
+  };
+  // the bar at the bottom: the state of the map and the main actions, wherever the page is scrolled
+  $('#dockResult').addEventListener('click', () => $('#resultSec').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  $('#dockExport').addEventListener('click', () => $('#btnExport').click());
+  $('#dockEditor').addEventListener('click', () => $('#btnEditor').click());
   $('#file').addEventListener('change', async (e) => {
     const f = e.target.files[0];
     if (f) await load(await f.arrayBuffer(), f.name);
@@ -229,7 +236,8 @@
     state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto' };
     $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto';
     renderCandidates();
-    $('#tempoSec').hidden = $('#settingsSec').hidden = $('#resultSec').hidden = false;
+    $('#tempoSec').hidden = $('#settingsSec').hidden = $('#resultSec').hidden = $('#exportSec').hidden = $('#dock').hidden = false;
+    document.body.classList.add('docked');
     setStatus('解析しました。', 1);
     onTempoChange();
   }
@@ -453,6 +461,7 @@
     }
     $('#btnExport').disabled = !Object.keys(state.results).length;
     $('#btnEditor').disabled = !Object.keys(state.results).length;
+    $('#dockExport').disabled = $('#btnExport').disabled; $('#dockEditor').disabled = $('#btnEditor').disabled;
   }
 
   const secOfBeat = (b) => state.grid.offset + b * 60 / state.grid.bpm;

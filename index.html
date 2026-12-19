@@ -84,7 +84,20 @@
   .moves .cnt { font-size: 12px; color: var(--muted); min-width: 1.6em; text-align: right; }
   .reach select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  @media (max-width: 820px) { .result { grid-template-columns: 1fr; } #view { max-width: 360px; } }
+  .spacer { flex: 1 1 auto; }
+  details.grp { border-top: 1px solid var(--line); padding: 8px 0 4px; }
+  details.grp:first-of-type { border-top: 0; }
+  details.grp > summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  details.grp:not([open]) > summary { margin-bottom: 0; }
+  details.help { margin: 4px 0 6px; }
+  details.help > summary { cursor: pointer; color: var(--muted); font-size: 12px; width: max-content; }
+  details.help > summary:hover { color: var(--accent); }
+  details.help p { margin: 4px 0; }
+  #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; padding: 8px max(16px, calc((100% - 1100px) / 2 + 24px)); background: rgba(255,255,255,.96); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px rgba(0,0,0,.05); }
+  #dock[hidden] { display: none; }
+  #dockStatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  body.docked main { padding-bottom: 80px; }
+  @media (max-width: 820px) { .result { grid-template-columns: 1fr; } #view { max-width: 360px; } #dock button#dockResult { display: none; } }
 </style>
 </head>
 <body>
@@ -115,32 +128,93 @@
         <select id="downbeat"><option value="auto">自動</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
       <label class="field"><span class="top">無音とみなす音量 <output id="silenceOut"></output></span><input type="range" id="silence" min="-48" max="-16" step="2" value="-32"></label>
     </div>
-    <p class="hint" style="margin:6px 0 0"><span id="soundSpan"></span> 無音の所（下の帯の灰色）には振りを入れません。曲の終わりの静かな所まで振りが入るときは、「無音とみなす音量」を右に動かします。</p>
+    <p class="hint" style="margin:6px 0 0"><span id="soundSpan"></span> 無音の所（できた譜面の帯の灰色）には振りを入れません。曲の終わりの静かな所まで振りが入るときは、右に動かします。</p>
     <div class="row" style="margin-top:10px">
       <button id="btnClick">クリック音で確かめる</button>
       <span class="hint">曲に合わせてクリック音が鳴ります（聞き取りやすいよう、その間は曲の音を小さくします）。ずれていたら「拍のずれ」で合わせてください。</span>
     </div>
   </section>
 
+  <section id="resultSec" hidden>
+    <h2><span class="n">3</span>できた譜面</h2>
+    <div class="tabs" id="tabs"></div>
+    <canvas id="strip" height="54"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--quiet)"></i>静か</span><span><i style="background:var(--normal)"></i>普通</span>
+      <span><i style="background:var(--loud)"></i>盛り上がり</span><span><i style="background:var(--copy)"></i>くり返し（前と同じ振り）</span>
+      <span><i style="background:var(--wall)"></i>壁</span><span><i style="background:var(--rest)"></i>休み</span><span><i style="background:rgba(120,120,120,.55);height:5px"></i>無音（振りを入れない）</span>
+    </div>
+    <div class="row" style="margin:12px 0">
+      <button id="btnPlay">再生</button>
+      <span id="clock" class="hint">0:00</span>
+      <span id="stats" class="stats"></span>
+      <span class="spacer"></span>
+      <span class="hint">パターン <b id="seedOut">1</b></span>
+      <button id="btnSeed" title="同じ設定で、動きの選び方だけを変えます">別のパターンにする</button>
+    </div>
+    <div class="result">
+      <div>
+        <div class="table"><table><thead><tr><th>時刻</th><th>区間</th><th>動き（押すと入れ替え）</th></tr></thead><tbody id="rows"></tbody></table></div>
+        <ul id="msgs" class="msgs"></ul>
+      </div>
+      <div>
+        <canvas id="view" width="640" height="640"></canvas>
+        <div class="hint" style="margin-top:4px">正面から見たノーツ。<span style="color:var(--right)">●右手</span> <span style="color:var(--left)">●左手</span> <span style="color:var(--both)">●両手</span>、点線の円は頭の位置。
+          <label><input type="checkbox" id="mannequin" checked> マネキン</label>（腕が届かない所は赤い点線）</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="exportSec" hidden>
+    <h2><span class="n">4</span>書き出す</h2>
+    <div class="grid">
+      <label class="field"><span class="top">曲名</span><input type="text" id="title"></label>
+      <label class="field"><span class="top">アーティスト</span><input type="text" id="artist"></label>
+      <label class="field"><span class="top">譜面作者</span><input type="text" id="mapper" value="SynthRiders Dance Workshop"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <img id="coverImg" alt="ジャケット">
+      <div style="display:grid; gap:6px; flex:1 1 220px; min-width:0">
+        <span class="hint" id="coverInfo"></span>
+        <div class="row" style="gap:8px">
+          <label class="chip">別の画像にする <input type="file" id="coverFile" accept="image/*" style="display:none"></label>
+          <button id="btnCoverSong" hidden>曲のジャケットに戻す</button>
+          <button id="btnCoverDrawn">曲名の画像にする</button>
+        </div>
+      </div>
+    </div>
+    <p class="hint" id="asciiWarn" style="color:#b3261e" hidden>Synth Riders は日本語をほとんど表示できず、【】などの記号は文字化けします。曲名・アーティスト・譜面作者は英語（半角の英数字）にしてください。</p>
+    <div class="row" style="margin-top:14px">
+      <button id="btnExport" class="primary">.synth を書き出す</button>
+      <span class="hint">チェックした難易度をすべて1つのファイルに入れます。</span>
+      <button id="btnEditor" title="今の譜面を、パーツのまとまりのままエディタ（別のタブ）で開きます">エディタで開く</button>
+      <span class="hint">パーツを1つずつ入れ替えたり、ノーツを直したりできます。</span>
+    </div>
+  </section>
+
   <section id="settingsSec" hidden>
-    <h2><span class="n">3</span>譜面の設定</h2>
-    <h3 class="sub">難易度ごとの量と速さ</h3>
+    <h2><span class="n">5</span>譜面を調整する</h2>
+    <p class="hint" style="margin:-4px 0 8px">変えるとすぐに作り直します。結果は上の「できた譜面」と、下のバーで確かめられます。</p>
+    <details class="grp" open>
+      <summary>難易度ごとの量と速さ</summary>
     <div class="table diffs">
       <table>
         <thead><tr><th>難易度</th><th>動きの間隔</th><th>最後に構え</th><th>手の速さの上限</th><th>動きの難しさ</th><th class="num">ノーツ／秒</th></tr></thead>
         <tbody id="diffRows"></tbody>
       </table>
     </div>
-    <p class="hint">動きの間隔：「1拍」は拍ごとに次の動き、「2拍」はその半分の量です。「静かな所だけ2拍」「盛り上がりだけ1拍」はその間で、曲の場所によって変えます。「盛り上がりは半拍」は盛り上がりだけ倍の速さ（1拍に2カウント）で、ほかは1拍です。「自動」は曲の速さで決めます（Easy は 110 BPM 以上で 2拍。Normal は「静かな所だけ2拍」で、165 BPM 以上は 2拍。Hard・Expert は 1拍（230 BPM 以上は 2拍）。Master は 150 BPM まで「盛り上がりは半拍」、それより速いと 1拍）。<br>
+<details class="help"><summary>説明</summary><p class="hint">動きの間隔：「1拍」は拍ごとに次の動き、「2拍」はその半分の量です。「静かな所だけ2拍」「盛り上がりだけ1拍」はその間で、曲の場所によって変えます。「盛り上がりは半拍」は盛り上がりだけ倍の速さ（1拍に2カウント）で、ほかは1拍です。「自動」は曲の速さで決めます（Easy は 110 BPM 以上で 2拍。Normal は「静かな所だけ2拍」で、165 BPM 以上は 2拍。Hard・Expert は 1拍（230 BPM 以上は 2拍）。Master は 150 BPM まで「盛り上がりは半拍」、それより速いと 1拍）。<br>
     最後に構え：8カウントのフレーズごとに、最後の数カウントは手を構えに戻して休みます。4カウントにすると動きは半分になります。<br>
     手の速さの上限：これより速い動きは使わず、動きのつなぎもこの速さに収めます。<br>
-    動きの難しさ：辞書の動きのレベル（1〜4）のどこまでを使うか。初期値は Easy 1・Normal 2・Hard 3・Expert 4・Master 4 です。</p>
+    動きの難しさ：辞書の動きのレベル（1〜4）のどこまでを使うか。初期値は Easy 1・Normal 2・Hard 3・Expert 4・Master 4 です。</p></details>
     <div class="row" style="margin-top:8px; align-items:flex-end">
       <label class="chip"><input type="checkbox" id="quietAbs">「静か」は音の大きさでも確かめる</label>
       <label class="field" style="width:260px"><span class="top">盛り上がりとの差 <output id="quietDbOut"></output></span><input type="range" id="quietDb" min="3" max="12" step="1" value="6" disabled></label>
     </div>
-    <p class="hint">静か・普通・盛り上がりは、まず曲の中で比べて決めます（一番落ち着いた4分の1が「静か」）。そのままだと、ずっと激しい曲でも一番落ち着いた所が「静か」になり、「静かな所だけ2拍」で量が半分になります。チェックを入れると、盛り上がりの所よりこの値以上小さい所だけを「静か」にします（それ以外は「普通」）。6dB は仮の値です。</p>
-    <h3 class="sub">使う動き</h3>
+<details class="help"><summary>説明</summary><p class="hint">静か・普通・盛り上がりは、まず曲の中で比べて決めます（一番落ち着いた4分の1が「静か」）。そのままだと、ずっと激しい曲でも一番落ち着いた所が「静か」になり、「静かな所だけ2拍」で量が半分になります。チェックを入れると、盛り上がりの所よりこの値以上小さい所だけを「静か」にします（それ以外は「普通」）。6dB は仮の値です。</p></details>
+    </details>
+    <details class="grp" open>
+      <summary>使う動き</summary>
     <div class="grid">
       <label class="field"><span class="top">突き出す系 <output id="f_hitOut"></output></span><input type="range" id="f_hit" min="0" max="10" step="1" value="5"></label>
       <label class="field"><span class="top">回す系 <output id="f_circleOut"></output></span><input type="range" id="f_circle" min="0" max="10" step="1" value="5"></label>
@@ -149,12 +223,15 @@
       <label class="field"><span class="top">ステップ（壁） <output id="f_wallsOut"></output></span><input type="range" id="f_walls" min="0" max="10" step="1" value="5"></label>
     </div>
     <p class="hint">出やすさを 0〜10 で。5 が今までどおり、0 にするとその種類は出ません。</p>
+    <div class="row" style="margin-top:6px"><label class="chip"><input type="checkbox" id="walls" checked>壁（ステップ）を入れる（Normal 以上）</label></div>
     <details id="moveList" class="moves">
       <summary>動きごとのオン・オフと使った回数（<span id="offCount">0</span> 個オフ）</summary>
       <div class="row" style="margin:6px 0"><button id="btnAllOn">全部オン</button><span class="hint">回数は、結果で選んでいる難易度のものです。灰色はその難易度で使えない動き（レベル・手の速さ）。✋ は片手の動き、● は黄色ノーツのある動き。</span></div>
       <div id="moves"></div>
     </details>
-    <h3 class="sub">測定の結果（遊ぶ人に合わせる）</h3>
+    </details>
+    <details class="grp">
+      <summary>遊ぶ人に合わせる（測定の結果）</summary>
     <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>をQuestで遊び、区間ごとに数えた番号を選んでください（遊び方と各段階の距離は <a href="calibration/README.md">calibration/README.md</a>）。「ファとソの間」のように段階と段階の間だったときは、その間（4.5番目など）を選べます。番号を選ぶとその値がすぐに入ります。「この結果で合わせる」を押すと、広さ・縦の広さ・高さも届く範囲に合わせて決まります。</p>
     <div class="row reach">
       <label>測った譜面 <select id="reachSource"><option value="measure">測定用の譜面（8段階）</option><option value="trial10">試作10（6段階）</option></select></label>
@@ -171,13 +248,15 @@
       <button id="btnFit">この結果で合わせる</button>
       <span class="hint" id="fitOut"></span>
     </div>
-    <p class="hint">手は肩を中心に届くので、肩の高さと届く距離から、肩の位置と腕の長さ（楽に届く半径）を出し、体を横切る側（右手で左の遠く）が遠すぎるノーツも寄せます。<span id="shoulderOut"></span><br>
-    上限の外に出るノーツは体の中心へ寄せます。両手を反対の方向へ同時に伸ばすときは体を傾けられないので、上限をこの割合まで縮めます（初期値90%）。壁で体を傾ける・しゃがむときのノーツは、体ごと動くので上限を超えても寄せません。</p>
+    <details class="help"><summary>説明</summary><p class="hint">手は肩を中心に届くので、肩の高さと届く距離から、肩の位置と腕の長さ（楽に届く半径）を出し、体を横切る側（右手で左の遠く）が遠すぎるノーツも寄せます。<span id="shoulderOut"></span><br>
+    上限の外に出るノーツは体の中心へ寄せます。両手を反対の方向へ同時に伸ばすときは体を傾けられないので、上限をこの割合まで縮めます（初期値90%）。壁で体を傾ける・しゃがむときのノーツは、体ごと動くので上限を超えても寄せません。</p></details>
     <div class="row reach">
       <label>目の高さ（<a href="calibration/eye-check.synth" download>eye-check.synth</a> の1回目の番号） <select data-reach="eye"></select></label>
     </div>
-    <p class="hint">目の位置はヘッドセットの位置なので、遊ぶ人ごとではなく、ゲームがノーツの高さをどう決めているかを一度確かめるためのものです。頭の前・目の高さのレールを避けるチェックに使います（初期値 27cm は仮の値）。</p>
-    <h3 class="sub">位置と動き方</h3>
+    <details class="help"><summary>説明</summary><p class="hint">目の位置はヘッドセットの位置なので、遊ぶ人ごとではなく、ゲームがノーツの高さをどう決めているかを一度確かめるためのものです。頭の前・目の高さのレールを避けるチェックに使います（初期値 27cm は仮の値）。</p></details>
+    </details>
+    <details class="grp">
+      <summary>位置と動き方（広さ・高さ・届く上限）</summary>
     <div class="grid">
       <label class="field"><span class="top">広さ <output id="spreadOut"></output></span><input type="range" id="spread" min="70" max="130" step="5" value="100"></label>
       <label class="field"><span class="top">縦の広さ <output id="heightOut"></output></span><input type="range" id="height" min="70" max="130" step="5" value="100"></label>
@@ -196,62 +275,16 @@
       <label class="field"><span class="top">前の動きからの距離（最低） <output id="minMoveOut"></output></span><input type="range" id="minMove" min="0" max="50" step="5" value="20"></label>
       <label class="field"><span class="top">つなぎの速さ（最高） <output id="maxSpeedOut"></output></span><input type="range" id="maxSpeed" min="2" max="6" step="0.5" value="4"></label>
     </div>
-    <div class="row" style="margin-top:12px">
-      <label class="chip"><input type="checkbox" id="walls" checked>壁（ステップ）を入れる（Normal 以上）</label>
-      <span>パターン <b id="seedOut">1</b></span>
-      <button id="btnSeed">別のパターンにする</button>
-    </div>
-    <div class="grid" style="margin-top:12px">
-      <label class="field"><span class="top">曲名</span><input type="text" id="title"></label>
-      <label class="field"><span class="top">アーティスト</span><input type="text" id="artist"></label>
-      <label class="field"><span class="top">譜面作者</span><input type="text" id="mapper" value="SynthRiders Dance Workshop"></label>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <img id="coverImg" alt="ジャケット">
-      <div style="display:grid; gap:6px; flex:1 1 220px; min-width:0">
-        <span class="hint" id="coverInfo"></span>
-        <div class="row" style="gap:8px">
-          <label class="chip">別の画像にする <input type="file" id="coverFile" accept="image/*" style="display:none"></label>
-          <button id="btnCoverSong" hidden>曲のジャケットに戻す</button>
-          <button id="btnCoverDrawn">曲名の画像にする</button>
-        </div>
-      </div>
-    </div>
-    <p class="hint" id="asciiWarn" style="color:#b3261e" hidden>Synth Riders は日本語をほとんど表示できず、【】などの記号は文字化けします。曲名・アーティスト・譜面作者は英語（半角の英数字）にしてください。</p>
-  </section>
-
-  <section id="resultSec" hidden>
-    <h2><span class="n">4</span>できた譜面</h2>
-    <div class="tabs" id="tabs"></div>
-    <canvas id="strip" height="54"></canvas>
-    <div class="legend">
-      <span><i style="background:var(--quiet)"></i>静か</span><span><i style="background:var(--normal)"></i>普通</span>
-      <span><i style="background:var(--loud)"></i>盛り上がり</span><span><i style="background:var(--copy)"></i>くり返し（前と同じ振り）</span>
-      <span><i style="background:var(--wall)"></i>壁</span><span><i style="background:var(--rest)"></i>休み</span><span><i style="background:rgba(120,120,120,.55);height:5px"></i>無音（振りを入れない）</span>
-    </div>
-    <div class="row" style="margin:12px 0">
-      <button id="btnPlay">再生</button>
-      <span id="clock" class="hint">0:00</span>
-      <span id="stats" class="stats"></span>
-    </div>
-    <div class="result">
-      <div>
-        <div class="table"><table><thead><tr><th>時刻</th><th>区間</th><th>動き（押すと入れ替え）</th></tr></thead><tbody id="rows"></tbody></table></div>
-        <ul id="msgs" class="msgs"></ul>
-      </div>
-      <div>
-        <canvas id="view" width="640" height="640"></canvas>
-        <div class="hint" style="margin-top:4px">正面から見たノーツ。<span style="color:var(--right)">●右手</span> <span style="color:var(--left)">●左手</span> <span style="color:var(--both)">●両手</span>、点線の円は頭の位置。
-          <label><input type="checkbox" id="mannequin" checked> マネキン</label>（腕が届かない所は赤い点線）</div>
-      </div>
-    </div>
-    <div class="row" style="margin-top:14px">
-      <button id="btnExport" class="primary">.synth を書き出す</button>
-      <span class="hint">チェックした難易度をすべて1つのファイルに入れます。</span>
-      <button id="btnEditor" title="今の譜面を、パーツのまとまりのままエディタ（別のタブ）で開きます">エディタで開く</button>
-    </div>
+    </details>
   </section>
 </main>
+<div id="dock" hidden>
+  <span id="dockStatus" class="hint"></span>
+  <span class="spacer"></span>
+  <button id="dockResult">できた譜面を見る</button>
+  <button id="dockEditor">エディタで開く</button>
+  <button id="dockExport" class="primary">.synth を書き出す</button>
+</div>
 
 <script src="dictionary/dance-dictionary.js"></script>
 <script src="src/synth-writer.js"></script>
