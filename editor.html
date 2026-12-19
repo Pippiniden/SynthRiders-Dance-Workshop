@@ -12,6 +12,7 @@
     --hit: #e0875a; --circle: #7fb08f; --trace: #9fb7d9; --pose: #c9a2d8; --body: #b9b3a6; --raw: #a3a8b0;
   }
   * { box-sizing: border-box; }
+  html { overflow-y: scroll; }      /* no shift when the page grows a scrollbar */
   body { margin: 0; font: 14px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--ink); background: var(--bg); }
   header { padding: 12px 18px 4px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline; }
   header h1 { margin: 0; font-size: 19px; }
@@ -53,6 +54,11 @@
   .start { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
   .start > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
   .start b { display: block; margin-bottom: 4px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 13px; margin-top: 4px; }
+  .rangebar { margin-bottom: 4px; }
+  .rangebar button { padding: 1px 8px; font-size: 12px; }
+  .msgs a { color: var(--accent); cursor: pointer; font-variant-numeric: tabular-nums; }
+  .insp input[type=number] { width: 5em; }
   @media (max-width: 1150px) { .work { grid-template-columns: 220px minmax(0, 1fr); } .side { grid-column: 1 / -1; display: grid; grid-template-columns: 320px 1fr; gap: 12px; } }
 </style>
 </head>
@@ -68,7 +74,7 @@
     <summary><h2>開く</h2><span id="status" class="hint"></span></summary>
     <div class="start">
       <div><b>自動で作った譜面</b><span class="hint">譜面工房の「エディタで開く」を押すと、ここに入ります。パーツごとのまとまりのまま直せます。</span><div class="row" style="margin-top:6px"><button id="btnResume" disabled>保存してある作業を開く</button></div></div>
-      <div><b>既にある譜面（.synth）</b><span class="hint">ノーツとレールが1つずつ入ります（どのパーツかは分からないため）。</span><div style="margin-top:6px"><input type="file" id="synthFile" accept=".synth,.zip"></div></div>
+      <div><b>既にある譜面（.synth）・作業ファイル</b><span class="hint">.synth はノーツとレールが1つずつ入ります（どのパーツかは分からないため）。「作業を保存」で作ったファイルは、パーツのまま続きから開きます。</span><div style="margin-top:6px"><input type="file" id="synthFile" accept=".synth,.zip"></div></div>
       <div><b>まっさらから</b><span class="hint">曲を選ぶと、BPM と拍の位置を曲から測ります。パーツの一覧から入れていきます。</span><div style="margin-top:6px"><input type="file" id="audioFile" accept=".ogg,.mp3,.wav,audio/*"></div></div>
     </div>
    </details>
@@ -83,6 +89,7 @@
       <label class="f">1拍目の位置（秒） <input type="number" id="offset" min="0" step="0.001"></label>
       <button id="btnMeasure" title="曲を解析して、BPM に合う拍の位置を探します">曲から測る</button>
       <button id="btnExport" class="primary">.synth を書き出す</button>
+      <button id="btnSaveWork" title="パーツのまとまり・曲・ジャケットを1つのファイルに保存します。「開く」で続きから開けます">作業を保存</button>
     </div>
     <p class="hint" style="margin:4px 0 0">BPM を変えると、ノーツは拍の上の位置を保ったまま時刻が変わります。1拍目の位置は、目盛りとパーツを入れる位置だけに効きます。</p>
   </section>
@@ -101,13 +108,20 @@
         <input type="text" id="search" placeholder="パーツを探す">
         <label class="f hint"><input type="checkbox" id="insMirror"> 左右逆で入れる</label>
         <label class="f hint"><input type="checkbox" id="insPrep"> ポーズは起点から</label>
+        <label class="f hint"><input type="checkbox" id="insFit"> すき間に入るものだけ <span id="gapInfo"></span></label>
         <div id="palList"></div>
       </div>
       <div>
         <div class="row" style="margin-bottom:6px">
           <button id="btnPlay">再生</button>
           <span id="clock" class="stats">0:00.0</span>
-          <span class="hint"><kbd>Space</kbd> 再生 ・ <kbd>Delete</kbd> 消す ・ <kbd>M</kbd> 左右逆 ・ <kbd>←</kbd><kbd>→</kbd> 動かす ・ <kbd>Ctrl</kbd>+<kbd>D</kbd> 複製 ・ ホイールで前後、<kbd>Ctrl</kbd>+ホイールで拡大</span>
+          <span class="hint"><kbd>Space</kbd> 再生 ・ <kbd>Delete</kbd> 消す ・ <kbd>M</kbd> 左右逆 ・ <kbd>←</kbd><kbd>→</kbd> 動かす（ノーツは <kbd>Shift</kbd> で上下左右） ・ <kbd>Ctrl</kbd>+<kbd>D</kbd> 複製 ・ <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> ・ ホイールで前後、<kbd>Ctrl</kbd>+ホイールで拡大</span>
+        </div>
+        <div class="row rangebar">
+          <span id="rangeInfo" class="hint">目盛りの上をドラッグすると範囲を選べます（ダブルクリックで8カウント）。</span>
+          <button data-r="copy" title="Ctrl+C">コピー</button><button data-r="cut" title="Ctrl+X">切り取り</button>
+          <button data-r="paste" title="Ctrl+V：再生位置に貼ります">貼り付け</button><button data-r="pasteMirror" title="Ctrl+Shift+V">左右逆で貼り付け</button>
+          <button data-r="del">範囲を消す</button>
         </div>
         <canvas id="timeline"></canvas>
         <canvas id="overview"></canvas>
@@ -118,6 +132,15 @@
         <div>
           <canvas id="view" width="640" height="640"></canvas>
           <label class="f hint"><input type="checkbox" id="mannequin" checked> マネキン</label>
+          <div class="tools">
+            <span class="hint">正面の画面を押すと：</span>
+            <label><input type="radio" name="tool" value="select" checked> 選ぶ・動かす</label>
+            <label><input type="radio" name="tool" value="R"> <span style="color:var(--right)">●</span>右手を置く</label>
+            <label><input type="radio" name="tool" value="L"> <span style="color:var(--left)">●</span>左手を置く</label>
+            <label><input type="radio" name="tool" value="B"> <span style="color:var(--both)">●</span>両手を置く</label>
+            <label class="hint"><input type="checkbox" id="placeNext" checked> 置いたら次へ進む</label>
+          </div>
+          <div class="row" style="margin-top:4px"><select id="wallKind"></select><button id="btnWall">再生位置に壁を置く</button></div>
         </div>
         <div class="insp" id="insp"></div>
       </div>

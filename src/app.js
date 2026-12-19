@@ -31,13 +31,13 @@
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
     f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
     f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'),
-    minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
+    silence: (v) => `最大から ${-v} dB 下`, minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
     const el = $('#' + id), out = $('#' + id + 'Out');
     const show = () => { out.textContent = sliders[id](el.value); };
     show();
-    el.addEventListener('input', () => { show(); id === 'nudge' ? onTempoChange() : schedule(); });
+    el.addEventListener('input', () => { show(); id === 'nudge' || id === 'silence' ? onTempoChange() : schedule(); });
   }
   // per-difficulty amount and speed
   const DIFF_ON = { Easy: true, Normal: true, Hard: true, Expert: false, Master: false };
@@ -256,6 +256,9 @@
     if (!state.an) return;
     const t = state.tempo;
     t.nudge = +$('#nudge').value;
+    // the sound range: no dancing before its start, after its end and in silent beats
+    state.an.snd = S.soundRange(state.an.A, +$('#silence').value);
+    $('#soundSpan').textContent = `音がある所：${mmss(state.an.snd.start)}〜${mmss(state.an.snd.end)}（曲の長さ ${mmss(state.an.buffer.duration)}）。`;
     state.grid = S.beatGrid(state.an.A, state.an.snd, t.bpm, t.phase, t.nudge, t.db === 'auto' ? null : +t.db);
     if (t.db === 'auto') $('#downbeat').options[0].textContent = `自動（${state.grid.downbeat + 1}）`;
     if (clickOn) startClicks();
@@ -527,6 +530,7 @@
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
     for (const n of r.notes) add(n, 'warn');
     if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
+    if (r.comp.stats.silenced) add(`曲の無音の所に当たる動き ${r.comp.stats.silenced} 個を休みにしました。`);
     { const cs = r.comp.stats;
       add(`「静か」の区間：${cs.quiet} / ${cs.slots}` + (cs.quietDb
         ? (cs.quietLifted ? `（盛り上がりより ${cs.quietDb}dB 以上小さくない ${cs.quietLifted} 区間を「普通」にしました）` : `（盛り上がりより ${cs.quietDb}dB 以上小さい所だけ）`)
@@ -569,6 +573,11 @@
       g.fillStyle = cssVar(COLORS[ph.label] || '--rest');
       g.fillRect(x(a) + 0.5, 8, Math.max(1, x(b) - x(a) - 1), h - 16);
     }
+    // silent beats (no dancing there): grey, and after the end of the sound
+    const gr = state.grid, sp = 60 / gr.bpm;
+    g.fillStyle = 'rgba(120,120,120,.55)';
+    for (let b = 0; b < gr.F.K; b++) if (gr.F.silent[b]) g.fillRect(x(gr.offset + b * sp), h - 8, Math.max(1, x(sp) + 0.5), 6);
+    if (state.an.snd.end < dur) g.fillRect(x(state.an.snd.end), h - 8, w - x(state.an.snd.end), 6);
     g.fillStyle = cssVar('--ink');
     for (const o of r.objects) if (o.wall) g.fillRect(x(o.tick / 64 * 60 / state.grid.bpm) - 0.5, 2, 1.5, 6);
     const t = songTime();

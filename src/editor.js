@@ -11,6 +11,8 @@
  *   tick, its counts k beats long) | { id, type: 'obj', obj } (a writer object as it is).
  * The song's audio is kept apart: { name, ext, bytes, rate, channels }.
  * Times are 1/64-beat ticks from the start of the audio, at the project's BPM.
+ * The work file (作業を保存): a zip of dance-project.json (the project, the cover in base64,
+ * audio: { name, ext, rate, channels, file }) and the song.
  */
 (function () {
   'use strict';
@@ -29,7 +31,11 @@
     px: 48, scroll: 0,                    // timeline: pixels per beat, first beat shown
     cache: null,                          // per difficulty: the expanded map (see compute)
     undo: [], redo: [], nextId: 1,
+    range: null,                          // { a, b } ticks: chosen on the ruler
+    clip: null,                           // { len, items }: copied, ticks from 0
   };
+  const HAND = { R: '右手', L: '左手', B: '両手' };
+  const clone = (x) => JSON.parse(JSON.stringify(x));
 
   // ---- the steps -----------------------------------------------------------------------
   const beatsOf = (st) => st.rest || (st.move ? D.moveIndex[st.move].beats * (st.stretch || 1)
@@ -102,9 +108,52 @@
     }
     for (const it of x.items) if (it.type === 'obj') { objects.push(it.obj); owner.set(it.obj, it); }
     const res = { objects, owner, pulled, view: V.prepare(objects, ed.project.bpm), problems: L.checkWalls(objects) };
+    res.checks = checksOf(res, scale, x.k);
     ed.cache = ed.cache || {};
     ed.cache[d] = res;
     return res;
+  }
+  /*
+   * Checks of a map, each at a note: between two parts (or notes of their own) the main tool's
+   * rules (hand speed up to 4 m/s, not the same spot twice in a row), and anywhere: notes in
+   * front of the face, the two hands closer than a grid unit at the same time, notes of their
+   * own out of the arms' reach. Inside a part the dictionary's own checks hold.
+   * -> [{ tick, kind, text, o }]
+   */
+  const STEP_SPEED = 4;                    // m/s, the main tool's つなぎの速さ default
+  const BOTH_GAP = 0.35;
+  function checksOf(c, scale, k) {
+    const out = [], head = L.headOf(scale), lim = ed.project.limits;
+    const add = (o, kind, text) => out.push({ tick: o.head.tick, kind, text, o });
+    const notes = c.objects.filter((o) => !o.wall);
+    const sameSpot = 0.3;                  // grid units, as the composer's transition()
+    for (const h of ['R', 'L']) {
+      const seq = [];
+      for (const o of notes) {
+        if (o.hand !== h && o.hand !== 'B') continue;
+        const off = o.hand === 'B' ? (h === 'R' ? BOTH_GAP : -BOTH_GAP) : 0, e = o.nodes ? o.nodes[o.nodes.length - 1] : o.head;
+        seq.push({ o, t0: o.head.tick, x0: o.head.x + off, y0: o.head.y, t1: e.tick, x1: e.x + off, y1: e.y });
+      }
+      seq.sort((a, b) => a.t0 - b.t0);
+      for (let i = 1; i < seq.length; i++) {
+        const a = seq[i - 1], b = seq[i], ia = c.owner.get(a.o), ib = c.owner.get(b.o);
+        if (ia === ib && ib.type === 'part') continue;
+        const dist = Math.hypot(b.x0 - a.x1, b.y0 - a.y1), dt = secOf(b.t0 - a.t1);
+        if (dt <= 1e-6) { if (b.t0 < a.t1 - 1e-6 || dist > 0.5) add(b.o, 'overlap', `${HAND[h]}のノーツが同時か、レールの途中にあります`); continue; }
+        const v = dist * W.GRID_M / dt;
+        if (v > STEP_SPEED) add(b.o, 'fast', `${HAND[h]}の移りが速すぎます（${v.toFixed(1)} m/秒）`);
+        // (a rail's end may be gone on from within a count: the next head marks where it ends)
+        else if (dist < sameSpot && !(a.o.nodes && (b.t0 - a.t1) <= k * TPB + 1e-6)) add(b.o, 'same', `${HAND[h]}が同じ場所を続けて叩きます`);
+      }
+    }
+    const byTick = new Map();
+    for (const o of notes) {
+      if (Math.hypot(o.head.x - head.x, o.head.y - head.y) < head.r) add(o, 'head', '顔の前にノーツがあります');
+      if (c.owner.get(o).type === 'obj' && L.armFactor(o.head.x, o.head.y, o.hand, lim) < 0.999) add(o, 'reach', `${HAND[o.hand]}が届かない所です`);
+      if (o.hand !== 'B') { const k = o.head.tick, m = byTick.get(k) || {}; m[o.hand] = o; byTick.set(k, m); }
+    }
+    for (const m of byTick.values()) if (m.R && m.L && Math.hypot(m.R.head.x - m.L.head.x, m.R.head.y - m.L.head.y) < 1) add(m.L, 'gap', '右手と左手が近すぎます');
+    return out.sort((a, b) => a.tick - b.tick);
   }
   const tickOfObj = (o) => (o.wall ? o.tick : o.head.tick);
   const endOfObj = (o) => (o.wall ? o.tick : o.nodes ? o.nodes[o.nodes.length - 1].tick : o.head.tick);
@@ -132,7 +181,7 @@
   let saveTimer = 0;
   function changed() {
     ed.cache = null;
-    renderTabs(); renderInspector(); drawAll();
+    renderTabs(); renderInspector(); renderRange(); drawAll();
     $('#btnUndo').disabled = !ed.undo.length; $('#btnRedo').disabled = !ed.redo.length;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 600);
@@ -192,7 +241,12 @@
     if (!f) return;
     setStatus('読み込んでいます…');
     let map;
-    try { map = await R.read(new Uint8Array(await f.arrayBuffer())); } catch (err) { setStatus(`読み込めませんでした（${err.message}）。`); return; }
+    try {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const files = await R.unzip(bytes);
+      if (files[WORK_FILE]) { await openWork(files, f.name); return; }
+      map = await R.read(bytes);
+    } catch (err) { setStatus(`読み込めませんでした（${err.message}）。`); return; }
     const diffs = emptyDiffs(1);
     for (const d of Object.keys(map.difficulties)) {
       if (!diffs[d]) continue;
@@ -233,6 +287,37 @@
     const info = ext === 'ogg' ? audioInfo(new Uint8Array(bytes)) : { rate: an.buffer.sampleRate, channels: Math.min(2, an.buffer.numberOfChannels) };
     await open(project, Object.assign({ name: f.name, ext, bytes }, info), `${f.name} を開きました（BPM ${c.bpm}）。左の一覧からパーツを入れてください。`);
   });
+
+  // ---- the work file: the project (parts as parts), the song and the cover in one zip -----
+  const WORK_FILE = 'dance-project.json';
+  const bytesOf = (b) => (b instanceof Uint8Array ? b : new Uint8Array(b));
+  function download(bytes, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    a.download = name.replace(/[\\/:*?"<>|]/g, '_');
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return a.download;
+  }
+  $('#btnSaveWork').addEventListener('click', () => {
+    if (!ed.project) return;
+    const p = ed.project, a = ed.audio;
+    const proj = clone(Object.assign({}, p, { cover: null, handoff: undefined }));
+    proj.cover = p.cover ? { mime: p.cover.mime, base64: base64(bytesOf(p.cover.bytes)) } : null;
+    proj.audio = a ? { name: a.name, ext: a.ext, rate: a.rate || null, channels: a.channels || null, file: `song.${a.ext}` } : null;
+    const files = [{ name: WORK_FILE, data: new TextEncoder().encode(JSON.stringify(proj)) }];
+    if (a) files.push({ name: `song.${a.ext}`, data: bytesOf(a.bytes) });
+    const name = download(W.makeZip(files), `${(p.title || '').trim() || 'dance'}.dance-work.zip`);
+    setStatus(`${name} に保存しました。「開く」の「作業ファイル」で続きから開けます。`);
+  });
+  async function openWork(files, fname) {
+    const proj = JSON.parse(new TextDecoder().decode(files[WORK_FILE]));
+    const am = proj.audio, ab = am && files[am.file];
+    delete proj.audio;
+    proj.cover = proj.cover ? { mime: proj.cover.mime, bytes: Uint8Array.from(atob(proj.cover.base64), (ch) => ch.charCodeAt(0)) } : null;
+    const audio = ab ? { name: am.name, ext: am.ext, rate: am.rate, channels: am.channels, bytes: ab.buffer.slice(ab.byteOffset, ab.byteOffset + ab.byteLength) } : null;
+    await open(proj, audio, `${fname} を開きました（作業ファイル）。` + (am && !ab ? '曲が入っていません。' : ''));
+  }
 
   // sample rate / channels of an Ogg Vorbis / Opus file (else null: taken from the decoded audio)
   function audioInfo(b) {
@@ -300,8 +385,15 @@
     const q = $('#search').value.trim();
     const box = $('#palList'); box.innerHTML = '';
     const hit = (name, id) => !q || name.includes(q) || id.includes(q);
+    // "fits the gap": counts from where a part goes to the next part
+    let gap = Infinity;
+    if ($('#insFit').checked && ed.project) {
+      const at = insertAt(), next = dd().items.filter((it) => it.type === 'part' && it.tick >= at - 0.5).map((it) => it.tick);
+      if (next.length) gap = (Math.min(...next) - at) / (dd().k * TPB);
+      $('#gapInfo').textContent = gap === Infinity ? '（後ろは空き）' : `（${Math.round(gap * 100) / 100}カウント）`;
+    } else $('#gapInfo').textContent = '';
     const add = (title, list) => {
-      const shown = list.filter((x) => hit(x.name, x.id));
+      const shown = list.filter((x) => hit(x.name, x.id) && x.counts() <= gap + 1e-6);
       if (!shown.length) return;
       const g = document.createElement('div'); g.className = 'grp';
       g.innerHTML = `<b>${title}</b>`;
@@ -316,23 +408,23 @@
     };
     for (const grp of D.groups) {
       add(grp.name, D.moves.filter((m) => m.group === grp.id).map((m) => ({
-        id: m.id, name: m.name, extra: D.previewOnly(m) ? '（試作）' : '', len: `${m.beats}カウント`, desc: m.desc,
+        id: m.id, name: m.name, extra: D.previewOnly(m) ? '（試作）' : '', len: `${m.beats}カウント`, desc: m.desc, counts: () => m.beats,
         step: () => ({ move: m.id, mirror: $('#insMirror').checked || undefined }),
       })));
     }
     add('ポーズ', D.poses.map((p) => ({
-      id: p.id, name: p.name, len: '1カウント', desc: p.desc,
+      id: p.id, name: p.name, len: '1カウント', desc: p.desc, counts: () => ($('#insPrep').checked && p.prep ? 2 : 1),
       step: () => {
         const prep = $('#insPrep').checked && !!p.prep;
         return { pose: p.id, beats: prep ? 2 : 1, prep: prep || undefined, mirror: $('#insMirror').checked || undefined };
       },
     })));
     add('ステップ（壁）', D.body.map((b) => ({
-      id: b.id, name: b.name, len: '2カウント', desc: b.desc,
+      id: b.id, name: b.name, len: '2カウント', desc: b.desc, counts: () => 2,
       step: () => ({ body: b.id, beats: 2, mirror: $('#insMirror').checked || undefined }),
     })));
   }
-  $('#search').addEventListener('input', renderPalette);
+  for (const q of ['#search', '#insFit', '#insPrep']) $(q).addEventListener(q === '#search' ? 'input' : 'change', renderPalette);
 
   // where a new part goes: after the selected part, else at the play position (on the count grid)
   function snapTick(tick, k) {
@@ -341,10 +433,13 @@
     const unit = sn * k * TPB, o = offsetTick();
     return Math.round(o + Math.round((tick - o) / unit) * unit);
   }
+  function insertAt() {
+    const k = dd().k, sel = ed.sel && findItem(ed.sel);
+    return sel ? (sel.type === 'part' ? sel.tick + partTicks(sel) : endOfObj(sel.obj) + k * TPB) : snapTick(tickOfSec(songTime()), k);
+  }
   function insert(step) {
     const k = dd().k;
-    const sel = ed.sel && findItem(ed.sel);
-    const tick = sel ? (sel.type === 'part' ? sel.tick + partTicks(sel) : endOfObj(sel.obj) + k * TPB) : snapTick(tickOfSec(songTime()), k);
+    const tick = insertAt();
     const it = { id: newId(), type: 'part', tick: Math.max(0, tick), k, step: JSON.parse(JSON.stringify(step)) };
     edit(() => { dd().items.push(it); ed.sel = it.id; });
     P.cursor = secOf(it.tick + partTicks(it));
@@ -359,18 +454,25 @@
     return `${phrase + 1}-${Math.abs(n - Math.round(n)) < 1e-3 ? Math.round(n) + 1 : (n + 1).toFixed(2)}`;
   };
   function renderInspector() {
+    if ($('#insFit').checked) renderPalette();
     const box = $('#insp');
     const it = ed.sel && findItem(ed.sel);
     if (!it) {
-      box.innerHTML = '<p class="hint">タイムラインのパーツかノーツを押すと、ここで直せます。<br>左右逆・起点から・長さ・大きさを変えたり、パーツを「ばらす」とノーツ1つずつになります（ばらしたノーツの位置を動かすのは次の段階で作ります）。</p>';
+      box.innerHTML = '<p class="hint">タイムラインのパーツかノーツを押すと、ここで直せます。<br>パーツは左右逆・起点から・長さ・大きさを変えられます。「ばらす」とノーツ1つずつになり、正面の画面でドラッグして動かせます。<br>正面の画面の「右手を置く」などで、再生位置にノーツを置けます。</p>';
       return;
     }
     if (it.type === 'obj') {
       const o = it.obj;
       const kind = o.wall ? `壁（${V.WALL_NAMES[o.wall] || o.wall}）` : `${{ R: '右手', L: '左手', B: '両手' }[o.hand]}の${o.nodes ? 'レール' : 'ノーツ'}`;
-      box.innerHTML = `<div class="name">${kind}</div><div class="row hint">${mmss(secOf(tickOfObj(o)), 2)}（${countLabel(tickOfObj(o))}カウント目）` +
-        (o.wall ? '' : `・横 ${(o.head.x * W.GRID_M * 100).toFixed(0)}cm・縦 ${(o.head.y * W.GRID_M * 100).toFixed(0)}cm`) + '</div>' +
-        '<div class="row"><button data-a="del">消す</button></div>';
+      const cmOf = (g) => Math.round(g * W.GRID_M * 100);
+      box.innerHTML = `<div class="name">${kind}</div><div class="row hint">${mmss(secOf(tickOfObj(o)), 2)}（${countLabel(tickOfObj(o))}カウント目）</div>` +
+        (o.wall
+          ? `<div class="row"><label class="f">種類 <select data-a="wall">${Object.keys(W.SLIDE_TYPES).concat(['crouch']).map((w) => `<option value="${w}"${w === o.wall ? ' selected' : ''}>${V.WALL_NAMES[w] || w}</option>`).join('')}</select></label></div>`
+          : `<div class="row"><label class="f">手 <select data-a="hand">${['R', 'L', 'B'].map((h) => `<option value="${h}"${h === o.hand ? ' selected' : ''}>${HAND[h]}</option>`).join('')}</select></label></div>` +
+            `<div class="row"><label class="f">横 <input type="number" step="1" data-a="x" value="${cmOf(o.head.x)}">cm</label><label class="f">縦 <input type="number" step="1" data-a="y" value="${cmOf(o.head.y)}">cm</label></div>` +
+            `<div class="row">${o.nodes ? '<button data-a="unrail" title="頭と終わりの2つのノーツにします">レールを切る</button>' : '<button data-a="rail" title="次の同じ手のノーツまでをレールでつなぎます">次のノーツとレールにする</button>'}</div>` +
+            '<p class="hint" style="margin:2px 0">正面の画面でドラッグして動かせます（<kbd>Alt</kbd> を押しながらで細かく）。</p>') +
+        '<div class="row"><button data-a="dup">複製</button><button data-a="del">消す</button></div>';
     } else {
       const st = it.step, pose = st.pose && D.poseIndex[st.pose];
       const lens = st.move ? [1, 2].map((s) => [s, `${D.moveIndex[st.move].beats * s}カウント${s === 2 ? '（ゆっくり）' : ''}`])
@@ -390,6 +492,20 @@
         if (a === 'del') return removeSel();
         if (a === 'dup') return duplicateSel();
         if (a === 'explode') return explodeSel();
+        if (a === 'rail') return railSel();
+        if (a === 'unrail') return unrailSel();
+        if (it.type === 'obj') {
+          return edit(() => {
+            const o = it.obj;
+            if (a === 'wall') o.wall = el.value;
+            if (a === 'hand') o.hand = el.value;
+            if (a === 'x' || a === 'y') {
+              const g = (+el.value || 0) / (W.GRID_M * 100), d = g - o.head[a];
+              o.head[a] = g;
+              if (o.nodes) for (const n of o.nodes) n[a] += d;
+            }
+          });
+        }
         edit(() => {
           const st = it.step;
           if (a === 'mirror') { if (el.checked) st.mirror = true; else delete st.mirror; }
@@ -439,11 +555,40 @@
     if (!it) return;
     edit(() => {
       if (it.type === 'part') { if (it.step.mirror) delete it.step.mirror; else it.step.mirror = true; return; }
-      const o = it.obj;
-      if (o.wall) { o.wall = { right: 'left', left: 'right', angle_right: 'angle_left', angle_left: 'angle_right' }[o.wall] || o.wall; return; }
-      o.hand = { R: 'L', L: 'R', B: 'B' }[o.hand];
-      o.head.x = -o.head.x;
-      if (o.nodes) for (const n of o.nodes) n.x = -n.x;
+      mirrorObj(it.obj);
+    });
+  }
+  function mirrorObj(o) {
+    if (o.wall) { o.wall = { right: 'left', left: 'right', angle_right: 'angle_left', angle_left: 'angle_right' }[o.wall] || o.wall; return; }
+    o.hand = { R: 'L', L: 'R', B: 'B' }[o.hand];
+    o.head.x = -o.head.x;
+    if (o.nodes) for (const n of o.nodes) n.x = -n.x;
+  }
+  // a note and the next note of the same hand -> one rail between them (nodes every 1/4 beat)
+  function railSel() {
+    const it = ed.sel && findItem(ed.sel);
+    if (!it || it.type !== 'obj' || it.obj.wall || it.obj.nodes) return;
+    const o = it.obj;
+    const next = dd().items.filter((x) => x.type === 'obj' && !x.obj.wall && x.obj.hand === o.hand && x.obj.head.tick > o.head.tick)
+      .sort((a, b) => a.obj.head.tick - b.obj.head.tick)[0];
+    if (!next) { setStatus(`後ろに${HAND[o.hand]}のばらのノーツがありません（パーツのノーツは「ばらす」とつなげられます）。`); return; }
+    edit(() => {
+      const a = o.head, mid = next.obj.head;
+      const nodes = [], span = mid.tick - a.tick;
+      for (let t = a.tick + 16; t < mid.tick; t += 16) { const u = (t - a.tick) / span; nodes.push({ tick: t, x: a.x + (mid.x - a.x) * u, y: a.y + (mid.y - a.y) * u }); }
+      nodes.push({ tick: mid.tick, x: mid.x, y: mid.y });
+      if (next.obj.nodes) nodes.push(...clone(next.obj.nodes));
+      o.nodes = nodes;
+      dd().items = dd().items.filter((x) => x !== next);
+    });
+  }
+  function unrailSel() {
+    const it = ed.sel && findItem(ed.sel);
+    if (!it || it.type !== 'obj' || !it.obj.nodes) return;
+    edit(() => {
+      const e = it.obj.nodes[it.obj.nodes.length - 1];
+      it.obj.nodes = null;
+      dd().items.push({ id: newId(), type: 'obj', obj: { hand: it.obj.hand, head: { tick: e.tick, x: e.x, y: e.y }, nodes: null } });
     });
   }
   function nudgeSel(dir) {
@@ -557,6 +702,20 @@
       g.globalAlpha = 1;
       if (on) { g.strokeStyle = cssVar('--accent'); g.lineWidth = 2; g.beginPath(); g.arc(tlX(t0), yIn(ln, ob.head.y), 7.5, 0, Math.PI * 2); g.stroke(); }
     }
+    // checks: a red mark above the note's lane
+    g.fillStyle = '#d93025';
+    for (const ck of c.checks) {
+      const x = tlX(ck.tick);
+      if (x < -6 || x > w + 6) continue;
+      const ln = ck.o.hand === 'L' ? 'L' : ck.o.hand === 'B' ? 'B' : 'R', y = LANES[ln][0] + 1;
+      g.beginPath(); g.moveTo(x - 4, y); g.lineTo(x + 4, y); g.lineTo(x, y + 6); g.closePath(); g.fill();
+    }
+    // the chosen range
+    if (ed.range) {
+      const xa = tlX(ed.range.a), xb = tlX(ed.range.b);
+      g.fillStyle = 'rgba(194,65,12,.12)'; g.fillRect(xa, 0, xb - xa, H);
+      g.fillStyle = cssVar('--accent'); g.fillRect(xa, 0, xb - xa, 4);
+    }
     // the play position
     const xc = tlX(tickOfSec(songTime()));
     g.fillStyle = cssVar('--accent'); g.fillRect(xc - 1, 0, 2, H);
@@ -597,8 +756,21 @@
     if (over.length) msgs.push(['warn', `重なっているパーツがあります：${over.slice(0, 5).join('、')}${over.length > 5 ? ` ほか ${over.length - 5} か所` : ''}。重なったところは両方のノーツが出ます。`]);
     if (c.pulled) msgs.push(['warn', `上限の外に出るノーツ ${c.pulled} 個を、体の中心へ寄せて書き出します。`]);
     for (const pr of c.problems || []) msgs.push(['warn', `壁のルール違反：${pr}`]);
-    $('#msgs').innerHTML = msgs.map(([cl, t]) => `<li class="${cl}">${t}</li>`).join('');
+    // the checks (red marks on the timeline): each with its time, to jump there
+    const SHOW = 8;
+    const ck = c.checks.slice(0, SHOW).map((x) => ['warn', `<a data-t="${x.tick}">${mmss(secOf(x.tick), 1)}</a> ${x.text}`]);
+    if (c.checks.length > SHOW) ck.push(['warn', `ほか ${c.checks.length - SHOW} か所（タイムラインの赤い印）`]);
+    const html = msgs.concat(ck).map(([cl, t]) => `<li class="${cl}">${t}</li>`).join('');
+    if ($('#msgs').innerHTML !== html) $('#msgs').innerHTML = html;
   }
+  $('#msgs').addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-t]');
+    if (!a) return;
+    const t = +a.dataset.t, c = compute(ed.diff), ck = c.checks.find((x) => x.tick === t);
+    if (ck) { ed.sel = c.owner.get(ck.o).id; renderInspector(); }
+    keepInView(t - TPB, t + TPB);
+    seek(secOf(t) - 0.3);
+  });
   function drawAll() { if (!ed.project) return; drawTimeline(); drawOverview(); drawFront(); drawStats(); $('#clock').textContent = mmss(songTime()); }
   $('#mannequin').addEventListener('change', drawFront);
   window.addEventListener('resize', drawAll);
@@ -630,6 +802,12 @@
   tl.addEventListener('pointerdown', (e) => {
     if (!ed.project) return;
     const r = tl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    // the ruler: drag for a range (a click moves the play position)
+    if (y < LANES.ruler[1]) {
+      tl.setPointerCapture(e.pointerId);
+      rdrag = { x0: x, a: snapTick(tlTick(x), dd().k), moved: false };
+      return;
+    }
     const h = y < LANES.parts[0] ? null : hitTest(x, y);
     if (!h) {
       ed.sel = null; seek(secOf(tlTick(x)));
@@ -643,7 +821,17 @@
     tl.setPointerCapture(e.pointerId);
     drag = { x0: x, it: h.it, base: snapshot(), orig: h.it.type === 'part' ? h.it.tick : JSON.parse(JSON.stringify(h.it.obj)), moved: false };
   });
+  let rdrag = null;
   tl.addEventListener('pointermove', (e) => {
+    if (rdrag) {
+      const x = e.clientX - tl.getBoundingClientRect().left;
+      if (!rdrag.moved && Math.abs(x - rdrag.x0) < 4) return;
+      rdrag.moved = true;
+      const b = snapTick(tlTick(x), dd().k);
+      ed.range = b === rdrag.a ? null : { a: Math.min(rdrag.a, b), b: Math.max(rdrag.a, b) };
+      renderRange(); drawAll();
+      return;
+    }
     if (!drag) return;
     const r = tl.getBoundingClientRect(), x = e.clientX - r.left;
     const dtRaw = (x - drag.x0) / ed.px * TPB;
@@ -656,10 +844,24 @@
     else { it.obj = JSON.parse(JSON.stringify(drag.orig)); moveObj(it.obj, Math.round(dt)); }
     ed.cache = null; drawAll();
   });
-  tl.addEventListener('pointerup', () => {
+  tl.addEventListener('pointerup', (e) => {
+    if (rdrag) {
+      if (!rdrag.moved) { ed.range = null; renderRange(); seek(secOf(tlTick(e.clientX - tl.getBoundingClientRect().left))); }
+      rdrag = null;
+      return;
+    }
     if (!drag) return;
     if (drag.moved) { ed.undo.push(drag.base); ed.redo = []; changed(); }
     drag = null;
+  });
+  // a double click on the ruler: the 8 counts there
+  tl.addEventListener('dblclick', (e) => {
+    const r = tl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (y >= LANES.ruler[1]) return;
+    const unit = dd().k * TPB, o = offsetTick(), c = Math.floor((tlTick(x) - o) / unit);
+    const a = Math.round(o + Math.floor(c / 8) * 8 * unit);
+    ed.range = { a, b: Math.round(a + 8 * unit) };
+    renderRange(); drawAll();
   });
   tl.addEventListener('wheel', (e) => {
     if (!ed.project) return;
@@ -681,13 +883,150 @@
     seek(s);
   });
 
+  // ---- ranges: copy, cut, paste -----------------------------------------------------------
+  const startOf = (it) => (it.type === 'part' ? it.tick : tickOfObj(it.obj));
+  const endOf = (it) => (it.type === 'part' ? it.tick + partTicks(it) : endOfObj(it.obj));
+  const itemsIn = (r) => dd().items.filter((it) => startOf(it) >= r.a - 0.5 && startOf(it) < r.b - 0.5);
+  function shiftItem(it, dt) { if (it.type === 'part') it.tick = Math.max(0, Math.round(it.tick + dt)); else moveObj(it.obj, Math.round(dt)); }
+  function renderRange() {
+    const r = ed.range;
+    $('#rangeInfo').textContent = r
+      ? `範囲：${countLabel(r.a)}〜（${Math.round((r.b - r.a) / (dd().k * TPB) * 100) / 100}カウント、${itemsIn(r).length} 個）`
+      : ed.clip ? `コピーしたもの：${ed.clip.items.length} 個（${Math.round(ed.clip.len / (dd().k * TPB) * 100) / 100}カウント）。貼り付けは再生位置に入ります。`
+        : '目盛りの上をドラッグすると範囲を選べます（ダブルクリックで8カウント）。';
+    document.querySelectorAll('[data-r]').forEach((b) => {
+      const a = b.dataset.r;
+      b.disabled = a.startsWith('paste') ? !ed.clip : !ed.range && !(a !== 'del' && ed.sel);
+    });
+  }
+  // what to copy: the range, else the selected item
+  function copySource() {
+    if (ed.range) return { from: ed.range.a, len: ed.range.b - ed.range.a, items: itemsIn(ed.range) };
+    const it = ed.sel && findItem(ed.sel);
+    return it ? { from: startOf(it), len: Math.max(dd().k * TPB, endOf(it) - startOf(it)), items: [it] } : null;
+  }
+  function copyRange(cut) {
+    const src = copySource();
+    if (!src || !src.items.length) { setStatus('コピーするものがありません。'); return; }
+    ed.clip = { len: src.len, items: src.items.map((it) => { const c = clone(it); shiftItem(c, -src.from); return c; }) };
+    if (cut) edit(() => { const gone = new Set(src.items); dd().items = dd().items.filter((x) => !gone.has(x)); ed.sel = null; });
+    setStatus(`${src.items.length} 個を${cut ? '切り取り' : 'コピー'}しました。`);
+    renderRange();
+  }
+  function pasteClip(mirror) {
+    if (!ed.clip) return;
+    const at = snapTick(tickOfSec(songTime()), dd().k);
+    const add = ed.clip.items.map((it) => {
+      const c = clone(it); c.id = newId(); shiftItem(c, at);
+      if (mirror) { if (c.type === 'part') { if (c.step.mirror) delete c.step.mirror; else c.step.mirror = true; } else mirrorObj(c.obj); }
+      return c;
+    });
+    edit(() => { dd().items.push(...add); ed.sel = null; ed.range = { a: at, b: Math.round(at + ed.clip.len) }; });
+    P.cursor = secOf(at + ed.clip.len); keepInView(at, at + ed.clip.len);
+    renderRange(); drawAll();
+    setStatus(`${add.length} 個を${mirror ? '左右逆で' : ''}貼り付けました。`);
+  }
+  function deleteRange() {
+    if (!ed.range) return removeSel();
+    const gone = new Set(itemsIn(ed.range));
+    if (!gone.size) return;
+    edit(() => { dd().items = dd().items.filter((x) => !gone.has(x)); ed.sel = null; });
+    setStatus(`範囲の ${gone.size} 個を消しました。`);
+    renderRange();
+  }
+  document.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => {
+    const a = b.dataset.r;
+    if (a === 'copy') copyRange(false);
+    if (a === 'cut') copyRange(true);
+    if (a === 'paste') pasteClip(false);
+    if (a === 'pasteMirror') pasteClip(true);
+    if (a === 'del') deleteRange();
+  }));
+
+  // ---- the front view: choose, move and place notes --------------------------------------
+  const tool = () => document.querySelector('input[name=tool]:checked').value;
+  function viewPoint(e) {
+    const r = view.getBoundingClientRect(), sc = view.width / r.width, U = view.width / 20;
+    return { x: ((e.clientX - r.left) * sc - view.width / 2) / U, y: (view.width / 2 + U - (e.clientY - r.top) * sc) / U };
+  }
+  const snapG = (v, fine) => (fine ? Math.round(v * 20) / 20 : Math.round(v * 4) / 4);
+  let vdrag = null;
+  view.addEventListener('pointerdown', (e) => {
+    if (!ed.project) return;
+    if (P.src) stopPlay();
+    const g = viewPoint(e), t = tool();
+    if (t !== 'select') { placeNote(t, snapG(g.x, e.altKey), snapG(g.y, e.altKey)); return; }
+    // the nearest note drawn now (the next moment), the selected item's first
+    const T = songTime(), c = compute(ed.diff);
+    let best = null, bd = 1.3;
+    for (const o of c.view.data) {
+      if (o.wall || o.t < T - 0.05 || o.t > T + 1.2) continue;
+      const d = Math.hypot(o.x - g.x, o.y - g.y) - (c.owner.get(o.src).id === ed.sel ? 0.3 : 0);
+      if (d < bd) { bd = d; best = o; }
+    }
+    if (!best) { ed.sel = null; renderInspector(); drawAll(); return; }
+    const it = c.owner.get(best.src);
+    ed.sel = it.id; renderInspector(); drawAll();
+    if (it.type !== 'obj') { setStatus('パーツのノーツは、右の欄の「ばらす」でノーツに分けると動かせます。'); return; }
+    view.setPointerCapture(e.pointerId);
+    vdrag = { it, g0: g, orig: clone(it.obj), base: snapshot(), moved: false };
+  });
+  view.addEventListener('pointermove', (e) => {
+    if (!vdrag) return;
+    const g = viewPoint(e), dx = g.x - vdrag.g0.x, dy = g.y - vdrag.g0.y;
+    if (!vdrag.moved && Math.hypot(dx, dy) < 0.15) return;
+    vdrag.moved = true;
+    const o = clone(vdrag.orig), nx = snapG(o.head.x + dx, e.altKey), ny = snapG(o.head.y + dy, e.altKey);
+    moveXY(o, nx - o.head.x, ny - o.head.y);
+    vdrag.it.obj = o;
+    ed.cache = null; drawAll();
+  });
+  view.addEventListener('pointerup', () => {
+    if (!vdrag) return;
+    if (vdrag.moved) { ed.undo.push(vdrag.base); ed.redo = []; changed(); }
+    vdrag = null;
+  });
+  function moveXY(o, dx, dy) {
+    o.head.x += dx; o.head.y += dy;
+    if (o.nodes) for (const n of o.nodes) { n.x += dx; n.y += dy; }
+  }
+  // a note of the hand at the play position (on the count grid)
+  function placeNote(hand, x, y) {
+    const k = dd().k, tick = snapTick(tickOfSec(songTime()), k);
+    const it = { id: newId(), type: 'obj', obj: { hand, head: { tick, x, y }, nodes: null } };
+    edit(() => { dd().items.push(it); ed.sel = it.id; });
+    if ($('#placeNext').checked) {
+      const sn = +$('#snap').value || 1;
+      P.cursor = secOf(tick + sn * k * TPB) - 0.02;
+      keepInView(tick, tick + 2 * k * TPB); drawAll();
+    }
+  }
+  $('#wallKind').innerHTML = ['crouch', 'right', 'left', 'angle_right', 'center', 'angle_left'].map((w) => `<option value="${w}">${V.WALL_NAMES[w] || w}</option>`).join('');
+  $('#btnWall').addEventListener('click', () => {
+    if (!ed.project) return;
+    const tick = snapTick(tickOfSec(songTime()), dd().k);
+    const it = { id: newId(), type: 'obj', obj: { wall: $('#wallKind').value, tick } };
+    edit(() => { dd().items.push(it); ed.sel = it.id; });
+  });
+
   document.addEventListener('keydown', (e) => {
-    if (!ed.project || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox') return;
+    if (!ed.project || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && !/checkbox|radio/.test(document.activeElement.type)) return;
     if (e.key === ' ') { e.preventDefault(); P.src ? stopPlay() : play(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? '#btnRedo' : '#btnUndo').click(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); $('#btnRedo').click(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSel(); return; }
-    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSel(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); copyRange(false); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') { e.preventDefault(); copyRange(true); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteClip(e.shiftKey); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); ed.sel ? removeSel() : deleteRange(); return; }
+    // a note of its own: Shift + arrows move it on the front (a quarter grid unit, Alt finer)
+    const selIt = ed.sel && findItem(ed.sel);
+    if (e.shiftKey && selIt && selIt.type === 'obj' && !selIt.obj.wall && /^Arrow/.test(e.key)) {
+      e.preventDefault();
+      const st = e.altKey ? 0.05 : 0.25, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, st], ArrowDown: [0, -st] }[e.key];
+      edit(() => moveXY(selIt.obj, d[0], d[1]));
+      return;
+    }
     if (e.key.toLowerCase() === 'm' && !e.ctrlKey) { mirrorSel(); return; }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
@@ -695,7 +1034,7 @@
       if (ed.sel) nudgeSel(dir);
       else seek(Math.max(0, songTime() + dir * dd().k * 60 / ed.project.bpm));
     }
-    if (e.key === 'Escape') { ed.sel = null; renderInspector(); drawAll(); }
+    if (e.key === 'Escape') { ed.sel = null; ed.range = null; renderRange(); renderInspector(); drawAll(); }
   });
 
   // ---- playback ---------------------------------------------------------------------------
@@ -716,7 +1055,7 @@
     if (P.src) { const s = P.src; P.src = null; if (!keep) P.cursor = P.ac.currentTime - P.t0; try { s.stop(); } catch (e) { /* already stopped */ } }
     $('#btnPlay').textContent = '再生';
   }
-  function seek(t) { P.cursor = Math.max(0, t); if (P.src) play(P.cursor); else drawAll(); }
+  function seek(t) { P.cursor = Math.max(0, t); if (P.src) play(P.cursor); else { if ($('#insFit').checked && !ed.sel) renderPalette(); drawAll(); } }
   $('#btnPlay').addEventListener('click', () => (P.src ? stopPlay() : play()));
   function loop() {
     cancelAnimationFrame(P.raf);
@@ -767,12 +1106,8 @@
         coverName: 'cover.png', coverBase64: base64(cover),
       };
       const zip = W.buildSynth({ meta, difficulties, audio: song.bytes, cover, durationSeconds: ed.buffer ? ed.buffer.duration : songLen() });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([zip], { type: 'application/octet-stream' }));
-      a.download = `${title.replace(/[\\/:*?"<>|]/g, '_')}.synth`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-      setStatus(`${a.download} を書き出しました（${Object.keys(difficulties).join('・')}）。`);
+      const name = download(zip, `${title}.synth`);
+      setStatus(`${name} を書き出しました（${Object.keys(difficulties).join('・')}）。`);
     } catch (err) {
       setStatus(`書き出せませんでした（${err.message}）。`);
     } finally { delete btn.dataset.busy; }

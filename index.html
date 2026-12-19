@@ -113,7 +113,9 @@
       <label class="field"><span class="top">拍のずれ <output id="nudgeOut"></output></span><input type="range" id="nudge" min="-150" max="150" step="5" value="0"></label>
       <label class="field"><span class="top">1拍目の位置</span>
         <select id="downbeat"><option value="auto">自動</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+      <label class="field"><span class="top">無音とみなす音量 <output id="silenceOut"></output></span><input type="range" id="silence" min="-48" max="-16" step="2" value="-32"></label>
     </div>
+    <p class="hint" style="margin:6px 0 0"><span id="soundSpan"></span> 無音の所（下の帯の灰色）には振りを入れません。曲の終わりの静かな所まで振りが入るときは、「無音とみなす音量」を右に動かします。</p>
     <div class="row" style="margin-top:10px">
       <button id="btnClick">クリック音で確かめる</button>
       <span class="hint">曲に合わせてクリック音が鳴ります（聞き取りやすいよう、その間は曲の音を小さくします）。ずれていたら「拍のずれ」で合わせてください。</span>
@@ -225,7 +227,7 @@
     <div class="legend">
       <span><i style="background:var(--quiet)"></i>静か</span><span><i style="background:var(--normal)"></i>普通</span>
       <span><i style="background:var(--loud)"></i>盛り上がり</span><span><i style="background:var(--copy)"></i>くり返し（前と同じ振り）</span>
-      <span><i style="background:var(--wall)"></i>壁</span><span><i style="background:var(--rest)"></i>休み</span>
+      <span><i style="background:var(--wall)"></i>壁</span><span><i style="background:var(--rest)"></i>休み</span><span><i style="background:rgba(120,120,120,.55);height:5px"></i>無音（振りを入れない）</span>
     </div>
     <div class="row" style="margin:12px 0">
       <button id="btnPlay">再生</button>
