@@ -82,52 +82,56 @@
   // ---- poses (cheer motions) ---------------------------------------------
   // A pose is hit with both hands on one count. Right-lead versions only for
   // asymmetric poses; the left-lead version is the mirror.
+  // prep (optional): the start the hands are set at a count before, as cheer sets the hands
+  // (most often in front of the chest) before hitting a pose. { R, L } like the pose itself.
+  // The hands stay apart there (a yellow note needs them open a beat before, and two notes
+  // need a hand's width between them), and it is a clear move away from the pose.
   const poses = [
     { id: 'neutral', name: '構え', source: 'cheer', level: 1,
       desc: '両手を体の前、腰より少し上に。フレーズの始まりや休みに使う。',
       R: [0.3, -0.35], L: 'mirror' },
     { id: 'high_v', name: 'ハイV', source: 'cheer', level: 1,
       desc: '両腕を斜め上に伸ばしてV字。',
-      R: [0.7, 0.9], L: 'mirror' },
+      R: [0.7, 0.9], L: 'mirror', prep: { R: [0.2, 0.0], L: 'mirror' } },
     { id: 'low_v', name: 'ローV', source: 'cheer', level: 1,
       desc: '両腕を斜め下に伸ばして逆V字。',
-      R: [0.7, -0.8], L: 'mirror' },
+      R: [0.7, -0.8], L: 'mirror', prep: { R: [0.25, 0.45], L: 'mirror' } },
     { id: 't', name: 'T', source: 'cheer', level: 1,
       desc: '両腕を真横に伸ばす。',
-      R: [1.0, 0.25], L: 'mirror' },
+      R: [1.0, 0.25], L: 'mirror', prep: { R: [0.2, 0.0], L: 'mirror' } },
     { id: 'broken_t', name: 'ブロークンT', source: 'cheer', level: 1,
       desc: '肘を曲げ、拳を肩の前に。Tの腕を半分に畳んだ形。',
-      R: [0.4, 0.25], L: 'mirror' },
+      R: [0.4, 0.25], L: 'mirror', prep: { R: [0.35, -0.5], L: 'mirror' } },
     { id: 'touchdown', name: 'タッチダウン', source: 'cheer', level: 1,
       desc: '両腕を真上に。頭の真上は避け、肩幅より少し外にしている。',
-      R: [0.3, 1.0], L: 'mirror' },
+      R: [0.3, 1.0], L: 'mirror', prep: { R: [0.25, 0.05], L: 'mirror' } },
     { id: 'low_touchdown', name: 'ロータッチダウン', source: 'cheer', level: 1,
       desc: '両腕を真下に伸ばす。',
-      R: [0.25, -1.0], L: 'mirror' },
+      R: [0.25, -1.0], L: 'mirror', prep: { R: [0.25, 0.45], L: 'mirror' } },
     { id: 'daggers', name: 'ダガー', source: 'cheer', level: 1,
       desc: '拳を胸の前に引きつける。',
-      R: [0.15, 0.2], L: 'mirror' },
+      R: [0.15, 0.2], L: 'mirror', prep: { R: [0.8, 0.25], L: 'mirror' } },
     { id: 'hips', name: '腰に手', source: 'cheer', level: 1,
       desc: '両手を腰に。',
-      R: [0.45, -0.6], L: 'mirror' },
+      R: [0.45, -0.6], L: 'mirror', prep: { R: [0.2, 0.05], L: 'mirror' } },
     { id: 'clap', name: '手拍子', source: 'cheer', level: 1,
       desc: '胸の前で両手を合わせる。両手ノーツ1つで表す。続けて使うときは間に別の位置をはさむ。',
-      B: [0, 0.0] },
+      B: [0, 0.0], prep: { R: [0.65, 0.15], L: 'mirror' } },
     { id: 'diagonal', name: 'ダイアゴナル', source: 'cheer', level: 2,
       desc: '右腕は右斜め上、左腕は左斜め下。両腕で斜めの一直線。',
-      R: [0.75, 0.85], L: [-0.75, -0.75] },
+      R: [0.75, 0.85], L: [-0.75, -0.75], prep: { R: [0.2, 0.0], L: 'mirror' } },
     { id: 'punch', name: 'パンチ', source: 'cheer', level: 2,
       desc: '右腕を真上に突き上げ、左手は腰。',
-      R: [0.3, 1.0], L: [-0.45, -0.6] },
+      R: [0.3, 1.0], L: [-0.45, -0.6], prep: { R: [0.3, 0.3], L: [-0.2, 0.0] } },
     { id: 'k', name: 'K', source: 'cheer', level: 2,
       desc: '右腕は斜め上、左腕は体の前を横切って右斜め下。アルファベットのKの形。',
-      R: [0.7, 0.9], L: [0.4, -0.7] },
+      R: [0.7, 0.9], L: [0.4, -0.7], prep: { R: [0.2, 0.0], L: 'mirror' } },
     { id: 'l', name: 'L', source: 'cheer', level: 2,
       desc: '右腕を真横、左腕を真上。',
-      R: [1.0, 0.25], L: [-0.3, 1.0] },
+      R: [1.0, 0.25], L: [-0.3, 1.0], prep: { R: [0.2, 0.0], L: 'mirror' } },
     { id: 'bow', name: '弓矢', source: 'cheer', level: 2,
       desc: '右腕を真横に伸ばし、左の拳を右肩の前に。弓を引く形。',
-      R: [1.0, 0.25], L: [0.3, 0.25] },
+      R: [1.0, 0.25], L: [0.3, 0.25], prep: { R: [0.2, 0.0], L: [-0.2, 0.0] } },
   ];
 
   // ---- moves --------------------------------------------------------------
@@ -545,10 +549,19 @@
     return { beats: move.beats, R, L, B };
   }
 
-  function resolvePose(pose, mirror = false, beats = 1) {
-    const note = (xy) => xy && notes([[0, xy[0], xy[1]]]);
-    const L = pose.L === 'mirror' ? [-pose.R[0], pose.R[1]] : pose.L;
-    return resolveMove({ beats, R: note(pose.R), L: note(L), B: note(pose.B) }, mirror);
+  // prep: the hands are set at the pose's start (pose.prep) first, and hit the pose halfway
+  // through `beats` (a 2-count pose: the start on 1, the pose on 2)
+  function resolvePose(pose, mirror = false, beats = 1, prep = false) {
+    const left = (p) => (p.L === 'mirror' ? p.R && [-p.R[0], p.R[1]] : p.L);
+    const at = prep && pose.prep ? beats / 2 : 0;
+    const pts = (xy, from) => {
+      const out = [];
+      if (from && at) out.push([0, from[0], from[1]]);
+      if (xy) out.push([at, xy[0], xy[1]]);
+      return out.length ? notes(out) : null;
+    };
+    const pr = prep && pose.prep ? { R: pose.prep.R, L: left(pose.prep) } : {};
+    return resolveMove({ beats, R: pts(pose.R, pr.R), L: pts(left(pose), pr.L), B: pts(pose.B) }, mirror);
   }
 
   const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
@@ -620,7 +633,7 @@
   // concatenates the steps of a phrase into one { beats, R:[tracks], L:[...], B:[...] }
   const MIRROR_WALL = { right: 'left', left: 'right', angle_right: 'angle_left', angle_left: 'angle_right' };
 
-  // steps: { move } | { pose, beats } | { body } (a wall with hits) | { rest: beats }
+  // steps: { move } | { pose, beats, prep } | { body } (a wall with hits) | { rest: beats }
   // out.walls lists the walls of body steps: { beat, wall }
   function expandPhrase(phrase, mirror = false) {
     const out = { beats: 0, R: [], L: [], B: [], walls: [] };
@@ -628,7 +641,7 @@
       if (step.rest) { out.beats += step.rest; continue; }
       const flip = !!step.mirror !== !!mirror;
       let res;
-      if (step.pose) res = resolvePose(poseIndex[step.pose], flip, step.beats || 1);
+      if (step.pose) res = resolvePose(poseIndex[step.pose], flip, step.beats || 1, !!step.prep);
       else if (step.body) {
         const b = bodyIndex[step.body];
         res = resolveMove(b, flip);
@@ -654,8 +667,9 @@
   }
 
   // a single pose or move, expanded the same way as a phrase
-  const expandItem = (type, id, mirror = false) =>
-    expandPhrase({ steps: [type === 'pose' ? { pose: id } : { move: id }] }, mirror);
+  // prep: a pose from its start, over 2 counts (see resolvePose)
+  const expandItem = (type, id, mirror = false, prep = false) =>
+    expandPhrase({ steps: [type === 'pose' ? (prep && poseIndex[id].prep ? { pose: id, prep: true, beats: 2 } : { pose: id }) : { move: id }] }, mirror);
 
   // ---- rail geometry -----------------------------------------------------
   function catmull(p0, p1, p2, p3, u) {

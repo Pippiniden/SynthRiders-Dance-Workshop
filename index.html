@@ -239,7 +239,8 @@
       </div>
       <div>
         <canvas id="view" width="640" height="640"></canvas>
-        <div class="hint" style="margin-top:4px">正面から見たノーツ。<span style="color:var(--right)">●右手</span> <span style="color:var(--left)">●左手</span> <span style="color:var(--both)">●両手</span>、点線の円は頭の位置。</div>
+        <div class="hint" style="margin-top:4px">正面から見たノーツ。<span style="color:var(--right)">●右手</span> <span style="color:var(--left)">●左手</span> <span style="color:var(--both)">●両手</span>、点線の円は頭の位置。
+          <label><input type="checkbox" id="mannequin" checked> マネキン</label>（腕が届かない所は赤い点線）</div>
       </div>
     </div>
     <div class="row" style="margin-top:14px">
@@ -256,6 +257,7 @@
 <script src="src/calibration.js"></script>
 <script src="src/audio-analysis.js"></script>
 <script src="src/cover-art.js"></script>
+<script src="src/mannequin.js"></script>
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
 <script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
 <script src="src/ogg-encode.js"></script>
