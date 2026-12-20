@@ -482,10 +482,161 @@
     { id: 'pull_center_out', group: 'trace', set: 'simai', name: '胸に引いて反対へ', source: 'simai', beats: 2, level: 2, energy: 'mid',
       desc: '右手を右の横から胸の前へ引き（1拍）、胸の前で角を作って、左斜め上へ打ち出す（1拍）。角にはノーツがある（2本目のレールの頭）。',
       R: corners([[0, 0.9, 0.3], [1, 0.05, -0.15], [2, -0.6, 0.5]]) },
+
+    // -- trial 14: parts read from a dance game's pictograms (set 'jdc') --
+    // NOT IMPLEMENTED: kept out of the main tool and the composer until played on Quest
+    // (PREVIEW_ONLY_SETS). The player picked the ones the game can show: only where the hands
+    // go and the path between (no body facing, elbow shape or small shakes). Only the hand
+    // paths are used, never a song's order. Pairs are defined for the right side; the trial
+    // answers each with its mirror. Parts that the dictionary already has (one-arm circle,
+    // open one, punch, clap, cross and open...) are not repeated here.
+    { id: 'jd_elbow_jab', group: 'hit', set: 'jdc', name: '肘で横へ突き出す', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
+      desc: '右手を胸の左から右へ、半拍で短く突き出す（短い横のレール、終わりにノーツ）。左手は休み。',
+      R: rail([[0, -0.15, -0.05], [0.5, 0.6, 0.0]], 'linear') },
+    { id: 'jd_hip_rise', group: 'trace', set: 'jdc', name: '腰から上へ', source: 'dancegame', beats: 2, level: 1, energy: 'low',
+      desc: '両手を腰の横から、肩の少し下までまっすぐ引き上げる（1拍のレール）。',
+      R: rail([[0, 0.4, -0.65], [1, 0.45, 0.2]], 'linear'), L: 'mirror' },
+    { id: 'jd_head_flutter', group: 'hit', set: 'jdc', name: '頭の横で細かく', source: 'dancegame', beats: 2, level: 2, energy: 'mid',
+      desc: '右手で頭の右横を半拍ずつ、2か所を交互に細かく叩く。揺らす動きをノーツの細かさで表す。',
+      R: notes([[0, 0.55, 0.35], [0.5, 0.72, 0.5], [1, 0.55, 0.35], [1.5, 0.72, 0.5]]) },
+    { id: 'jd_half_circle', group: 'trace', set: 'jdc', name: '片手で下の半円', source: 'dancegame', beats: 2, level: 1, energy: 'low',
+      desc: '右手を右から体の下を通って左まで、半円を描いて運ぶ（1拍半）。',
+      R: shape(circle({ cx: 0, cy: -0.3, r: 0.5, beats: 1.5, turns: 0.5, start: 0, dir: -1, stepsPerTurn: 16 }), [0, -0.3]) },
+    { id: 'jd_hat', group: 'trace', set: 'jdc', name: '下から頭上へ外回り', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
+      desc: '右手を腰の前から外側を回して頭の上まで上げる（1拍半のレール）。',
+      R: rail([[0, 0.3, -0.6], [0.5, 0.85, -0.2], [1, 0.95, 0.4], [1.5, 0.45, 0.95]]) },
+    { id: 'jd_elbow_flap', group: 'hit', set: 'jdc', name: '曲げて伸ばしてをくり返す', source: 'dancegame', beats: 4, level: 1, energy: 'mid',
+      desc: '肘を直角に曲げて手を上に立てる → 真横に伸ばす、を両手で2回。',
+      R: notes([[0, 0.55, 0.65], [1, 0.95, 0.25], [2, 0.55, 0.65], [3, 0.95, 0.25]]), L: 'mirror' },
+    { id: 'jd_cactus', group: 'hit', set: 'jdc', name: 'サボテン', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
+      desc: '胸の前から、両肘を直角に曲げて手を上に立てた形へ。決めに使う。',
+      R: notes([[0, 0.3, -0.3], [1, 0.6, 0.65]]), L: 'mirror' },
+    { id: 'jd_s_flow', group: 'trace', set: 'jdc', name: 'S字で右下へ流す', source: 'dancegame', beats: 4, level: 2, energy: 'mid',
+      desc: '右手を頭の右上からS字を描いて右下へ流す（3拍のレール）。',
+      R: rail([[0, 0.2, 0.95], [0.75, 0.7, 0.8], [1.5, 0.4, 0.3], [2.25, 0.8, -0.15], [3, 0.55, -0.65]]) },
+    { id: 'jd_low_cross', group: 'hit', set: 'jdc', name: '腰の前で交差', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
+      desc: '両手を斜め下に開いてから、腰の前で手首を交差させる。',
+      R: notes([[0, 0.75, -0.35], [1, -0.12, -0.6]]), L: 'mirror' },
+    { id: 'jd_big_drop', group: 'trace', set: 'jdc', name: '頭上から大きく下ろす', source: 'dancegame', beats: 4, level: 1, energy: 'mid',
+      desc: '両手を頭の上から外側を大きく回して、腰の前まで3拍かけて下ろす。',
+      R: rail([[0, 0.25, 0.95], [1, 0.85, 0.65], [2, 1.0, -0.1], [3, 0.35, -0.85]]), L: 'mirror' },
+    { id: 'jd_gather_chest', group: 'trace', set: 'jdc', name: '外から胸へ寄せる', source: 'dancegame', beats: 2, level: 1, energy: 'low',
+      desc: '真横に開いた両手を、1拍で胸の前へ寄せる（レール）。',
+      R: rail([[0, 0.95, 0.2], [1, 0.15, 0.0]]), L: 'mirror' },
+    { id: 'jd_drop_turns', group: 'trace', set: 'jdc', name: '片手ずつ落とす', source: 'dancegame', beats: 4, level: 1, energy: 'mid',
+      desc: '右手を肩の上から真下へ落とし（1拍）、続けて左手も落とす。',
+      R: rail([[0, 0.6, 0.55], [1, 0.6, -0.5]], 'linear'), L: rail([[1, -0.6, 0.55], [2, -0.6, -0.5]], 'linear') },
+    { id: 'jd_getdown', group: 'trace', set: 'jdc', name: 'しゃがみながら片手を落とす', source: 'dancegame', beats: 2, level: 2, energy: 'mid',
+      desc: '右手を頭の横から腰より下まで落とす。試作ではしゃがむ壁と合わせる。',
+      R: rail([[0, 0.5, 0.7], [1, 0.5, -0.85]], 'linear') },
+    { id: 'jd_tarzan', group: 'hit', set: 'jdc', name: '斜め上へ素早く', source: 'dancegame', beats: 2, level: 2, energy: 'high',
+      desc: '両手を胸の前から斜め上へ、半拍で素早く突き出す（短いレール）。',
+      R: rail([[0, 0.15, 0.0], [0.5, 0.75, 0.85]], 'linear'), L: 'mirror' },
+    { id: 'jd_overhead', group: 'trace', set: 'jdc', name: '外回りで突き上げる（反対の手は下）', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
+      desc: '右手を腰の前から外を回って頭の上まで上げる。左手は下に1つだけノーツ（始点）。試作では左右交互に答える。',
+      R: rail([[0, 0.35, -0.6], [0.5, 0.8, 0.1], [1, 0.4, 0.95]]), L: notes([[0, -0.35, -0.6]]) },
+    { id: 'jd_scoop_hip', group: 'trace', set: 'jdc', name: '片手ですくい上げる（反対の手は腰）', source: 'dancegame', beats: 2, level: 1, energy: 'low',
+      desc: '右手を体の下から胸の右へすくい上げる。左手は腰に1つだけノーツ。試作では左右交互に答える。',
+      R: rail([[0, 0.1, -0.6], [0.5, 0.45, -0.3], [1, 0.45, 0.3]]), L: notes([[0, -0.45, -0.6]]) },
+    { id: 'jd_wipe_over', group: 'trace', set: 'jdc', name: '頭の上で弧（窓ふき）', source: 'dancegame', beats: 2, level: 2, energy: 'mid',
+      desc: '右手を頭の左上から右上へ、頭よりはっきり高い弧で運ぶ。試作では左右交互に答える。',
+      R: rail([[0, -0.4, 0.78], [0.5, 0.05, 1.0], [1, 0.5, 0.78]]) },
+    { id: 'jd_double_arc', group: 'trace', set: 'jdc', name: '両手そろえて外回りに下ろす', source: 'dancegame', beats: 4, level: 2, energy: 'mid',
+      desc: '両手を合わせたまま、右上から外側を回って腰の前まで下ろす（黄色のレール、2拍）。',
+      B: rail([[0, 0.55, 0.85], [0.75, 0.95, 0.3], [1.5, 0.8, -0.3], [2, 0.4, -0.6]]) },
+    { id: 'jd_punch_hold', group: 'hit', set: 'jdc', name: '突き上げ（反対の手は止まる線）', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
+      desc: '右手を肩の前から真上へ突き上げる。左手は腰で動かないレールに乗せて固定する（ポーズ「パンチ」と比べる）。',
+      R: notes([[0, 0.3, 0.1], [1, 0.35, 1.0]]), L: rail([[0, -0.45, -0.6], [1, -0.45, -0.6]], 'linear') },
+    { id: 'jd_double_punch', group: 'hit', set: 'jdc', name: '顔の横から2連続で突き上げ', source: 'dancegame', beats: 2, level: 2, energy: 'high',
+      desc: '右手を肩の上 → 真上 → 肩の上 → 真上と、半拍ずつ2回突き上げる。左手は休み。',
+      R: notes([[0, 0.35, 0.3], [0.5, 0.45, 0.95], [1, 0.35, 0.3], [1.5, 0.45, 0.95]]) },
+    { id: 'jd_double_punch_both', group: 'hit', set: 'jdc', name: '両手で2連続の突き上げ', source: 'dancegame', beats: 2, level: 2, energy: 'high',
+      desc: '「顔の横から2連続で突き上げ」の両手版。',
+      R: notes([[0, 0.35, 0.3], [0.5, 0.45, 0.95], [1, 0.35, 0.3], [1.5, 0.45, 0.95]]), L: 'mirror' },
+    { id: 'jd_wave_overhead', group: 'trace', set: 'jdc', name: '頭上で両手を横へ振る', source: 'dancegame', beats: 2, level: 2, energy: 'mid',
+      desc: '両手を頭の上に上げたまま、左から右へそろえて振る（1拍のレール）。試作では左右交互に答える。',
+      R: rail([[0, 0.1, 0.9], [0.5, 0.45, 0.98], [1, 0.8, 0.85]]),
+      L: rail([[0, -0.8, 0.85], [0.5, -0.45, 0.98], [1, -0.1, 0.9]]) },
+    { id: 'jd_robot', group: 'hit', set: 'jdc', name: 'ロボット（胸と斜め下の入れ替え）', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
+      desc: '右手は胸の前・左手は斜め下 → 入れ替えて、右手は斜め下・左手は胸の前。',
+      R: notes([[0, 0.2, 0.05], [1, 0.6, -0.6]]), L: notes([[0, -0.6, -0.6], [1, -0.2, 0.05]]) },
+    { id: 'jd_up_out', group: 'hit', set: 'jdc', name: '曲げて上げ、片手ずつ横へ', source: 'dancegame', beats: 4, level: 2, energy: 'mid',
+      desc: '両肘を曲げて手を頭の横へ → 右手だけ横へ → 右手を戻す → 左手だけ横へ。1拍ずつ。',
+      R: notes([[0, 0.5, 0.6], [1, 0.95, 0.25], [2, 0.5, 0.6]]), L: notes([[0, -0.5, 0.6], [3, -0.95, 0.25]]) },
+    { id: 'jd_pump_hold', group: 'trace', set: 'jdc', name: '置いて片手だけ引き上げる', source: 'dancegame', beats: 2, level: 2, energy: 'mid',
+      desc: '両手を右下に置き、右手だけ肩の高さまで引き上げる。左手は動かないレールで右下に残す。',
+      R: rail([[0, 0.75, -0.6], [1, 0.4, 0.3]], 'linear'), L: rail([[0, 0.2, -0.65], [1, 0.2, -0.65]], 'linear') },
+    { id: 'jd_side_snap', group: 'hit', set: 'jdc', name: '両腕を真横へ鋭く開く', source: 'dancegame', beats: 2, level: 1, energy: 'high',
+      desc: '胸の前から両腕を真横へ、半拍の短いレールで開く（「交差して開く」をレールにしたもの）。',
+      R: rail([[0, 0.1, 0.1], [0.5, 0.95, 0.2]], 'linear'), L: 'mirror' },
+    { id: 'jd_two_circles', group: 'circle', set: 'jdc', name: '右下と左上で2つの円', source: 'dancegame', beats: 2, level: 3, energy: 'mid',
+      desc: '右手は体の右下で、左手は左上で、同時に1拍で1周する。',
+      R: shape(circle({ cx: 0.55, cy: -0.4, r: 0.3, beats: 1, start: 270, dir: -1 }), [0.55, -0.4]),
+      L: shape(circle({ cx: -0.6, cy: 0.65, r: 0.3, beats: 1, start: 270, dir: 1 }), [-0.6, 0.65]) },
+    { id: 'jd_flat_round', group: 'trace', set: 'jdc', name: '両手で胸の前を横切る', source: 'dancegame', beats: 2, level: 1, energy: 'low',
+      desc: '両手を合わせたまま、胸の前を左から右へ浅い弧で横切る（黄色のレール）。水平に1周する動きを奥行き無しで。',
+      B: rail([[0, -0.5, -0.25], [0.5, 0, -0.45], [1, 0.5, -0.25]]) },
+    { id: 'jd_low_swing', group: 'trace', set: 'jdc', name: '低く小さく横へ回す', source: 'dancegame', beats: 2, level: 1, energy: 'low',
+      desc: '両手をそろえて、腰の高さで左から右へ小さな弧を描く（並んだ2本のレール）。',
+      R: rail([[0, -0.05, -0.45], [0.5, 0.35, -0.7], [1, 0.8, -0.45]]),
+      L: rail([[0, -0.6, -0.45], [0.5, -0.2, -0.7], [1, 0.25, -0.45]]) },
+    { id: 'jd_circle_down_up', group: 'circle', set: 'jdc', name: '大きな円を下回り、次に上回り', source: 'dancegame', beats: 4, level: 2, energy: 'mid',
+      desc: '右手で体の前に大きな円を下回りに1周（2拍）、同じ円を逆向きにもう1周（2拍）。',
+      // centred off the body midline and a little low, so the top of the circle stays off the head
+      R: [shape(circle({ cx: 0.55, cy: -0.2, r: 0.42, beats: 2, start: 270, dir: -1 }), [0.55, -0.2]),
+          shape(circle({ cx: 0.55, cy: -0.2, r: 0.42, beats: 1.5, start: 270, dir: 1, t0: 2 }), [0.55, -0.2])] },
+    { id: 'jd_side_arc_up', group: 'trace', set: 'jdc', name: '両手そろえて横を下から上へ', source: 'dancegame', beats: 4, level: 2, energy: 'mid',
+      desc: '両手を合わせたまま、腰の前から右の外側を通って頭の上まで大きな弧（黄色のレール、2拍）。',
+      B: rail([[0, 0.3, -0.7], [0.75, 0.95, -0.1], [1.5, 0.8, 0.5], [2, 0.4, 0.95]]) },
   ];
 
-  // sets kept out of the main tool (preview and trial maps only)
-  const PREVIEW_ONLY_SETS = new Set(['candidate']);
+  // ---- movement qualities ---------------------------------------------------
+  // The six qualities of dance teaching (NSW HSC Dance, "Time and dynamics"): percussive
+  // (sharp, start-stop), sustained (smooth, continuous), swinging (to and fro, circling),
+  // suspended (hanging, hovering), collapse (falling, sinking) and vibratory (trembling).
+  // Each move gets its main quality, and a second one where it is both. The composer weighs
+  // them by the genre the player picks (docs/choreography-theory.md, chapter 7).
+  const QUALITIES = ['percussive', 'sustained', 'swinging', 'suspended', 'collapse', 'vibratory'];
+  const QUALITY = {
+    push_up: ['percussive'], alt_punch_up: ['percussive'], diag_punch: ['percussive'], punch_down: ['percussive', 'collapse'],
+    push_side: ['percussive'], alt_side_punch: ['percussive'], point_diag: ['percussive'], cross_open: ['percussive'],
+    alt_up_down: ['percussive'], clap_open: ['percussive'],
+    arm_circle_out: ['swinging'], arm_circle_in: ['swinging'], one_arm_circle: ['swinging'], big_alt_circles: ['swinging'],
+    waack_alt: ['swinging', 'percussive'], figure_eight: ['sustained', 'swinging'],
+    arm_wave: ['sustained'], hand_wave: ['vibratory'], sway_both: ['swinging'], cross_swap: ['swinging'],
+    scoop: ['sustained'], pull_down: ['collapse', 'sustained'], tut_box: ['percussive'], tut_steps: ['percussive'],
+    gassho_circle: ['swinging'], shoulder_push_up: ['percussive'], open_close: ['percussive'], diagonal_slash: ['percussive', 'collapse'],
+    wave_down: ['vibratory', 'collapse'], extend_fold: ['percussive'], kazasu: ['suspended'], guts: ['percussive'],
+    point_twice: ['percussive'], circle_meet_open: ['swinging', 'percussive'], clap_moving: ['percussive'],
+    y_up: ['percussive'], open_one: ['sustained'], shoulder_drop: ['percussive', 'collapse'], chop_down: ['percussive', 'collapse'],
+    point_side_low: ['percussive'], y_join: ['percussive'], open_join: ['percussive'],
+    flow_side: ['sustained'], long_rise: ['sustained', 'suspended'], wave2_clap: ['swinging'], draw_z: ['percussive'],
+    draw_triangle: ['percussive'], draw_heart: ['sustained'], throw_diag: ['percussive'], side_circles: ['swinging'],
+    diag_alt_112: ['percussive', 'suspended'], open_3steps: ['percussive'], cross_rise: ['swinging'], point_opposite: ['percussive'],
+    cross_strike_down: ['percussive', 'collapse'], cross_high: ['percussive'], cross_open_high: ['percussive'],
+    clap_high_down: ['collapse', 'sustained'], low_join_rise: ['suspended', 'sustained'], knee_shoulder: ['percussive', 'collapse'],
+    pendulum: ['swinging'],
+    poi_same_together: ['swinging'], poi_same_split: ['swinging'], conduct_2: ['swinging'], conduct_4: ['percussive'],
+    circle_even: ['sustained'], circle_whip: ['swinging'],
+    fan_open: ['percussive', 'vibratory'], windmill: ['percussive'], relay_circle: ['swinging'], sym_steps_down: ['percussive', 'collapse'],
+    base_one_hand: ['percussive'], tap_hold_flow: ['suspended', 'sustained'], pull_center_out: ['percussive'],
+    jd_elbow_jab: ['percussive'], jd_hip_rise: ['sustained'], jd_head_flutter: ['vibratory'], jd_half_circle: ['swinging'],
+    jd_hat: ['swinging'], jd_elbow_flap: ['percussive'], jd_cactus: ['percussive'], jd_s_flow: ['sustained'],
+    jd_low_cross: ['percussive'], jd_big_drop: ['collapse', 'sustained'], jd_gather_chest: ['sustained'], jd_drop_turns: ['collapse'],
+    jd_getdown: ['collapse'], jd_tarzan: ['percussive'], jd_overhead: ['swinging'], jd_scoop_hip: ['sustained'],
+    jd_wipe_over: ['swinging'], jd_double_arc: ['swinging', 'collapse'], jd_punch_hold: ['percussive', 'suspended'],
+    jd_double_punch: ['vibratory', 'percussive'], jd_double_punch_both: ['vibratory', 'percussive'], jd_wave_overhead: ['swinging'],
+    jd_robot: ['percussive'], jd_up_out: ['percussive'], jd_pump_hold: ['suspended'], jd_side_snap: ['percussive'],
+    jd_two_circles: ['swinging'], jd_flat_round: ['swinging'], jd_low_swing: ['swinging'], jd_circle_down_up: ['swinging'],
+    jd_side_arc_up: ['sustained'],
+  };
+  for (const m of moves) m.quality = QUALITY[m.id] || [];
+
+  // sets kept out of the main tool (preview and trial maps only).
+  // 'jdc' = not implemented yet: the parts of trial 14 (see docs/dictionary.md)
+  const PREVIEW_ONLY_SETS = new Set(['candidate', 'jdc']);
+  const NOT_IMPLEMENTED_SETS = new Set(['jdc']);
+  const notImplemented = (m) => NOT_IMPLEMENTED_SETS.has(m.set);
   const previewOnly = (m) => PREVIEW_ONLY_SETS.has(m.set);
 
   // ---- body moves (walls) -------------------------------------------------
@@ -754,6 +905,6 @@
     poses, moves, groups, body, bodyIndex, phrases,
     poseIndex, moveIndex,
     resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid, gridY, gridX, SHOULDER_LINE, SHOULDER_X,
-    DEFAULT_SCALE, previewOnly,
+    DEFAULT_SCALE, previewOnly, notImplemented, QUALITIES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -236,6 +236,35 @@ function trialGroups(opts = {}) {
     D.moves.filter((m) => m.set === 'simai').map((m) => setOf(m, groupName)));
   // 13. what is hard to see at eye height
   groups.push(...eyeFiles(N + 10, opts.eye == null ? EYE_DEFAULT_CM : opts.eye, opts.bpm || 120));
+  // 14. parts read from a dance game's pictograms (set 'jdc', not implemented in the main
+  // tool yet). A part that is not the same on both sides is answered by its mirror in the
+  // same play (right, then left), the way the game dances them in pairs.
+  // the both-hands double punch is tried inside the flows (trial 15), so 30 parts make 6 maps
+  const jd = D.moves.filter((m) => m.set === 'jdc' && m.id !== 'jd_double_punch_both');
+  const pair = (m) => setOfSteps(`${m.name}　[${groupName[m.group]}]`,
+    m.L === 'mirror' || m.id === 'jd_robot' || m.id === 'jd_drop_turns' || m.id === 'jd_up_out'
+      ? [{ move: m.id }] : [{ move: m.id }, { move: m.id, mirror: true }]);
+  // the drop with a crouch wall: the hand ends low as the wall comes
+  const getdown = () => {
+    const ex = D.expandPhrase({ steps: [{ move: 'jd_getdown' }, { move: 'jd_getdown', mirror: true }] });
+    return setOfEx('しゃがみながら片手を落とす（しゃがむ壁つき）　[なぞる系]', ex, { walls: [{ beat: 1, wall: 'crouch' }, { beat: 3, wall: 'crouch' }] });
+  };
+  add(N + 11, 'dance-game', 'ダンスゲームのパーツ（未実装）',
+    'ダンスゲームのピクトグラムから読み取り、このゲームで表せると選んだ動き。左右で形が違うものは、右 → 左の順に1回ずつ',
+    jd.map((m) => (m.id === 'jd_getdown' ? getdown() : pair(m))));
+  // 15. flows: types of order seen there (never a song's order), built from the parts above
+  add(N + 12, 'dance-game-flows', 'ダンスゲームの流れの型（未実装）',
+    'パーツを前後でつなぐ型。弧・弧・決め／片手でやって両手でもう一度、決め／往復を重ねて大きく締める／ペアを続けて別のペアへ', [
+      setOfSteps('弧・弧・決め（頭上の弧を右、左 → サボテン）',
+        [{ move: 'jd_wipe_over' }, { move: 'jd_wipe_over', mirror: true }, { move: 'jd_cactus' }]),
+      setOfSteps('片手でやって両手でもう一度、決め（2連続の突き上げ 右・左・両手 → ローV）',
+        [{ move: 'jd_double_punch' }, { move: 'jd_double_punch', mirror: true }, { move: 'jd_double_punch_both' }, { pose: 'low_v', prep: true, beats: 2 }]),
+      setOfSteps('往復を重ねて大きく締める（頭上で横へ振る×4 → 頭上から大きく下ろす）',
+        [{ move: 'jd_wave_overhead' }, { move: 'jd_wave_overhead', mirror: true }, { move: 'jd_wave_overhead' }, { move: 'jd_wave_overhead', mirror: true }, { move: 'jd_big_drop' }]),
+      setOfSteps('ペアを続けて別のペアへ（外回りの突き上げ 右左×2 → すくい上げ 右左×2）',
+        [{ move: 'jd_overhead' }, { move: 'jd_overhead', mirror: true }, { move: 'jd_overhead' }, { move: 'jd_overhead', mirror: true },
+         { move: 'jd_scoop_hip' }, { move: 'jd_scoop_hip', mirror: true }, { move: 'jd_scoop_hip' }, { move: 'jd_scoop_hip', mirror: true }]),
+    ]);
   return groups.map((g) => ({ ...g, number: g.part ? `${g.number}-${g.part}` : String(g.number) }));
 }
 
@@ -283,6 +312,7 @@ const ENGLISH_TITLES = {
   poses: 'Poses', hit: 'Hit Moves', circle: 'Circle Moves', trace: 'Trace Moves', phrases: 'Phrases',
   walls: 'Walls', lesson: 'Para Para Parts', 'parapara-parts': 'Para Para Parts 2', theory: 'Movement Theory',
   reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps', simai: 'Ring Patterns', 'eye-level': 'Eye Level',
+  'dance-game': 'Dance Game Parts', 'dance-game-flows': 'Dance Game Flows',
 };
 function englishTitle(group) {
   const title = ENGLISH_TITLES[group.key];

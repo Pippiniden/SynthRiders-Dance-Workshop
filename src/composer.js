@@ -136,6 +136,52 @@
     { pose: 'punch', weight: 1 }, { pose: 'punch', mirror: true, weight: 1 },
   ];
 
+  // Genres the player picks (the song's genre is not read from the sound). A genre weighs the
+  // moves by their movement quality (dictionary QUALITY, NSW HSC Dance's six qualities) and
+  // their source (the dance style the move comes from), and changes how often phrases end on
+  // a set (kime) and keep the first half of the one before (pair, see PAIR_CHANCE).
+  // freq: the starting values the tool puts on the move sliders when the genre is picked
+  // (the sliders stay free to change; compose() itself does not read freq here).
+  // From docs/choreography-theory.md chapter 7: locking and popping grew up on funk, waacking
+  // on disco (Wikipedia: Locking, Popping, Waacking), para para on eurobeat; a ballad leans on
+  // sustained and suspended moves, rock on percussive and sinking ones. 'none' = as before.
+  // The weights are first guesses, to be tuned after playing.
+  const GENRES = {
+    none: { name: '指定なし', quality: {}, source: {}, kime: 1, pair: 1,
+      freq: { hit: 5, circle: 5, trace: 5, yellow: 5, walls: 5, onehand: 5 } },
+    rock: { name: 'ロック・メタル', quality: { percussive: 1.8, collapse: 1.6, sustained: 0.6, swinging: 0.8, vibratory: 0.7 },
+      source: { cheer: 1.5 }, kime: 1.2, pair: 1,
+      freq: { hit: 7, circle: 4, trace: 4, yellow: 4, walls: 7, onehand: 5 } },
+    pop: { name: 'ポップス・アイドル', quality: { percussive: 1.3, swinging: 1.3, vibratory: 0.7 },
+      source: { cheer: 1.3, dancegame: 1.3 }, kime: 1.3, pair: 1.3,
+      freq: { hit: 6, circle: 5, trace: 5, yellow: 5, walls: 4, onehand: 5 } },
+    edm: { name: 'EDM・ユーロビート', quality: { swinging: 1.5, percussive: 1.2, sustained: 0.8, suspended: 0.7 },
+      source: { parapara: 1.4, wotagei: 1.6 }, kime: 1, pair: 1.3,
+      freq: { hit: 5, circle: 7, trace: 5, yellow: 6, walls: 5, onehand: 5 } },
+    // ISTD Street Dance spec: locking = stop and hold for a picture; popping = tense and release,
+    // with robot stops, ticking (small pops) and waving; waacking = arm strikes, extensions and
+    // poses, partly from cheerleading. Popping is a funk style; hip hop dance itself is grooves
+    // of the body (bounce, rock, roll, skate), little of which hands can show.
+    funk: { name: 'ファンク・ディスコ', quality: { percussive: 1.5, swinging: 1.3, suspended: 1.3, sustained: 0.8 },
+      source: { locking: 2.5, popping: 2.5, waacking: 2, cheer: 1.4 }, kime: 1.3, pair: 1,
+      freq: { hit: 6, circle: 5, trace: 4, yellow: 4, walls: 5, onehand: 6 } },
+    hiphop: { name: 'ヒップホップ', quality: { percussive: 1.5, vibratory: 1.8, collapse: 1.2, sustained: 0.6, swinging: 0.8 },
+      source: { popping: 1.5, locking: 1.3 }, kime: 1, pair: 1,
+      freq: { hit: 6, circle: 4, trace: 4, yellow: 3, walls: 6, onehand: 7 } },
+    jazz: { name: 'ジャズ・スウィング', quality: { percussive: 1.4, swinging: 1.6, sustained: 0.8 },
+      source: { locking: 1.5 }, kime: 1.2, pair: 1,
+      freq: { hit: 6, circle: 6, trace: 4, yellow: 4, walls: 4, onehand: 5 } },
+    ballad: { name: 'バラード・クラシック', quality: { sustained: 2, suspended: 1.8, swinging: 1.2, collapse: 1.1, percussive: 0.5, vibratory: 0.3 },
+      source: {}, kime: 0.5, pair: 1,
+      freq: { hit: 3, circle: 5, trace: 8, yellow: 5, walls: 2, onehand: 6 } },
+  };
+  // a move's weight in a genre: its source's weight times the mean of its qualities' weights
+  function genreWeight(g, m) {
+    const qs = m.quality || [];
+    const q = qs.length ? qs.reduce((s, x) => s + (g.quality[x] != null ? g.quality[x] : 1), 0) / qs.length : 1;
+    return q * (g.source[m.source] != null ? g.source[m.source] : 1);
+  }
+
   function mulberry32(a) {
     return () => {
       a |= 0; a = a + 0x6d2b79f5 | 0;
@@ -185,7 +231,10 @@
     // mirror this often (opts.answer, 0..1); the set on the last count of a phrase comes
     // kimeK times as often (opts.kime, 0..10, 5 as tuned); opts.finale: end on a set pose
     const answerP = opts.answer != null ? Math.max(0, Math.min(1, +opts.answer)) : 1;
-    const kimeK = opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1;
+    // genre (see GENRES): weighs the moves, the sets and the repeated halves
+    const genre = GENRES[opts.genre] || GENRES.none;
+    const kimeK = (opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1) * genre.kime;
+    const pairChance = PAIR_CHANCE.map((c) => Math.min(0.95, c * genre.pair));
     const finaleOn = opts.finale !== false;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
     const handTarget = HAND_TARGET.map((t) => {
@@ -538,7 +587,7 @@
         const good = [];
         const boundary = pos === 0;
         const lv = Math.max(0, level);
-        const base = (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * (role.hook && c.group === 'hit' ? HOOK_HIT : 1) * freqOf(c) * (SET_WEIGHT[c.set] || 1);
+        const base = (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * (role.hook && c.group === 'hit' ? HOOK_HIT : 1) * freqOf(c) * (SET_WEIGHT[c.set] || 1) * genreWeight(genre, c);
         const norm = kindNorm(choices, base, lv);
         for (let tries = 0; tries < 14 && good.length < FLOW_CANDIDATES; tries++) {
           const m = wpick(rng, choices, (c) => base(c) * handBias(c.id, lv, norm) * fresh(c.id));
@@ -791,7 +840,7 @@
           // not itself a pair) and closes it with a set more often; the first of two ends open
           const second = groupPos % 2 === 1;
           const half = second && before && before.kind === 'move' && !before.pairOf && before.level === slot.level && firstHalf(before.steps);
-          if (half && rng() < PAIR_CHANCE[slot.level]) { prefix = half; presized = true; ph.pairOf = before.start; stats.pairs++; }
+          if (half && rng() < pairChance[slot.level]) { prefix = half; presized = true; ph.pairOf = before.start; stats.pairs++; }
           const role = {};
           if (second) role.kime = KIME_CLOSE[slot.level];
           else if (next && next.level === slot.level) role.kime = KIME_OPEN * KIME_CHANCE[slot.level];
@@ -1042,5 +1091,5 @@
     return D.poseIndex[st.pose].name + (st.prep ? '（起点から）' : '');
   }
 
-  return { compose, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };
+  return { compose, GENRES, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };
 });

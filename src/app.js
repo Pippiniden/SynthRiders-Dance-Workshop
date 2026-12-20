@@ -39,6 +39,22 @@
     show();
     el.addEventListener('input', () => { show(); id === 'nudge' || id === 'silence' ? onTempoChange() : schedule(); });
   }
+  // the song's genre (Composer GENRES): picking one puts its starting values on the move
+  // sliders; the genre itself also weighs the moves inside compose()
+  const GENRE_HINT = {
+    none: '今までどおり', rock: '鋭い・沈む動き、チアの打ち抜き、壁を多め', pop: '鋭い・揺れる動き、決めとくり返しを多め',
+    edm: '揺れる・回す動き、パラパラ・ヲタ芸、くり返しを多め', funk: 'ロッキング・ポッピング・ワッキング、止める動きと決めを多め',
+    hiphop: 'ポッピング、震える・鋭い動き、片手を多め', jazz: '揺れる・鋭い動き、ロッキング',
+    ballad: '滑らか・宙に留まる動き、なぞる系を多め、決めは少なめ',
+  };
+  $('#genre').innerHTML = Object.entries(C.GENRES).map(([id, g]) => `<option value="${id}">${g.name}</option>`).join('');
+  const showGenre = () => { $('#genreHint').textContent = GENRE_HINT[$('#genre').value] || ''; };
+  showGenre();
+  $('#genre').addEventListener('change', () => {
+    const g = C.GENRES[$('#genre').value];
+    for (const [k, v] of Object.entries(g.freq)) { const el = $('#f_' + k); el.value = v; el.dispatchEvent(new Event('input')); }
+    showGenre(); schedule();
+  });
   // per-difficulty amount and speed
   const DIFF_ON = { Easy: true, Normal: true, Hard: true, Expert: true, Master: true };
   const opt = (v, text, sel) => `<option value="${v}"${String(sel) === String(v) ? ' selected' : ''}>${text}</option>`;
@@ -150,6 +166,7 @@
     quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value },
     answer: +$('#answer').value / 100, kime: +$('#kime').value, finale: $('#finale').checked,
+    genre: $('#genre').value,
     exclude: [...state.off],
   });
 
@@ -324,7 +341,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, finale: st.finale, exclude: st.exclude, quietDb: st.quietDb, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, finale: st.finale, genre: st.genre, exclude: st.exclude, quietDb: st.quietDb, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
