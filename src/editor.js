@@ -411,7 +411,7 @@
     const answer = $('#insAnswer').checked;
     for (const grp of D.groups) {
       add(grp.name, D.moves.filter((m) => m.group === grp.id).map((m) => ({
-        id: m.id, name: m.name, extra: (oneHand(m.id) ? ' ✋' : '') + (D.previewOnly(m) ? '（試作）' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
+        id: m.id, name: m.name, extra: (oneHand(m.id) ? ' ✋' : '') + (D.notImplemented(m) ? '（未実装）' : D.previewOnly(m) ? '（試作）' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
         desc: m.desc + (oneHand(m.id) ? '\n✋ 片手だけの動き' : ''), counts: () => m.beats * (answer ? 2 : 1),
         step: () => {
           const mirror = $('#insMirror').checked;

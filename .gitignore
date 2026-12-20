@@ -3,3 +3,7 @@ out/
 
 # simai charts transcribed by fans (local reference only, not ours to publish)
 docs/simai_sample.txt
+
+# JD1PC game files and analysis extracted from them (local reference only, not ours to publish)
+jdc/
+jdc_analysis/
