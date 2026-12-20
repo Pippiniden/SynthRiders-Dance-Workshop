@@ -252,13 +252,25 @@
   }
 
   // The count of hits pulled in by the limits of the scale (see limitScale) is objects.pulled.
+  // how far the shoulders move sideways when the body leans past a wall (a first guess)
+  const LEAN_CM = 25;
   function toObjects(items, scale, phaseTick) {
     const tick = (b) => phaseTick + Math.round(b * W.TICKS_PER_BEAT);
     let pulled = 0, ex = null;
     const OTHER = { R: 'L', L: 'R' };
     const pt = (tr, b, x, y, head, hand, t) => {
       let [gx, gy] = D.toGrid(tr, x, y, scale);
-      if (scale.limits && !tr.free) {
+      if (scale.limits && !tr.free && tr.lean) {
+        // the body leans toward the wall's far side: the reach moves with it (LEAN_CM). A
+        // note the hand reaches either way, standing or leaning, is kept where it is reached
+        // best (the hand on the other side still has its standing reach).
+        const s = tr.lean * cm(LEAN_CM);
+        const fs = armFactor(gx, gy, hand, scale.limits), fl = armFactor(gx - s, gy, hand, scale.limits);
+        if (fs < 1 && fl < 1) {
+          const a = [gx * fs, gy * fs], b = [s + (gx - s) * fl, gy * fl];
+          [gx, gy] = Math.hypot(a[0], a[1]) >= Math.hypot(b[0], b[1]) ? a : b;
+        }
+      } else if (scale.limits && !tr.free) {
         if (OTHER[hand] && scale.limits.opposite) {
           const other = handAt(handTracks(ex, OTHER[hand]), t, scale);
           [gx, gy] = oppositeClamp(gx, gy, other, scale.limits);
@@ -337,6 +349,6 @@
   return {
     GRID_M, HEAD, EYE_BAND, FAST_MS, BASE_SCALES, cm, headOf,
     placement, handAt, handTracks, endsOf, measure, toObjects, checkWalls, reachFactor, limitScale, REACH_DEFAULTS,
-    shoulderOf, armFactor,
+    shoulderOf, armFactor, LEAN_CM,
   };
 });

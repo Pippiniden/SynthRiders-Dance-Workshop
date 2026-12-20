@@ -42,7 +42,7 @@
   // the song's genre (Composer GENRES): picking one puts its starting values on the move
   // sliders; the genre itself also weighs the moves inside compose()
   const GENRE_HINT = {
-    none: '今までどおり', rock: '鋭い・沈む動き、チアの打ち抜き、壁を多め', pop: '鋭い・揺れる動き、決めとくり返しを多め',
+    none: '今までどおり', rock: '速く大きく打ち抜く動き、長いラインは少なめ、壁を多め', pop: '鋭い・揺れる動き、決めとくり返しを多め',
     edm: '揺れる・回す動き、パラパラ・ヲタ芸、くり返しを多め', funk: 'ロッキング・ポッピング・ワッキング、止める動きと決めを多め',
     hiphop: 'ポッピング、震える・鋭い動き、片手を多め', jazz: '揺れる・鋭い動き、ロッキング',
     ballad: '滑らか・宙に留まる動き、なぞる系を多め、決めは少なめ',
@@ -558,6 +558,7 @@
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
     for (const n of r.notes) add(n, 'warn');
     if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
+    if (r.comp.stats.lean) add(`ポーズやフレーズの終わりで横へ大きく出る所 ${r.comp.stats.lean} か所に、反対側から壁を入れました（体ごと傾けるので、そこのノーツは上限より ${L.LEAN_CM}cm 外まで届きます）。`);
     if (r.comp.stats.lopsided) add(`片手や左右で形の違う動き ${r.comp.stats.lopsided} 個のうち ${r.comp.stats.answered} 個を、すぐあとに反対の手でもくり返しました。`);
     if (r.comp.stats.silenced) add(`曲の無音の所に当たる動き ${r.comp.stats.silenced} 個を休みにしました。`);
     { const cs = r.comp.stats;

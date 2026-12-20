@@ -61,6 +61,13 @@
     [{ body: 'lean_right', beats: 2 }, { body: 'lean_left', beats: 2 }],
     [{ body: 'squat', beats: 2 }, { pose: 'high_v', beats: 2 }],
   ];
+  // Leaning walls: where a pose or the end of a phrase reaches far out to one side, a wall
+  // comes from the other side, so the whole body leans that way (asked for after playing: more
+  // kinds of walls; DanceLayout.toObjects then lets those notes reach LEAN_CM farther). This
+  // often, per difficulty (x the walls slider), twice as often where the notes would be pulled
+  // in by the reach limits standing up; never closer than LEAN_GAP counts to another wall.
+  const LEAN_CHANCE = { Easy: 0, Normal: 0.5, Hard: 0.6, Expert: 0.65, Master: 0.7 };
+  const LEAN_GAP = 8;
   const PHRASE = 8;                // dance counts per phrase
   // ---- how the moves connect into a dance (docs/movement-theory.md, "つなげ方") ----
   // Moves that pass the distance / speed rules are compared by how they connect (flow()):
@@ -149,8 +156,12 @@
   const GENRES = {
     none: { name: '指定なし', quality: {}, source: {}, kime: 1, pair: 1,
       freq: { hit: 5, circle: 5, trace: 5, yellow: 5, walls: 5, onehand: 5 } },
-    rock: { name: 'ロック・メタル', quality: { percussive: 1.8, collapse: 1.6, sustained: 0.6, swinging: 0.8, vibratory: 0.7 },
-      source: { cheer: 1.5 }, kime: 1.2, pair: 1,
+    // rock: played on Quest, the first try (sharp and sinking qualities only) felt slow, the long
+    // rails above all. So rock also wants moves where the hands travel far each beat (travel),
+    // few long rails (longRail), big jumps between moves (minMove, jump) and no smaller moves
+    // in quiet parts (size): toward slashing.
+    rock: { name: 'ロック・メタル', quality: { percussive: 1.8, collapse: 1.8, sustained: 0.3, suspended: 0.4, swinging: 0.8, vibratory: 0.7 },
+      source: { cheer: 1.5 }, kime: 1.2, pair: 1, travel: 2, longRail: { 2: 0.4, 3: 0.15 }, minMove: 1.6, jump: 1, size: [1, 1, 1],
       freq: { hit: 7, circle: 4, trace: 4, yellow: 4, walls: 7, onehand: 5 } },
     pop: { name: 'ポップス・アイドル', quality: { percussive: 1.3, swinging: 1.3, vibratory: 0.7 },
       source: { cheer: 1.3, dancegame: 1.3 }, kime: 1.3, pair: 1.3,
@@ -175,11 +186,42 @@
       source: {}, kime: 0.5, pair: 1,
       freq: { hit: 3, circle: 5, trace: 8, yellow: 5, walls: 2, onehand: 6 } },
   };
-  // a move's weight in a genre: its source's weight times the mean of its qualities' weights
+  // how far the hands travel in a move, per beat (body units, the hand that moves most), and its
+  // longest rail in beats
+  const shapeCache = new Map();
+  function shapeOf(m) {
+    if (!shapeCache.has(m.id)) {
+      const ex = D.expandPhrase({ steps: [{ move: m.id }] });
+      let path = 0, rail = 0;
+      for (const h of ['R', 'L', 'B']) {
+        const pts = ex[h].filter((t) => !t.endHit).flatMap((t) => t.points).sort((a, b) => a[0] - b[0]);
+        let d = 0;
+        for (let i = 1; i < pts.length; i++) d += Math.hypot(pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]);
+        path = Math.max(path, d);
+        for (const t of ex[h]) if (t.kind === 'rail') rail = Math.max(rail, t.points[t.points.length - 1][0] - t.points[0][0]);
+      }
+      shapeCache.set(m.id, { travel: path / m.beats, rail });
+    }
+    return shapeCache.get(m.id);
+  }
+  // a move's weight in a genre: its source's weight times the mean of its qualities' weights;
+  // then, if the genre says so, (travel per beat / the dictionary's median)^travel and
+  // longRail[n] for a rail of n beats or more
+  const TRAVEL_MID = 0.58;
   function genreWeight(g, m) {
     const qs = m.quality || [];
     const q = qs.length ? qs.reduce((s, x) => s + (g.quality[x] != null ? g.quality[x] : 1), 0) / qs.length : 1;
-    return q * (g.source[m.source] != null ? g.source[m.source] : 1);
+    let w = q * (g.source[m.source] != null ? g.source[m.source] : 1);
+    if (g.travel || g.longRail) {
+      const sh = shapeOf(m);
+      if (g.travel) w *= Math.min(3, Math.max(0.3, Math.pow(sh.travel / TRAVEL_MID, g.travel)));
+      if (g.longRail) {
+        let k = 1;
+        for (const [n, f] of Object.entries(g.longRail)) if (sh.rail >= +n) k = Math.min(k, f);
+        w *= k;
+      }
+    }
+    return w;
   }
 
   function mulberry32(a) {
@@ -262,7 +304,7 @@
     const maxHandSpeed = Math.min(L.FAST_MS, opts.maxHandSpeed || def.maxHandSpeed);
     const danceBpm = song.bpm / k;
     const secPerCount = 60 / danceBpm;
-    const minMove = L.cm(opts.minMove != null ? opts.minMove : 20);
+    const minMove = L.cm((opts.minMove != null ? opts.minMove : 20) * (genre.minMove || 1));
     const maxMoveSpeed = opts.maxMoveSpeed || 4;
     // moving between moves is no faster than the moves. The join is a smooth curve whose top
     // speed is up to about 1.5 x the straight-line average, so the average must stay below that.
@@ -444,6 +486,19 @@
       return n ? sum / n : 0;
     }
 
+    // genre.jump: a far jump into the next move counts as flowing better (rock: big, slashing
+    // moves), by jump x the mean distance of the hands' jumps over the width of the body
+    function jumpBonus(prev, ends) {
+      if (!genre.jump) return 0;
+      let sum = 0, n = 0;
+      for (const h of ['R', 'L']) {
+        const a = prev && prev[h], b = ends.first[h];
+        if (!a || !b) continue;
+        sum += Math.hypot(b.x - a.x, b.y - a.y); n++;
+      }
+      return n ? genre.jump * sum / n / scale.x : 0;
+    }
+
     // how the hands get from where they are (prev) to the start of a move placed at count `at`
     function transition(prev, ends, at) {
       let moved = 0, speed = 0, known = false, sameSpot = false, railFast = false;
@@ -514,7 +569,7 @@
     // role: { kime: chance of the set (else the level's), build: build up to a loud part,
     //         hook: the chorus hook (see HOOK_HIT) }
     function buildPhrase(level, at0, prev, tail, prefix = [], presized = false, role = {}) {
-      const S = stretchOf(level), Z = SIZE_BY_LEVEL[Math.max(0, level)], ppool = S === 1 ? pool : poolSlow;
+      const S = stretchOf(level), Z = (genre.size || SIZE_BY_LEVEL)[Math.max(0, level)], ppool = S === 1 ? pool : poolSlow;
       if (!presized) prefix = prefix.map((st) => sized(st, S, Z));
       const steps = prefix.slice();
       for (const st of prefix) tail = extend(tail, st);
@@ -599,7 +654,7 @@
             const tr = check(prev, tail, sized({ move: m.id, mirror }, S, Z), it.ends, at0 + pos);
             const cand = { m, mirror, score: tr.score, ok: tr.ok, fast: tr.fast };
             if (tr.ok) {
-              if (!good.some((g) => g.m === m && g.mirror === mirror)) good.push(Object.assign(cand, { flow: flow(prev, it.ends, boundary) }));
+              if (!good.some((g) => g.m === m && g.mirror === mirror)) good.push(Object.assign(cand, { flow: flow(prev, it.ends, boundary) + jumpBonus(prev, it.ends) }));
               break;
             }
             if (!best || tr.score > best.score + 1e-9) best = cand;
@@ -976,6 +1031,60 @@
       }
       return null;
     }
+    // which side a step ends on: +1 right, -1 left, 0 neither (see LEAN_CHANCE). Its last
+    // points: one hand at least 0.6 out to a side, the hands on the whole that side (mean x
+    // at least 0.35) and neither out the other way.
+    function sideOf(st) {
+      const ex = D.expandPhrase({ steps: [Object.assign({}, st, { lean: undefined })] });
+      const xs = [];
+      for (const h of ['R', 'L', 'B']) {
+        const pts = ex[h].filter((t) => !t.endHit).flatMap((t) => t.points);
+        if (!pts.length) continue;
+        const last = pts.reduce((a, b) => (b[0] >= a[0] ? b : a));
+        xs.push(last[1]);
+        if (h === 'B') xs.push(last[1]);
+      }
+      if (!xs.length) return { side: 0 };
+      const side = Math.sign(xs.reduce((a, b) => a + b, 0));
+      const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+      if (!side || Math.max(...xs.map((x) => x * side)) < 0.6 || mean * side < 0.35 || xs.some((x) => x * side < -0.35)) return { side: 0 };
+      // would the standing reach pull these notes in?
+      let pulled = false;
+      if (scale.limits) {
+        for (const h of ['R', 'L', 'B']) for (const t of ex[h]) for (const q of t.points) {
+          const [gx, gy] = D.toGrid(t, q[1], q[2], scale);
+          if (L.armFactor(gx, gy, h, scale.limits) < 0.999) pulled = true;
+        }
+      }
+      return { side, pulled };
+    }
+    function leanWalls() {
+      stats.lean = 0;
+      const chance = (LEAN_CHANCE[difficulty] || 0) * (freq.walls / 5);
+      if (!opts.walls || chance <= 0) return;
+      const { out } = flatten();
+      const lastAt = out.length ? out[out.length - 1].at : 0;
+      // the walls there already, in units: body steps (step units and wall phrases)
+      const walls = [];
+      for (const e of out) if (e.st.body) walls.push(e.at);
+      const gap = LEAN_GAP * LEN / PHRASE;            // counts -> units
+      const near = (at) => walls.some((w) => Math.abs(w - at) < gap);
+      for (const e of out) {
+        const st = e.st, ph = phrases[e.pi];
+        if (e.pi < 0 || !ph || ph.kind === 'rest' || ph.kind === 'wall' || st.lean || st.rest || st.body) continue;
+        const lastOfPhrase = e.si === ph.steps.length - 1;
+        if (!st.pose && !(st.move && lastOfPhrase)) continue;
+        // a repeated phrase shares its steps with the one it repeats (danced the same way), so
+        // the step leans in every place it is danced: all of them must be clear of other walls
+        const ats = out.filter((x) => x.st === st).map((x) => x.at);
+        if (ats.some((at) => at >= lastAt || near(at))) continue;   // the map ends with a note, not a wall
+        const sd = sideOf(st);
+        if (!sd.side) continue;
+        if (rng() >= Math.min(0.9, chance * (sd.pulled ? 2 : 1))) continue;
+        st.lean = sd.side > 0 ? 'right' : 'left';
+        walls.push(...ats); stats.lean++;
+      }
+    }
     function assemble(first) {
       const { out, cursor } = flatten();
       let steps = out.map((e) => e.st);
@@ -1019,6 +1128,7 @@
         ph.moves = ph.steps.filter((st) => st.move || st.body || st.pose).map(stepName);
       }
     }
+    leanWalls();
     assemble(true);
     stats.usable = pool.length; stats.available = pool0.length; stats.levelCap = cap;
     stats.quietLifted = quietLifted; stats.quietDb = quietDb; stats.levelEdits = levelEdits;
@@ -1086,9 +1196,10 @@
   }
 
   function stepName(st) {
-    if (st.move) return D.moveIndex[st.move].name;
+    const lean = st.lean ? `（体を${st.lean === 'right' ? '右' : '左'}へ・壁）` : '';
+    if (st.move) return D.moveIndex[st.move].name + lean;
     if (st.body) return D.bodyIndex[st.body].name;
-    return D.poseIndex[st.pose].name + (st.prep ? '（起点から）' : '');
+    return D.poseIndex[st.pose].name + (st.prep ? '（起点から）' : '') + lean;
   }
 
   return { compose, GENRES, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };

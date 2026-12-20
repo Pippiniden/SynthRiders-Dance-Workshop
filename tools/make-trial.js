@@ -239,10 +239,11 @@ function trialGroups(opts = {}) {
   // 14. parts read from a dance game's pictograms (set 'jdc', not implemented in the main
   // tool yet). A part that is not the same on both sides is answered by its mirror in the
   // same play (right, then left), the way the game dances them in pairs.
-  // the both-hands double punch is tried inside the flows (trial 15), so 30 parts make 6 maps
+  // the both-hands double punch is tried inside the flows (trial 15). Trial 18 tried fixes for
+  // two parts that were hard to read (up and out, side snap); none felt right and both are gone
   const jd = D.moves.filter((m) => m.set === 'jdc' && m.id !== 'jd_double_punch_both');
   const pair = (m) => setOfSteps(`${m.name}　[${groupName[m.group]}]`,
-    m.L === 'mirror' || m.id === 'jd_robot' || m.id === 'jd_drop_turns' || m.id === 'jd_up_out'
+    m.L === 'mirror' || m.id === 'jd_robot' || m.id === 'jd_drop_turns'
       ? [{ move: m.id }] : [{ move: m.id }, { move: m.id, mirror: true }]);
   // the drop with a crouch wall: the hand ends low as the wall comes
   const getdown = () => {
@@ -265,7 +266,98 @@ function trialGroups(opts = {}) {
         [{ move: 'jd_overhead' }, { move: 'jd_overhead', mirror: true }, { move: 'jd_overhead' }, { move: 'jd_overhead', mirror: true },
          { move: 'jd_scoop_hip' }, { move: 'jd_scoop_hip', mirror: true }, { move: 'jd_scoop_hip' }, { move: 'jd_scoop_hip', mirror: true }]),
     ]);
+  // 16-17. what is still to be checked before it goes into the main tool
+  // (docs/choreography-theory.md chapter 7)
+  groups.push(...checkGroups(N));
   return groups.map((g) => ({ ...g, number: g.part ? `${g.number}-${g.part}` : String(g.number) }));
+}
+
+// a play built by hand in body units (x for the hand given, not mirrored): parts
+// { h, notes: [[t, x, y]...] } or { h, rail: [[t, x, y]...], interp }. Every rail ends with a
+// note (dictionary rule 1), the way the dictionary's rail() does.
+function exOf(parts, beats) {
+  const ex = { R: [], L: [], B: [], walls: [] };
+  let last = 0;
+  for (const p of parts) {
+    const pts = (p.rail || p.notes).map((q) => q.slice());
+    last = Math.max(last, ...pts.map((q) => q[0]));
+    if (p.rail) {
+      ex[p.h].push({ kind: 'rail', interp: p.interp || 'linear', points: pts });
+      ex[p.h].push({ kind: 'notes', points: [pts[pts.length - 1].slice()], endHit: true });
+    } else ex[p.h].push({ kind: 'notes', points: pts });
+  }
+  ex.beats = beats || last + 1;
+  return ex;
+}
+// a play moved later by dt beats
+function shiftEx(ex, dt) {
+  const out = { beats: ex.beats + dt, walls: [] };
+  for (const h of ['R', 'L', 'B']) out[h] = ex[h].map((t) => ({ ...t, points: t.points.map(([b, x, y]) => [b + dt, x, y]) }));
+  return out;
+}
+// two plays at once
+function mergeEx(a, b) {
+  const out = { beats: Math.max(a.beats, b.beats), walls: [] };
+  for (const h of ['R', 'L', 'B']) out[h] = a[h].concat(b[h]);
+  return out;
+}
+// retrograde (逆回し): the play from its end back to its start. A rail runs the other way and
+// gets its end note at its new end.
+function retroEx(ex) {
+  const T = Math.max(...['R', 'L', 'B'].flatMap((h) => ex[h].flatMap((t) => t.points.map((q) => q[0]))));
+  const out = { beats: ex.beats, walls: [] };
+  for (const h of ['R', 'L', 'B']) {
+    out[h] = [];
+    for (const t of ex[h]) {
+      if (t.endHit) continue;
+      const pts = t.points.map(([b, x, y]) => [T - b, x, y]).reverse();
+      const tr = { ...t, points: pts };
+      if (t.pivot) tr.pivot = t.pivot.slice();
+      out[h].push(tr);
+      if (t.kind === 'rail') out[h].push({ kind: 'notes', points: [pts[pts.length - 1].slice()], endHit: true });
+    }
+  }
+  return out;
+}
+
+function checkGroups(N) {
+  const groups = [];
+  const push = (number, key, title, note, items) => groups.push(...splitFiles(number, key, title, note, items));
+  // 16. offbeats, swing and holds (ISTD: syncopation from the middle grades, stillness at the top)
+  // spots: right / left hand up and out, side
+  const RU = [0.7, 0.65], LU = [-0.7, 0.65], RS = [0.9, 0.15], LS = [-0.9, 0.15], RH = [0.8, 0.3], LH = [-0.8, 0.3];
+  const at = (t, p) => [t, p[0], p[1]];
+  // a count on the beat before the pattern, both hands at the chest, so the offbeats have a beat to be off
+  const anchor = [{ h: 'R', notes: [[0, 0.3, -0.1]] }, { h: 'L', notes: [[0, -0.3, -0.1]] }];
+  const hits = (times) => times.map((t, i) => ({ h: i % 2 ? 'L' : 'R', notes: [at(t, [RU, LU, RS, LS][i % 4])] }));
+  const lowV = (t) => [{ h: 'R', notes: [[t, 0.7, -0.6]] }, { h: 'L', notes: [[t, -0.7, -0.6]] }];
+  const ap = D.expandPhrase({ steps: [{ move: 'alt_punch_up' }] });
+  push(N + 13, 'rhythm', 'リズム：裏拍・跳ね・止める（未実装）',
+    '裏拍（拍の間）・跳ねるリズム・止まる線が Quest で読めるか、楽しいかを確かめます。裏拍の項目は、最初に胸の前で両手を1つ打ってから始まります（その1つが表拍）。比べる用の項目と同じ譜面に入れています', [
+      setOfEx('表拍：右上・左上・右横・左横を1拍ずつ（比べる用）', exOf(anchor.concat(hits([1, 2, 3, 4])))),
+      setOfEx('裏拍：同じ4つを半拍ずつ遅らせる', exOf(anchor.concat(hits([1.5, 2.5, 3.5, 4.5])))),
+      setOfEx('表と裏を混ぜる（3・3・2：1拍目・2拍目の裏・4拍目・5拍目）', exOf(anchor.concat(hits([1, 2.5, 4, 5])))),
+      setOfEx('決めを裏拍に（右上・左上のあと、半拍遅れて両手でローV）', exOf(anchor.concat(hits([1, 2]), lowV(3.5)))),
+      setOfEx('辞書の動き「交互に突き上げる」を半拍遅らせる', mergeEx(exOf(anchor, 1), shiftEx(ap, 1.5))),
+      setOfEx('まっすぐの8分：半拍ごとに右・左（比べる用）', exOf(hits([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]))),
+      setOfEx('跳ねる8分（スウィング）：拍の頭と、拍の3分の2の所', exOf(hits([0, 2 / 3, 1, 5 / 3, 2, 8 / 3, 3, 11 / 3]))),
+      // held at shoulder height: a hold at eye height breaks rule 6 (no rails at eye height)
+      setOfEx('打つだけ：右の肩の高さ、2拍後に左（比べる用）', exOf([{ h: 'R', notes: [at(0, RH)] }, { h: 'L', notes: [at(2, LH)] }], 5)),
+      setOfEx('打って止める：右の肩の高さを打って2拍そこに留まる線、次に左で同じ', exOf([{ h: 'R', rail: [at(0, RH), at(2, RH)] }, { h: 'L', rail: [at(2, LH), at(4, LH)] }])),
+      setOfEx('決めで止まる：右横・左横のあと、両手のハイVで2拍留まる線',
+        exOf([{ h: 'R', notes: [at(0, RS)] }, { h: 'L', notes: [at(1, LS)] }, { h: 'R', rail: [[2, 0.75, 0.85], [4, 0.75, 0.85]] }, { h: 'L', rail: [[2, -0.75, 0.85], [4, -0.75, 0.85]] }])),
+    ]);
+  // 17. ways to change a move (B.C. curriculum: retrograde, theme and variation)
+  const scoop = D.expandPhrase({ steps: [{ move: 'scoop' }] });
+  push(N + 14, 'variations', '動きを変える手：逆回し・主題と変奏（未実装）',
+    '逆回し（動きを終わりから始まりへたどる）と、主題と変奏（同じ動きを大きさを変えてくり返す）。どちらも組み立てに入れる前に、読めるか・面白いかを確かめます', [
+      setOfSteps('すくい上げる（比べる用）', [{ move: 'scoop' }]),
+      setOfEx('すくい上げるの逆回し（頭上から外を回って下へ）', retroEx(scoop)),
+      setOfEx('斜め上に突き出すの逆回し（斜め上から胸へ引く）', retroEx(D.expandPhrase({ steps: [{ move: 'diag_punch' }] }))),
+      setOfSteps('主題と変奏：斜め上に突き出すを小 → 中 → 大', [{ move: 'diag_punch', size: 0.6 }, { move: 'diag_punch', size: 0.8 }, { move: 'diag_punch' }]),
+      setOfSteps('主題と変奏：交互に突き上げるを小 → 大', [{ move: 'alt_punch_up', size: 0.7 }, { move: 'alt_punch_up' }]),
+    ]);
+  return groups;
 }
 
 // Reach test: both hands go out from the ready spot to a target, back, and to the next
@@ -313,6 +405,7 @@ const ENGLISH_TITLES = {
   walls: 'Walls', lesson: 'Para Para Parts', 'parapara-parts': 'Para Para Parts 2', theory: 'Movement Theory',
   reach: 'Reach', 'one-hand': 'One-Hand Parts and Steps', simai: 'Ring Patterns', 'eye-level': 'Eye Level',
   'dance-game': 'Dance Game Parts', 'dance-game-flows': 'Dance Game Flows',
+  rhythm: 'Offbeat Swing Hold', variations: 'Retrograde and Variation',
 };
 function englishTitle(group) {
   const title = ENGLISH_TITLES[group.key];

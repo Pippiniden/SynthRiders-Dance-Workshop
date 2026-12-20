@@ -560,15 +560,9 @@
     { id: 'jd_robot', group: 'hit', set: 'jdc', name: 'ロボット（胸と斜め下の入れ替え）', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
       desc: '右手は胸の前・左手は斜め下 → 入れ替えて、右手は斜め下・左手は胸の前。',
       R: notes([[0, 0.2, 0.05], [1, 0.6, -0.6]]), L: notes([[0, -0.6, -0.6], [1, -0.2, 0.05]]) },
-    { id: 'jd_up_out', group: 'hit', set: 'jdc', name: '曲げて上げ、片手ずつ横へ', source: 'dancegame', beats: 4, level: 2, energy: 'mid',
-      desc: '両肘を曲げて手を頭の横へ → 右手だけ横へ → 右手を戻す → 左手だけ横へ。1拍ずつ。',
-      R: notes([[0, 0.5, 0.6], [1, 0.95, 0.25], [2, 0.5, 0.6]]), L: notes([[0, -0.5, 0.6], [3, -0.95, 0.25]]) },
     { id: 'jd_pump_hold', group: 'trace', set: 'jdc', name: '置いて片手だけ引き上げる', source: 'dancegame', beats: 2, level: 2, energy: 'mid',
       desc: '両手を右下に置き、右手だけ肩の高さまで引き上げる。左手は動かないレールで右下に残す。',
       R: rail([[0, 0.75, -0.6], [1, 0.4, 0.3]], 'linear'), L: rail([[0, 0.2, -0.65], [1, 0.2, -0.65]], 'linear') },
-    { id: 'jd_side_snap', group: 'hit', set: 'jdc', name: '両腕を真横へ鋭く開く', source: 'dancegame', beats: 2, level: 1, energy: 'high',
-      desc: '胸の前から両腕を真横へ、半拍の短いレールで開く（「交差して開く」をレールにしたもの）。',
-      R: rail([[0, 0.1, 0.1], [0.5, 0.95, 0.2]], 'linear'), L: 'mirror' },
     { id: 'jd_two_circles', group: 'circle', set: 'jdc', name: '右下と左上で2つの円', source: 'dancegame', beats: 2, level: 3, energy: 'mid',
       desc: '右手は体の右下で、左手は左上で、同時に1拍で1周する。',
       R: shape(circle({ cx: 0.55, cy: -0.4, r: 0.3, beats: 1, start: 270, dir: -1 }), [0.55, -0.4]),
@@ -626,7 +620,7 @@
     jd_getdown: ['collapse'], jd_tarzan: ['percussive'], jd_overhead: ['swinging'], jd_scoop_hip: ['sustained'],
     jd_wipe_over: ['swinging'], jd_double_arc: ['swinging', 'collapse'], jd_punch_hold: ['percussive', 'suspended'],
     jd_double_punch: ['vibratory', 'percussive'], jd_double_punch_both: ['vibratory', 'percussive'], jd_wave_overhead: ['swinging'],
-    jd_robot: ['percussive'], jd_up_out: ['percussive'], jd_pump_hold: ['suspended'], jd_side_snap: ['percussive'],
+    jd_robot: ['percussive'], jd_pump_hold: ['suspended'],
     jd_two_circles: ['swinging'], jd_flat_round: ['swinging'], jd_low_swing: ['swinging'], jd_circle_down_up: ['swinging'],
     jd_side_arc_up: ['sustained'],
   };
@@ -788,7 +782,10 @@
 
   // steps: { move } | { pose, beats, prep } | { body } (a wall with hits) | { rest: beats }
   // (any but a rest may also have mirror, stretch and size)
-  // out.walls lists the walls of body steps: { beat, wall }
+  // lean: 'left' | 'right' on a pose or move (after its mirror): the body leans that way, with a
+  // wall from the other side when the hands are farthest out that way, and the step's notes
+  // reach that much farther (its tracks get lean: +1 right / -1 left, see DanceLayout.toObjects)
+  // out.walls lists the walls of body steps and leaning steps: { beat, wall }
   function expandPhrase(phrase, mirror = false) {
     const out = { beats: 0, R: [], L: [], B: [], walls: [] };
     for (const step of phrase.steps) {
@@ -814,8 +811,15 @@
         const sz = (t) => ({ ...t, points: t.points.map((p) => [p[0], r3(p[1] * z), r3(p[2] * z)]), ...(t.pivot ? { pivot: [t.pivot[0] * z, t.pivot[1] * z] } : {}) });
         res = { ...res, R: res.R.map(sz), L: res.L.map(sz), B: res.B.map(sz) };
       }
+      // leaning: the wall comes when the hands are farthest out to the lean side
+      const lean = step.lean && !step.body ? (step.lean === 'right') !== !!mirror ? 1 : -1 : 0;
+      if (lean) {
+        let best = null;
+        for (const h of ['R', 'L', 'B']) for (const t of res[h]) for (const p of t.points) if (!best || p[1] * lean > best[1] * lean + 1e-9 || (Math.abs(p[1] * lean - best[1] * lean) < 1e-9 && p[0] > best[0])) best = p;
+        if (best) out.walls.push({ beat: r3(out.beats + best[0]), wall: lean > 0 ? 'left' : 'right' });
+      }
       for (const h of ['R', 'L', 'B']) {
-        for (const t of res[h]) out[h].push({ ...t, points: t.points.map((p) => [r3(p[0] + out.beats), p[1], p[2]]) });
+        for (const t of res[h]) out[h].push({ ...t, ...(lean ? { lean } : {}), points: t.points.map((p) => [r3(p[0] + out.beats), p[1], p[2]]) });
       }
       out.beats += res.beats;
     }
