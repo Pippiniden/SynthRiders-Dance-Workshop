@@ -164,6 +164,7 @@
     limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value, shoulderY: +$('#shoulderY').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
     quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
+    heads: $('#heads').value, steady: $('#steady').checked,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value },
     answer: +$('#answer').value / 100, kime: +$('#kime').value, finale: $('#finale').checked,
     genre: $('#genre').value,
@@ -213,6 +214,7 @@
   $('#walls').addEventListener('change', schedule);
   $('#finale').addEventListener('change', schedule);
   $('#shoulderFit').addEventListener('change', schedule);
+  for (const id of ['heads', 'steady']) $('#' + id).addEventListener('change', schedule);
   $('#quietAbs').addEventListener('change', () => { $('#quietDb').disabled = !$('#quietAbs').checked; schedule(); });
   $('#btnSeed').addEventListener('click', () => { state.seed++; state.edits = {}; $('#seedOut').textContent = state.seed; schedule(); });
 
@@ -253,7 +255,7 @@
       (ext === 'ogg' ? '' : '　※ 書き出すときに OGG に変換します');
     const c = state.an.candidates[0] || { bpm: 120, phase: 0 };
     state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto' };
-    $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto';
+    $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto'; $('#heads').value = 'auto';
     renderCandidates();
     $('#tempoSec').hidden = $('#settingsSec').hidden = $('#resultSec').hidden = $('#exportSec').hidden = $('#dock').hidden = false;
     document.body.classList.add('docked');
@@ -331,7 +333,7 @@
   async function build() {
     if (!state.grid) return;
     const v = ++version, st = settings(), g = state.grid;
-    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat };
+    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat, edges: g.edges };
     const phaseTick = Math.round(g.offset * g.bpm / 60 * W.TICKS_PER_BEAT);
     const results = {};
     for (const diff of st.diffs) {
@@ -341,7 +343,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, finale: st.finale, genre: st.genre, exclude: st.exclude, quietDb: st.quietDb, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, finale: st.finale, genre: st.genre, exclude: st.exclude, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -524,6 +526,12 @@
         }
         cell.appendChild(b);
       });
+      if (ph.short && ph.kind !== 'rest') {
+        const f = document.createElement('span');
+        f.className = 'part'; f.textContent = 'つなぎ';
+        f.title = `次のフレーズの頭を曲の区切りに合わせるための、${ph.beats * k}拍の短いフレーズです`;
+        cell.prepend(f);
+      }
       if (ph.build) {
         const f = document.createElement('span');
         f.className = 'part'; f.textContent = '↑盛り上げ';
@@ -557,6 +565,7 @@
     const msgs = $('#msgs'); msgs.innerHTML = '';
     const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
     for (const n of r.notes) add(n, 'warn');
+    if (r.comp.stats.edges) add(`曲がはっきり変わる所 ${r.comp.stats.edges} か所のうち ${r.comp.stats.edgeHeads} か所が、フレーズの頭になっています` + (r.comp.stats.links ? `（合わせるための短いつなぎ ${r.comp.stats.links} か所）。` : '。'));
     if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
     if (r.comp.stats.lean) add(`ポーズやフレーズの終わりで横へ大きく出る所 ${r.comp.stats.lean} か所に、反対側から壁を入れました（体ごと傾けるので、そこのノーツは上限より ${L.LEAN_CM}cm 外まで届きます）。`);
     if (r.comp.stats.lopsided) add(`片手や左右で形の違う動き ${r.comp.stats.lopsided} 個のうち ${r.comp.stats.answered} 個を、すぐあとに反対の手でもくり返しました。`);

@@ -136,6 +136,31 @@
     return [z[1], z[2]];
   }
 
+  // handAt for many times in rising order: the hits are placed and sorted once instead of at
+  // every call (measure() asks 24 times a beat, and composing a map calls it thousands of times)
+  function handSampler(tracks, scale) {
+    const rails = [], keys = [];
+    for (const tr of tracks) {
+      const a = tr.points[0], z = tr.points[tr.points.length - 1];
+      if (tr.kind === 'rail') rails.push({ tr, from: a[0], to: z[0] });
+      for (const p of tr.kind === 'rail' ? [a, z] : tr.points) keys.push([p[0], ...D.toGrid(tr, p[1], p[2], scale)]);
+    }
+    keys.sort((a, b) => a[0] - b[0]);
+    let i = 0;
+    return (t) => {
+      for (const r of rails) {
+        if (t >= r.from && t <= r.to) { const [x, y] = D.railAt(r.tr, t); return D.toGrid(r.tr, x, y, scale); }
+      }
+      if (!keys.length) return null;
+      if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
+      while (i < keys.length - 1 && t > keys[i + 1][0]) i++;
+      const a = keys[i], b = keys[i + 1];
+      if (!b) return [a[1], a[2]];
+      const u = b[0] === a[0] ? 1 : (t - a[0]) / (b[0] - a[0]);
+      return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+    };
+  }
+
   // first and last hit of each hand: { R: { t, x, y }, L: ... } (null if the hand has none)
   function endsOf(ex, scale) {
     const out = { first: {}, last: {} };
@@ -191,8 +216,9 @@
       const tracks = handTracks(ex, h);
       if (!tracks.length) continue;
       let prev = null;
+      const at = handSampler(tracks, scale);
       for (let t = 0; t <= ex.beats + 1e-9; t += step) {
-        const g = handAt(tracks, t, scale);
+        const g = at(t);
         if (prev) res.vmax = Math.max(res.vmax, Math.hypot(g[0] - prev[0], g[1] - prev[1]) * GRID_M / (step * secPerBeat));
         prev = g;
       }
