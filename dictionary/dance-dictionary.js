@@ -17,6 +17,7 @@
  *     circles stay round.
  * Hands: R = right, L = left, B = both-hands note (Synth Riders' two-hand note).
  * L: "mirror" means the left hand mirrors the right hand.
+ * walls (optional, moves): [{ beat, wall }], walls that come during the move.
  * Any move or pose can be mirrored as a whole (swap hands, flip x).
  *
  * Design rules learned from the first Quest playtest (Normal reach):
@@ -798,7 +799,11 @@
         res = resolveMove(b, flip);
         if (b.wall) out.walls.push({ beat: out.beats, wall: flip ? (MIRROR_WALL[b.wall] || b.wall) : b.wall });
         if (step.beats) res.beats = step.beats;
-      } else res = resolveMove(moveIndex[step.move], flip);
+      } else {
+        const mv = moveIndex[step.move];
+        res = resolveMove(mv, flip);
+        for (const w of mv.walls || []) out.walls.push({ beat: r3(out.beats + w.beat * (step.stretch || 1)), wall: flip ? (MIRROR_WALL[w.wall] || w.wall) : w.wall });
+      }
       // stretch: n times slower (a move danced at half speed in a calmer part of the song)
       if (step.stretch && step.stretch !== 1) {
         const k = step.stretch;

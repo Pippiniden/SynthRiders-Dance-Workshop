@@ -8,13 +8,14 @@
  */
 (function (root) {
   'use strict';
-  const L = root.DanceLayout, M = root.DanceMannequin;
+  const L = root.DanceLayout, M = root.DanceMannequin, WV = root.DanceWallView;
   // where the mannequin's hands meet on a both-hands note: half a hand to each side
   const BOTH_GAP = 0.35;
   const AHEAD = 1.2, FLASH = 0.3;
+  const WALL_ON_DARK = '#b79cf0';      // the page's wall color, light enough for the dark view
   const WALL_NAMES = { right: '右の壁 → 左へ傾ける', left: '左の壁 → 右へ傾ける', crouch: 'しゃがむ壁', center: '中央の壁', angle_right: '斜めの壁', angle_left: '斜めの壁' };
 
-  // objects -> { data: [{ hand, t, x, y, nodes, src } | { wall, t, src }], handPaths }
+  // objects -> { data: [{ hand, t, x, y, nodes, src } | { wall, t, src }], handPaths, walls }
   function prepare(objects, bpm) {
     const sec = (t) => t / 64 * 60 / bpm;
     const data = objects.map((o) => (o.wall
@@ -31,12 +32,18 @@
       }
     }
     for (const h of ['R', 'L']) handPaths[h].sort((a, b) => a.t0 - b.t0);
-    return { data, handPaths };
+    // the walls, and for a center wall the side the notes around it are on
+    const walls = data.filter((o) => o.wall).map((o) => {
+      let x = 0;
+      if (o.wall === 'center') for (const n of data) if (!n.wall && Math.abs(n.t - o.t) < 0.6) x += n.x;
+      return { wall: o.wall, t: o.t, side: x > 0 ? 1 : -1 };
+    });
+    return { data, handPaths, walls };
   }
 
   /*
    * opts: { T (s), limits (cm, as DanceLayout.REACH_DEFAULTS), eye (cm or null = default),
-   *         mannequin (bool), colors: { R, L, B, wall }, marked (Set of writer objects drawn
+   *         mannequin (bool), colors: { R, L, B }, marked (Set of writer objects drawn
    *         with a ring: a selection), ahead (s, default 1.2) }
    */
   function draw(canvas, v, opts) {
@@ -62,16 +69,18 @@
     g.setLineDash([]);
     if (!v) return;
     const T = opts.T;
+    // the walls coming, the nearest one on top; under the body and the notes
+    const coming = v.walls.filter((w) => w.t >= T - 0.25 && w.t <= T + ahead).sort((a, b) => b.t - a.t);
+    coming.forEach((w, i) => WV.draw(g, { px, py, U, wall: w.wall, dt: w.t - T, ahead, color: WALL_ON_DARK, label: i === coming.length - 1 }));
     // the mannequin, under the notes: the hands where the hits put them now
     if (opts.mannequin && M) {
       const body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
       M.draw(g, {
         px, py, U, shoulder: body, eye: head.y,
         hands: { R: M.handAt(v.handPaths.R, T, M.restOf(body, 1)), L: M.handAt(v.handPaths.L, T, M.restOf(body, -1)) },
-        colors: { body: '#dfe4f2', R: col.R, L: col.L, warn: '#ff6b6b' },
+        colors: { body: '#dfe4f2', R: col.R, L: col.L, warn: '#ff6b6b' }, lean: WV.bodyAt(v.walls, T),
       });
     }
-    let wallText = null;
     // the next note of each hand gets a white outline, so the order is clear when dense
     const next = {};
     for (const o of v.data) {
@@ -80,7 +89,7 @@
     }
     const flashes = [], cursors = [], rings = [];
     for (const o of v.data) {
-      if (o.wall) { if (o.t >= T - 0.1 && o.t <= T + ahead) wallText = o.wall; continue; }
+      if (o.wall) continue;
       const end = o.nodes ? o.nodes[o.nodes.length - 1].t : o.t;
       if (end < T - FLASH || o.t > T + ahead) continue;
       const c = col[o.hand] || col.R;
@@ -127,10 +136,6 @@
     g.strokeStyle = '#ffe066'; g.lineWidth = 2; g.setLineDash([4, 4]);
     for (const o of rings) { g.beginPath(); g.arc(px(o.x), py(o.y), 28, 0, Math.PI * 2); g.stroke(); }
     g.setLineDash([]);
-    if (wallText) {
-      g.fillStyle = col.wall; g.font = `${U * 0.9}px system-ui`; g.textAlign = 'center';
-      g.fillText(WALL_NAMES[wallText] || wallText, cx, U * 1.2);
-    }
   }
 
   root.DanceFrontView = { prepare, draw, WALL_NAMES };
