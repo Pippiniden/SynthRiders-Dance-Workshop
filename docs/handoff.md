@@ -47,7 +47,7 @@
 - 本体・エディタとも、画面にエラーが出ない。
 - 曲ごとの特別扱いをしていない。
 
-試作で使った `proto.js`・`check.js` と mp3 6曲は、**作業していたパソコンの `out/songs/` にだけあります**（`out/` は公開しない決まり）。別の環境で続けるときは、task-tempo.md の「A の試作の結果」にある決め方から作り直します。
+試作のコードは `tools/tempo-proto.js`（方法A と合成曲52曲）と `tools/tempo-songs.js`（6曲をまとめて解析）にあります。使い方は task-tempo.md の「材料」。mp3 6曲はリポジトリに入れないので、別のパソコンではユーザーのクラウドから `out/songs/` に置きます。合成曲での確認は mp3 が無くてもできます。
 
 ## 4. ユーザーに決めてもらうこと・頼むこと
 
@@ -80,6 +80,7 @@
 | `node tools/check-ideas.js` | 候補と採用した動きが、辞書の決まりを守っているか | 27行すべて ok |
 | `node tools/measure-dance.js` | 仮の曲で作った120譜面の特徴。難易度を付けると1つだけ測れる（例：`node tools/measure-dance.js Normal`） | [dance-system.md](dance-system.md) の5章の表と同じ |
 
+- テンポの試作（方法A）の確認は、ブラウザで `tools/tempo-proto.js` を読み込んで `await proto.summary()`。
 - 画面は、`index.html`・`editor.html`・`moves.html`・`ideas.html` をブラウザで開いて、エラーが出ないこととスマホの幅（375px）で横にはみ出さないことを見る。
 - テンポの直しは本来、組み立て（`src/composer.js`）を変えない作業なので、`measure-dance.js` の数字は**変わらないのが正しい**。
 
