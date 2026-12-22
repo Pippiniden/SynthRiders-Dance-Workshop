@@ -4,7 +4,7 @@
  * and the editor. Browser only.
  *
  *   const v = DanceFrontView.prepare(objects, bpm);       // writer objects (grid, ticks)
- *   DanceFrontView.draw(canvas, v, { T, limits, eye, mannequin, colors, marked });
+ *   DanceFrontView.draw(canvas, v, { T, limits, eye, mannequin, groove, colors, marked });
  */
 (function (root) {
   'use strict';
@@ -43,7 +43,7 @@
 
   /*
    * opts: { T (s), limits (cm, as DanceLayout.REACH_DEFAULTS), eye (cm or null = default),
-   *         mannequin (bool), colors: { R, L, B }, marked (Set of writer objects drawn
+   *         mannequin (bool), groove (DanceMannequin.grooveAt(), optional), colors: { R, L, B }, marked (Set of writer objects drawn
    *         with a ring: a selection), ahead (s, default 1.2) }
    */
   function draw(canvas, v, opts) {
@@ -75,9 +75,10 @@
     // the mannequin, under the notes: the hands where the hits put them now
     if (opts.mannequin && M) {
       const body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
+      const gv = opts.groove, rest = (k) => M.restWith(M.restOf(body, k), gv);
       M.draw(g, {
-        px, py, U, shoulder: body, eye: head.y,
-        hands: { R: M.handAt(v.handPaths.R, T, M.restOf(body, 1)), L: M.handAt(v.handPaths.L, T, M.restOf(body, -1)) },
+        px, py, U, shoulder: body, eye: head.y, groove: gv,
+        hands: { R: M.handAt(v.handPaths.R, T, rest(1)), L: M.handAt(v.handPaths.L, T, rest(-1)) },
         colors: { body: '#dfe4f2', R: col.R, L: col.L, warn: '#ff6b6b' }, lean: WV.bodyAt(v.walls, T),
       });
     }

@@ -59,7 +59,7 @@
 <body>
 <header>
   <h1>フリエディタ</h1>
-  <span id="links"><a href="index.html">譜面工房</a> ・ <a href="editor.html">譜面エディタ</a></span>
+  <span id="links"><a href="index.html">譜面工房</a> ・ <a href="editor.html">譜面エディタ</a> ・ <a href="ideas.html">フリの候補</a></span>
   <span id="status" role="status">画面を押すと、今の拍にノーツが入ります。</span>
 </header>
 <main>
@@ -103,7 +103,7 @@
     <section id="selBox"><h2>選んだもの</h2><div id="sel"></div></section>
     <section><h2>チェック</h2><ul id="checks"></ul>
       <div class="row"><label class="f">届く広さ <select id="diff"><option>Easy</option><option>Normal</option><option>Hard</option></select></label>
-        <label class="f"><input type="checkbox" id="guide" checked>次の候補</label><label class="f"><input type="checkbox" id="man" checked>マネキン</label></div>
+        <label class="f"><input type="checkbox" id="guide" checked>次の候補</label><label class="f"><input type="checkbox" id="man" checked>マネキン</label><label class="f" title="再生中、拍ごとに体がはずみ、4拍で左右にゆれます。手の位置は変わりません"><input type="checkbox" id="groove" checked>ノリ</label></div>
       <p class="hint">緑の点線の中が、手が間に合う範囲です（出ていなければ、どこでも間に合います）。白い点線の丸は次に置きやすい場所で、近くを押すとそこに吸い付きます。</p></section>
     <section><h2>まとめて変える</h2>
       <div class="row"><button data-op="mirrorTo">反対の手を鏡にする</button><button data-op="canon">1拍遅れでまねる</button><button data-op="reverse">逆回し</button><button data-op="flip">左右を逆に</button><button data-op="clear">全部消す</button></div>

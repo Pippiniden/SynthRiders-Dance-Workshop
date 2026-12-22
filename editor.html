@@ -82,7 +82,7 @@
 <header>
   <h1>Synth Riders ダンス譜面エディタ</h1>
   <a href="index.html">← 譜面工房（自動で作る）へ</a>
-  <a href="moves.html">フリエディタ</a>
+  <a href="ideas.html">フリの候補</a> <a href="moves.html">フリエディタ</a>
   <span id="status" class="hint">ファイルはこのブラウザの中だけで処理され、どこにも送られません。作業は自動でこのブラウザに保存されます。</span>
   <span class="files">
     <button id="btnSaveWork" class="needs" title="パーツのまとまり・曲・ジャケットを1つのファイルに保存します。「開く」で続きから開けます">作業を保存</button>
@@ -161,6 +161,7 @@
         <div>
           <canvas id="view" width="640" height="640"></canvas>
           <label class="f hint"><input type="checkbox" id="mannequin" checked> マネキン</label>
+          <label class="f hint" title="拍ごとに体がはずみ、4拍で左右にゆれます。手の位置は変わりません"><input type="checkbox" id="groove" checked> ノリ</label>
           <div class="hint" style="margin-top:6px">正面の画面を押すと：</div>
           <div class="seg">
             <label title="ばらのノーツを選んでドラッグで動かす"><input type="radio" name="tool" value="select" checked>選ぶ・動かす</label><label title="再生位置に右手のノーツを置く"><input type="radio" name="tool" value="R"><span style="color:var(--right)">●</span>右手</label><label title="再生位置に左手のノーツを置く"><input type="radio" name="tool" value="L"><span style="color:var(--left)">●</span>左手</label><label title="再生位置に両手のノーツを置く"><input type="radio" name="tool" value="B"><span style="color:var(--both)">●</span>両手</label>

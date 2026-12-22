@@ -1,7 +1,7 @@
 /*
  * Song analysis: tempo, beat phase, first downbeat, loudness per beat and repeated
  * parts. Ported from the sister project PowerBeats Layout Workshop (same author),
- * unchanged except for barEdges() and the wrapper at the end. Browser only (uses Web Audio).
+ * unchanged except for barEdges(), soundAccents() and the wrapper at the end. Browser only (uses Web Audio).
  */
 (function (root) {
 'use strict';
@@ -225,6 +225,23 @@ function barEdges(F){
   return edges;
 }
 
+/* ---------- low and high sounds, per half beat ---------- */
+// How strongly a sound starts at every half beat (2 per beat, from the first downbeat on),
+// 0 .. 1 (1 = the song's strong ones, its 95th percentile): low (up to 150 Hz: kick, bass) and
+// hi (2-8 kHz: snare, hi-hat). The onsets are the ones the tempo is found with. A sound counts
+// when it starts within 50 ms of the half beat (less at high tempo); silent beats have none.
+function soundAccents(A,bpm,offset,F){
+  const p=60/bpm,n=F.K*2,w=Math.min(0.05,p/8);
+  const at=env=>{const v=new Float32Array(n);
+    for(let i=0;i<n;i++){if(F.silent[i>>1])continue;
+      const f=(offset+i*p/2-A.tc)*A.fps,r=w*A.fps;
+      for(let j=Math.max(0,Math.ceil(f-r));j<=Math.min(A.T-1,Math.floor(f+r));j++)if(env[j]>v[i])v[i]=env[j]}
+    const s=Array.from(v).filter((_,i)=>!F.silent[i>>1]).sort((a,b)=>a-b),top=s[Math.floor(s.length*0.95)]||0;
+    for(let i=0;i<n;i++)v[i]=top>1e-6?Math.min(1,v[i]/top):0;
+    return v};
+  return {low:at(A.env.low),hi:at(A.env.hi)};
+}
+
 /* ================= Wrapper for SynthRiders Dance Workshop ================= */
 // Decodes and analyses a file. Returns { buffer, A, candidates, snd }.
 async function analyzeFile(arrayBuf, progress = () => {}) {
@@ -239,7 +256,7 @@ async function analyzeFile(arrayBuf, progress = () => {}) {
   return { buffer, A, candidates, snd };
 }
 // Beat grid for a tempo: the first downbeat (s), per-beat features, repeats and, per bar line,
-// how clearly the song changes there (edges).
+// how clearly the song changes there (edges), and the low / high sounds per half beat (accents).
 function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
   const p = 60 / bpm;
   const phase0 = phaseToSec(A, phaseFrames, bpm);
@@ -249,7 +266,7 @@ function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
   const F = beatFeatures(A, bpm, offset, snd);
   const LG = computeLag(F, 0.7, 8);
   const endBeat = Math.min(F.K - 1, Math.floor((snd.end - offset) / p));
-  return { bpm, offset, downbeat, F, LG, endBeat, edges: barEdges(F) };
+  return { bpm, offset, downbeat, F, LG, endBeat, edges: barEdges(F), accents: soundAccents(A, bpm, offset, F) };
 }
 // beat phase (in analysis frames) for a tempo typed by hand
 function phaseFor(A, bpm) { return combBest(A.env.combS, A.fps, bpm, 0.1).phase; }
