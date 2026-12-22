@@ -1,7 +1,8 @@
 /*
  * Song analysis: tempo, beat phase, first downbeat, loudness per beat and repeated
  * parts. Ported from the sister project PowerBeats Layout Workshop (same author),
- * unchanged except for the choice of the tempo (detectTempo, halfBeat), barEdges(), soundAccents()
+ * unchanged except for the choice of the tempo (detectTempo, halfBeat), barEdges(), soundAccents(),
+ * soundStops()
  * and the wrapper at the end. Browser only (uses Web Audio).
  */
 (function (root) {
@@ -309,6 +310,30 @@ function soundAccents(A,bpm,offset,F){
   return {low:at(A.env.low),hi:at(A.env.hi)};
 }
 
+/* ---------- where the sound drops out ---------- */
+// 1 for every half beat (as soundAccents) in which the music all but stops and then comes back:
+// STOP_DB below the two beats before it, until it is back to within STOP_BACK of them, for 1 to
+// 4 beats (a half beat is just a short note). Not unless it is STOP_BAR quieter than the same
+// place in the bar before: a gap in every bar is the groove.
+const STOP_DB=8,STOP_BACK=5,STOP_BAR=6,STOP_MIN=2,STOP_MAX=8;
+function soundStops(A,bpm,offset,F){
+  const p=60/bpm,n=F.K*2,stop=new Uint8Array(n),pw=new Float64Array(n),edge=Math.min(0.03,p/10);
+  for(let i=0;i<n;i++){
+    const t=offset+i*p/2,f0=Math.max(0,Math.ceil(((t+edge)*SR-N1/2)/H1)),f1=Math.min(A.T,Math.ceil(((t+p/2-edge)*SR-N1/2)/H1));
+    let s=0,m=0;for(let f=f0;f<f1;f++){s+=Math.pow(10,A.rmsDb[f]/10);m++}
+    pw[i]=m?s/m:0;
+  }
+  const db=v=>10*Math.log10(v+1e-12);
+  for(let i=4;i<n;i++){
+    const ref=db((pw[i-1]+pw[i-2]+pw[i-3]+pw[i-4])/4);
+    if(F.silent[(i-1)>>1]||ref-db(pw[i])<STOP_DB||(i>=8&&db(pw[i-8])-db(pw[i])<STOP_BAR))continue;
+    let e=i+1;while(e<n&&ref-db(pw[e])>=STOP_BACK)e++;
+    if(e<n&&e-i>=STOP_MIN&&e-i<=STOP_MAX)stop.fill(1,i,e);
+    i=e;                                // the next half beat is the one it comes back on
+  }
+  return stop;
+}
+
 /* ================= Wrapper for SynthRiders Dance Workshop ================= */
 // Decodes and analyses a file. Returns { buffer, A, candidates, snd }.
 async function analyzeFile(arrayBuf, progress = () => {}) {
@@ -323,7 +348,8 @@ async function analyzeFile(arrayBuf, progress = () => {}) {
   return { buffer, A, candidates, snd };
 }
 // Beat grid for a tempo: the first downbeat (s), per-beat features, repeats and, per bar line,
-// how clearly the song changes there (edges), and the low / high sounds per half beat (accents).
+// how clearly the song changes there (edges), the low / high sounds per half beat (accents)
+// and where the sound drops out (stops).
 function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
   const p = 60 / bpm;
   const phase0 = phaseToSec(A, phaseFrames, bpm);
@@ -333,7 +359,7 @@ function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
   const F = beatFeatures(A, bpm, offset, snd);
   const LG = computeLag(F, 0.7, 8);
   const endBeat = Math.min(F.K - 1, Math.floor((snd.end - offset) / p));
-  return { bpm, offset, downbeat, F, LG, endBeat, edges: barEdges(F), accents: soundAccents(A, bpm, offset, F) };
+  return { bpm, offset, downbeat, F, LG, endBeat, edges: barEdges(F), accents: soundAccents(A, bpm, offset, F), stops: soundStops(A, bpm, offset, F) };
 }
 // beat phase for a tempo typed by hand: { phase (in analysis frames), half, unsure }
 function phaseFor(A, bpm) { return settleHalf(A, bpm, combBest(A.env.combS, A.fps, bpm, 0.1).phase); }
