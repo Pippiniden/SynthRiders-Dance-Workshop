@@ -12,7 +12,9 @@
  *           edges[bars + 1] (0..1, optional: how clearly the song changes at each bar line,
  *           for opts.heads and opts.steady),
  *           low, hi [beats * 2] (0..1, optional: how strongly a low / high sound starts at
- *           every half beat; not used for composing yet, DanceMeasure looks at them) }
+ *           every half beat: for opts.accents and DanceMeasure),
+ *           stops[beats * 2] (0/1, optional: the half beats where the music drops out and
+ *           comes back, for opts.stops) }
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -338,6 +340,8 @@
    *     others (CONTRAST_TRAVEL),
    *   accents (0..10, default 5, 0 = off): how much the moves are chosen to hit the sounds that
    *     stand out (see ACCENT_PULL; needs song.low / song.hi),
+   *   stops (default on, false = off): where the music drops out for a moment (song.stops), hit a
+   *     big pose on the last beat before it, hold still, and hit again when it comes back,
    *   heads ('auto' (default): phrases start where the song changes; 1..4: at this bar of every
    *     four; 'off': from the first bar after leadIn on), steady (bool, default true: one
    *     strength per part of the song). Both need song.edges, except heads 1..4
@@ -368,6 +372,7 @@
     const sizeOf = (level) => { const lv = Math.max(0, level); return Math.round(((genre.size || SIZE_BY_LEVEL)[lv] - CONTRAST_SIZE[lv] * contrastK) * 100) / 100; };
     const travelFit = (m, level) => (contrastK ? Math.min(4, Math.max(0.25, Math.pow(shapeOf(m).travel / TRAVEL_MID, CONTRAST_TRAVEL[level] * contrastK))) : 1);
     const accentPull = ACCENT_PULL * Math.max(0, Math.min(10, opts.accents != null ? +opts.accents : 5)) / 5;
+    const stopsOn = opts.stops !== false && !!song.stops;
     const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, opts.groove != null ? +opts.groove : 5)) / 5;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
     const handTarget = HAND_TARGET.map((t) => {
@@ -821,6 +826,36 @@
       }
       return false;
     }
+    // the counts of a phrase that fall where the music drops out: [0/1 per count], or null
+    function stillCounts(at0, len) {
+      if (!stopsOn) return null;
+      const still = Array.from({ length: len }, (_, u) => (song.stops[Math.round((at0 + u) * 2 * k)] ? 1 : 0));
+      return still.includes(1) ? still : null;
+    }
+    // what to do around them: [{ from, to (counts, on the grid of the moves), list (see placePoses) }].
+    // A pose on every step before the gap, the last one big and held through it, and again from
+    // the count the music is back on.
+    function stopPlaces(still, S) {
+      const out = [], grid = S * k < 1 ? 1 / k : S, whole = Math.max(2 * S, grid);
+      for (let c = 0; c < still.length; c++) {
+        if (!still[c]) continue;
+        let e = c;
+        while (e < still.length && still[e]) e++;
+        const from = Math.max(0, Math.floor((c - 1) / whole) * whole), to = Math.min(still.length, Math.ceil(e / whole) * whole);
+        const last = out[out.length - 1];
+        if (last && from < last.to) { last.gaps.push([c, e]); last.to = Math.max(last.to, to); } else out.push({ from, to, gaps: [[c, e]] });
+        c = e;
+      }
+      for (const o of out) {
+        const hits = [];
+        let at = o.from;
+        for (const [c, e] of o.gaps.concat([[o.to, o.to]])) { for (; at < c; at += grid) hits.push({ at, big: at + grid >= c && c < o.to }); at = Math.max(at, e); }
+        o.list = hits.map((h, i) => ({ beats: (i + 1 < hits.length ? hits[i + 1].at : o.to) - h.at, big: h.big }));
+        const wait = (hits.length ? hits[0].at : o.to) - o.from;
+        if (wait) o.list.unshift({ rest: wait });
+      }
+      return out;
+    }
     // where the three poses go: { from (count of the phrase), beats: [3 lengths], on (which one is
     // on the sound), low } for the sound that stands out most between two counts of from..to
     function offbeatPlace(accents, at0, from, to, S) {
@@ -848,7 +883,8 @@
     // first half of the phrase before)
     // role: { kime: chance of the set (else the level's), build: build up to a loud part,
     //         hook: the chorus hook (see HOOK_HIT), len: units, for a link (else a whole phrase),
-    //         rhythm: the part's main rhythm (see pickRhythm), accents: standouts() of the phrase }
+    //         rhythm: the part's main rhythm (see pickRhythm), accents: standouts() of the phrase,
+    //         still: stillCounts() of the phrase }
     function buildPhrase(level, at0, prev, tail, prefix = [], presized = false, role = {}) {
       const len = role.len || LEN, link = len < LEN;
       const S = stretchOf(level), Z = sizeOf(level), ppool = S === 1 ? pool : poolSlow;
@@ -874,22 +910,26 @@
       const restAt = link ? len : LEN - phraseRest * LEN / PHRASE;  // the last counts are a rest in the ready pose
       const kimeLen = S;
       // a build-up: rising one-count poses in the second half, then a count of nothing
-      const build = !!role.build && restAt === len;
+      const holds = role.still ? stopPlaces(role.still.slice(0, restAt), S) : [], heldTo = holds.length ? holds[holds.length - 1].to : 0;
+      const build = !!role.build && restAt === len && heldTo <= restAt - 4 * kimeLen;
       // a step unit somewhere in this phrase (see STEP_CHANCE)
       let stepAt = -1;
-      if (!build && !link && opts.walls && wallsK > 0 && canStep && rng() < Math.min(0.9, (STEP_CHANCE[difficulty] || 0) * wallsK)) stepAt = Math.floor(rng() * 2) * LEN / 2;
+      if (!build && !link && !holds.length && opts.walls && wallsK > 0 && canStep && rng() < Math.min(0.9, (STEP_CHANCE[difficulty] || 0) * wallsK)) stepAt = Math.floor(rng() * 2) * LEN / 2;
       // the set on the last count (not after a step unit in the second half: the step is the accent)
       const kimeChance = Math.min(1, (role.kime != null ? role.kime : (KIME_CHANCE[Math.max(0, level)] || 0)) * kimeK);
-      const kime = !build && stepAt !== LEN / 2 && restAt - pos >= 3 * kimeLen && rng() < kimeChance;
+      const kime = !build && heldTo <= restAt - 2 * kimeLen && stepAt !== LEN / 2 && restAt - pos >= 3 * kimeLen && rng() < kimeChance;
       const kimePrep = kime && restAt - pos >= 4 * kimeLen && rng() < KIME_PREP;
       const end = build ? restAt - kimeLen : kime ? restAt - kimeLen * (kimePrep ? 2 : 1) : restAt;
       // one-count poses into the set (see FRAG_CHANCE): the last three counts before it (two
       // when it is hit from its start) are kept for them, and the moves stop there
-      const frag = build || (kime && rng() < (FRAG_CHANCE[Math.max(0, level)] || 0));
       const fragAt = end - (kimePrep ? 2 : 3) * kimeLen;
+      const frag = build || (kime && heldTo <= fragAt && rng() < (FRAG_CHANCE[Math.max(0, level)] || 0));
       let fragged = !frag;
       let onBetween = accentPull && !link && !build && !role.hook && stepAt < 0 && difficulty !== 'Easy' ? offbeatPlace(role.accents, at0, pos, frag ? fragAt : end, S) : null;
+      if (onBetween && holds.some((o) => o.from < onBetween.from + 4 && onBetween.from < o.to)) onBetween = null;
       while (pos < end && guard++ < 30) {
+        while (holds.length && pos > holds[0].from) holds.shift();
+        if (holds.length && pos === holds[0].from) { holdStill(holds.shift()); continue; }
         const rem = end - pos;
         if (!fragged && pos >= fragAt) {
           fragged = true;
@@ -901,7 +941,7 @@
           onBetween = null;
           if (pos === o.from && offbeat(o)) continue;
         }
-        const room = onBetween ? onBetween.from : fragged ? end : fragAt;
+        const room = Math.min(onBetween ? onBetween.from : fragged ? end : fragAt, holds.length ? holds[0].from : end);
         const limit = room - pos;                       // room for moves
         if (stepAt >= 0 && !stepped && pos >= stepAt && rem >= 4 * S) {
           stepped = true;
@@ -975,32 +1015,47 @@
       // the three poses around a sound between two counts (see OFFBEAT_CHANCE), from here: the
       // middle one lower than the hands before it for a low sound, far from them for a high one
       function offbeat(o) {
-        const names = FRAG_POSES[1].concat(level >= 1 ? FRAG_POSES[2] : []).filter((id) => D.poseIndex[id].level <= cap && kimeOk(id));
-        const all = names.flatMap((id) => (poseSym(id) ? [{ pose: id }] : [{ pose: id }, { pose: id, mirror: true }]));
-        let found = null;
-        for (let tries = 0; tries < 6 && !found; tries++) {
+        const bonus = (j) => 2 * Math.max(-1, Math.min(1.5, o.low ? j.drop : j.dist));
+        if (!placePoses(o.beats.map((beats, i) => ({ beats, bonus: i === o.on ? bonus : null })))) return false;
+        stats.offbeat++;
+        return true;
+      }
+      // poses hit one after the other from here, each held for its beats: list of { beats, big (a
+      // set pose), bonus (of joinOf(), added to how well it flows) } or { rest }. None is placed
+      // (false) if no row of them keeps the rules.
+      function placePoses(list) {
+        const flip = (names) => names.filter((id) => D.poseIndex[id].level <= cap && kimeOk(id)).flatMap((id) => (poseSym(id) ? [{ pose: id }] : [{ pose: id }, { pose: id, mirror: true }]));
+        const small = flip(FRAG_POSES[1].concat(level >= 1 ? FRAG_POSES[2] : [])), big = flip(KIME_POSES[Math.min(2, Math.max(1, level))]);
+        for (let tries = 0; tries < 6; tries++) {
           let p = prev, tl = tail, at = at0 + pos;
           const put = [];
-          for (let i = 0; i < 3; i++) {
+          for (const it of list) {
+            if (it.rest) { put.push({ rest: it.rest }); tl = []; at += it.rest; continue; }
             const good = [];
-            for (const a of all) {
+            for (const a of it.big ? big : small) {
               if (put.some((x) => x.pose === a.pose)) continue;
-              const st = Object.assign({ beats: o.beats[i], accent: true }, a), e = trimmedEnds(D.expandPhrase({ steps: [st] }));
+              const st = Object.assign({ beats: it.beats, accent: true }, a), e = trimmedEnds(D.expandPhrase({ steps: [st] }));
               if (!check(p, tl, st, e, at).ok) continue;
-              const j = joinOf(p, e);
-              good.push({ st, e, w: Math.exp(FLOW_SHARPNESS * flow(p, e, false) + (i === o.on ? 2 * Math.max(-1, Math.min(1.5, o.low ? j.drop : j.dist)) : 0)) });
+              good.push({ st, e, w: Math.exp(FLOW_SHARPNESS * flow(p, e, false) + (it.bonus ? it.bonus(joinOf(p, e)) : 0)) });
             }
             const g = wpick(rng, good, (x) => x.w);
             if (!g) break;
             put.push(g.st); tl = extend(tl, g.st);
-            p = asHit(mergeLast(p, lastOf(g.e, at))); at += o.beats[i];
+            p = asHit(mergeLast(p, lastOf(g.e, at))); at += it.beats;
           }
-          if (put.length === 3) found = { put, p, tl };
+          if (put.length < list.length) continue;
+          for (const st of put) { steps.push(st); if (st.pose) handUse[level][poseSym(st.pose) ? 'sym' : 'asym'] += st.beats; }
+          prev = p; tail = tl; pos = at - at0; lastId = null;
+          return true;
         }
-        if (!found) return false;
-        for (const st of found.put) { steps.push(st); handUse[level][poseSym(st.pose) ? 'sym' : 'asym'] += st.beats; }
-        prev = found.p; tail = found.tl; pos += 4; lastId = null; stats.offbeat++;
-        return true;
+        return false;
+      }
+      // the poses around a gap in the music (see stopPlaces); fewer if they do not fit, else a rest
+      function holdStill(o) {
+        const n = o.to - o.from, hold = o.list.findIndex((it) => it.big);
+        const alone = hold >= 0 && [{ rest: o.list.slice(0, hold).reduce((x, it) => x + (it.rest || it.beats), 0) }, { beats: o.list.slice(hold).reduce((x, it) => x + (it.rest || it.beats), 0), big: true }].filter((it) => it.rest !== 0);
+        if (placePoses(o.list) || (alone && placePoses(alone))) return;
+        steps.push({ rest: n }); pos += n; tail = []; lastId = null;
       }
       // n one-count poses from here (each a count long at this stretch), none twice; for a
       // build-up each higher than the last, starting at the chest or below. Returns how many
@@ -1175,7 +1230,7 @@
     // frag: phrases whose second half is one-count poses; build: build-ups before a loud part
     // combos: phrases danced as a combination
     // silenced: steps that fell on silence and became rests (see silenceCut)
-    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0, lopsided: 0, answered: 0, combos: 0, offbeat: 0 };
+    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0, lopsided: 0, answered: 0, combos: 0, offbeat: 0, stops: 0 };
     let prev = null, tail = [], sinceWall = 99, started = false, danced = 0;   // no walls in the first two phrases
     let canStep = false;                          // a step unit may go in the next phrase
     const wallsK = freq.walls / 5;
@@ -1246,6 +1301,8 @@
       if (slot.level < 0) {
         ph.kind = 'rest'; ph.steps = [{ rest: units }]; prev = null; tail = [];
       } else {
+        const still = stillCounts(at0, units), sameStops = (a) => String(a.still || '') === String(still || '');
+        if (still) ph.still = still;
         const bar = slot.start / 4;
         const lag = song.lag && bar < song.lag.length ? song.lag[bar] : 0;
         const rep = repeatAt(slot.start);
@@ -1254,14 +1311,14 @@
         if (rep) ph.repeatSet = rep.of == null ? 'none' : 'copy';
         const next = slots[i + 1];
         const before = phrases[phrases.length - 1];
-        if (src && src.kind !== 'rest' && src.beats === units) {
+        if (src && src.kind !== 'rest' && src.beats === units && (rep || sameStops(src))) {
           // the same part of the song comes again: dance it the same way
           ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.full || src.steps; ph.wall = src.wall;
-        } else if (hook && !slot.short && slot.level === 2 && !(before && before.level === 2) && !(rep && rep.of == null)) {
+        } else if (hook && sameStops(hook) && !slot.short && slot.level === 2 && !(before && before.level === 2) && !(rep && rep.of == null)) {
           // a loud part starts: open with the chorus hook (the first loud phrase)
           ph.kind = 'copy'; ph.copyOf = hook.start; ph.steps = hook.full || hook.steps; ph.wall = hook.wall; ph.hook = true;
           stats.hooks++;
-        } else if (!slot.short && opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
+        } else if (!slot.short && !still && opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
           ph.kind = 'wall'; ph.wall = true;
           ph.steps = WALL_PHRASES[Math.floor(rng() * WALL_PHRASES.length)].map((st) => sized(st, LEN / PHRASE));
         } else {
@@ -1270,7 +1327,7 @@
           // once more: the second of two keeps the first half of the phrase before (same level,
           // not itself a pair) and closes it with a set more often; the first of two ends open
           const second = !slot.short && groupPos % 2 === 1;
-          const half = second && before && before.kind === 'move' && before.pairOf == null && before.level === slot.level && firstHalf(before.steps);
+          const half = second && !still && before && !before.still && before.kind === 'move' && before.pairOf == null && before.level === slot.level && firstHalf(before.steps);
           if (half && rng() < pairChance[slot.level]) { prefix = half; presized = true; ph.pairOf = before.start; stats.pairs++; }
           const role = {};
           if (second) role.kime = KIME_CLOSE[slot.level];
@@ -1282,8 +1339,9 @@
           if (slot.short) { role.len = units; role.kime = 0; role.hook = false; }
           if (rhythm) { role.rhythm = rhythm; ph.rhythm = rhythm; }
           role.accents = ph.accents;
+          role.still = still;
           canStep = danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
-          const combo = started && !slot.short && ph.pairOf == null && !role.build && !role.hook ? pickCombo(slot.level, at0, prev, tail, rhythm, ph.accents) : null;
+          const combo = started && !slot.short && ph.pairOf == null && !role.build && !role.hook && !still ? pickCombo(slot.level, at0, prev, tail, rhythm, ph.accents) : null;
           if (combo) {
             prefix = combo.steps; ph.combo = combo.id; ph.comboName = combo.name;
             for (const st of prefix) if (st.move) used[st.move] = (used[st.move] || 0) + 1;
@@ -1292,7 +1350,7 @@
           ph.steps = built.steps;
           if (built.build) ph.build = true;
           if (built.stepped || built.steps.some((st) => st.body || st.lean)) ph.wall = true;
-          if (!hook && !slot.short && slot.level === 2 && !ph.wall) hook = ph;
+          if (!hook && !slot.short && slot.level === 2 && !ph.wall && !still) hook = ph;
         }
         // silence inside the phrase: those steps become rests (a copy keeps the full steps of
         // its source for the next copy)
@@ -1528,6 +1586,15 @@
       const z = phrases[phrases.length - 1], clear = [];
       for (let b = phrases[0].start + 4; b < z.start + z.beats * k; b += 4) if (edgeAt(b) >= PART_EDGE) clear.push(b);
       stats.edges = clear.length; stats.edgeHeads = clear.filter((b) => byStart.has(b)).length;
+    }
+    // the gaps in the music that are held still (one across two phrases counts once)
+    const held = phrases.filter((ph) => ph.still);
+    for (let i = 0; stopsOn && i < song.stops.length; i++) {
+      if (!song.stops[i]) continue;
+      let e = i;
+      while (song.stops[e]) e++;
+      if (held.some((ph) => ph.start * 2 < e && (ph.start + ph.beats * k) * 2 > i)) stats.stops++;
+      i = e;
     }
     stats.links = phrases.filter((ph) => ph.short && ph.kind !== 'rest').length;
     stats.quiet = slots.filter((sl) => sl.level === 0).length; stats.slots = slots.filter((sl) => sl.level >= 0).length;

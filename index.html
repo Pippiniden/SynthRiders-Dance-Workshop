@@ -303,6 +303,7 @@
         <label class="field" title="盛り上がりでは手が大きく動く動きを選びやすくし、ほかの部分は控えめにして、差をつけます。手の速さの上限は変わりません。5が初めの調整どおり、0はつけません。はっきり差をつけたいときは10"><span class="top">盛り上がりの差をつける <output id="contrastOut"></output></span><input type="range" id="contrast" min="0" max="10" step="1" value="5"></label>
         <label class="field" title="まわりより強く聞こえる低音・高音（キックやスネアのアクセントなど）を1フレーズに1〜3か所選び、そこを打つ動きを選びやすくします。裏拍の音には、合わせて打つポーズを入れます（Easy 以外）。5が初めの調整どおり、0は合わせません。裏拍が苦手なら下げてください"><span class="top">目立つ音に合わせて打つ <output id="accentsOut"></output></span><input type="range" id="accents" min="0" max="10" step="1" value="5"></label>
       </div>
+      <div class="row" style="margin-top:6px"><label class="chip" title="曲の音が1〜4拍だけ急に抜ける所で、直前にポーズを決めて手を止め、音が戻る拍でまた打ちます。抜ける所の無い曲では何も変わりません"><input type="checkbox" id="stops" checked>音が抜けたら止める</label></div>
       <div class="row" style="margin-top:6px"><label class="chip"><input type="checkbox" id="finale" checked>曲の最後を決めのポーズで終える</label></div>
       <details class="help"><summary>説明</summary><p class="hint">反対の手でもくり返す：片手だけの動き（✋）や、両手で左右の形が違う動きは、そのままだと片側に偏ります。そのすぐあとに同じ動きを左右逆でくり返して「右でやったら左でも」にする割合です。100% にすると、くり返す長さが空いている所にだけその動きを入れます。どの動きも左右逆にできるので、反対側でできない動きはありません。左右で同じ形の動きは今までどおり（2カウントの動きはくり返し、4カウントは多く）です。<br>
       フレーズの最後を決めのポーズに：5 が今までどおり（静かな所は無し、普通の所は約半分、盛り上がりは多め。2つ組のフレーズの2つ目と、サビの最初は決めやすい）。0 で決めのポーズを入れず、10 で約2倍です。<br>
