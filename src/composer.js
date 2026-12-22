@@ -128,6 +128,14 @@
   // phrase, per level, where one fits: not in the first phrase, a link, a build-up, the chorus
   // hook or the second half of a pair. freq.combo scales it (5 = this, 0 = never).
   const COMBO_CHANCE = [0.25, 0.3, 0.3];
+  // The rhythm of a part (docs/dance-system.md, F1): dances keep one rhythm going, but here it
+  // was whatever the moves happened to have ("a note every beat" and "every other beat" mixed
+  // inside a phrase). With opts.groove each part of the song gets a main rhythm (which quarter
+  // beats of a bar have a note), and a move is weighed by exp(-GROOVE_PULL * groove / 5 * misfit).
+  // All loud parts share theirs; another part rather takes one its neighbour does not have.
+  const GROOVE_PULL = 5;
+  const GROOVE_AGAIN = 0.3;              // x the weight of the rhythm of the part before
+  const GROOVE_MOVES = 4;                // a main rhythm needs this many moves that have it
   // The chorus hook (the first loud phrase, repeated where loud parts start) is picked to be
   // easy to remember: hits more often and always a set at the end (K-pop's point choreography).
   const HOOK_HIT = 1.5;
@@ -279,6 +287,7 @@
    *   repeats ([{ from, to, of }]: phrases starting inside from..to dance the phrase starting
    *     (from - of) beats earlier, the same way; of = null: never a repeat, not even the
    *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag)),
+   *   groove (0..10, default 0 = off): how strongly each part keeps to one rhythm (GROOVE_PULL),
    *   heads ('auto' (default): phrases start where the song changes; 1..4: at this bar of every
    *     four; 'off': from the first bar after leadIn on), steady (bool, default true: one
    *     strength per part of the song). Both need song.edges, except heads 1..4
@@ -305,6 +314,7 @@
     const kimeK = (opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1) * genre.kime;
     const pairChance = PAIR_CHANCE.map((c) => Math.min(0.95, c * genre.pair));
     const finaleOn = opts.finale !== false;
+    const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, +opts.groove || 0)) / 5;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
     const handTarget = HAND_TARGET.map((t) => {
       const one = Math.min(0.85, t.one * oneK), rest = (1 - t.one) || 1, out = { one };
@@ -667,10 +677,56 @@
       return tr;
     }
 
+    // ---- the main rhythm of each part (see GROOVE_PULL) --------------------------
+    // The quarter beats (of the music) from the start of some steps that have a note, and the
+    // length in quarter beats.
+    const beatCache = new Map();
+    function beatsHit(steps, key) {
+      if (!beatCache.has(key)) {
+        const ex = D.expandPhrase({ steps }), len = Math.round(ex.beats * k * 4), hit = new Set();
+        for (const h of ['R', 'L', 'B']) for (const tr of ex[h]) { const t = Math.round(tr.points[0][0] * k * 4); if (t < len) hit.add(t); }
+        beatCache.set(key, { hit, len });
+      }
+      return beatCache.get(key);
+    }
+    const moveBeats = (id, S) => beatsHit([sized({ move: id }, S)], `${id}/${S}`);
+    // how far these notes, starting `at` quarter beats into a bar, are from the rhythm: 0 (the
+    // same) .. 1 (no note in common)
+    function misfit(rhythm, { hit, len }, at) {
+      let both = 0, any = 0;
+      for (let t = 0; t < len; t++) { const a = hit.has(t), b = rhythm[(at + t) % 16] === '1'; if (a || b) any++; if (a && b) both++; }
+      return any ? 1 - both / any : 0;
+    }
+    const grooveFit = (rhythm, notes, at) => (rhythm ? Math.exp(-groovePull * misfit(rhythm, notes, at)) : 1);
+    // A rhythm for a part: one that enough moves make when repeated through a bar, drawn by how
+    // much those moves are used at this strength. Its own random numbers: with groove off, the
+    // maps stay as they were.
+    const grooveRng = mulberry32((opts.seed || 1) * 15485863 + DIFFICULTIES.indexOf(difficulty) * 53 + 3);
+    let loudRhythm = null;
+    function pickRhythm(level, before) {
+      if (!groovePull) return null;
+      if (level === 2 && loudRhythm) return loudRhythm;
+      const S = stretchOf(level), kinds = new Map();
+      for (const m of S === 1 ? pool : poolSlow) {
+        const b = moveBeats(m.id, S), bars = new Set();
+        if (b.len % 16 && 16 % b.len) continue;
+        for (let from = 0; from < b.len; from += 16) bars.add(Array.from({ length: 16 }, (_, i) => (b.hit.has((from + i) % b.len) ? '1' : '0')).join(''));
+        if (bars.size !== 1) continue;
+        const key = [...bars][0], e = kinds.get(key) || { key, n: 0, w: 0 };
+        e.n++; e.w += (ENERGY_FIT[level][m.energy] || 1) * (GROUP_WEIGHT[m.group] || 1) * freqOf(m) * (SET_WEIGHT[m.set] || 1) * genreWeight(genre, m);
+        kinds.set(key, e);
+      }
+      const good = [...kinds.values()].filter((e) => e.n >= GROOVE_MOVES);
+      const g = wpick(grooveRng, good, (e) => e.w * (e.key === before ? GROOVE_AGAIN : 1));
+      if (level === 2 && g) loudRhythm = g.key;
+      return g ? g.key : null;
+    }
+
     // prefix: steps the phrase starts with (presized: already at this phrase's stretch, as the
     // first half of the phrase before)
     // role: { kime: chance of the set (else the level's), build: build up to a loud part,
-    //         hook: the chorus hook (see HOOK_HIT), len: units, for a link (else a whole phrase) }
+    //         hook: the chorus hook (see HOOK_HIT), len: units, for a link (else a whole phrase),
+    //         rhythm: the part's main rhythm (see pickRhythm) }
     function buildPhrase(level, at0, prev, tail, prefix = [], presized = false, role = {}) {
       const len = role.len || LEN, link = len < LEN;
       const S = stretchOf(level), Z = (genre.size || SIZE_BY_LEVEL)[Math.max(0, level)], ppool = S === 1 ? pool : poolSlow;
@@ -748,8 +804,9 @@
         const lv = Math.max(0, level);
         const base = (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * (role.hook && c.group === 'hit' ? HOOK_HIT : 1) * freqOf(c) * (SET_WEIGHT[c.set] || 1) * genreWeight(genre, c);
         const norm = kindNorm(choices, base, lv);
+        const inRhythm = (c) => (role.rhythm ? grooveFit(role.rhythm, moveBeats(c.id, S), Math.round(pos * k * 4)) : 1);
         for (let tries = 0; tries < 14 && good.length < FLOW_CANDIDATES; tries++) {
-          const m = wpick(rng, choices, (c) => base(c) * handBias(c.id, lv, norm) * fresh(c.id));
+          const m = wpick(rng, choices, (c) => base(c) * handBias(c.id, lv, norm) * fresh(c.id) * inRhythm(c));
           if (!m) break;
           const first = rng() < 0.5;
           for (const mirror of [first, !first]) {
@@ -764,7 +821,7 @@
             if (!best || tr.score > best.score + 1e-9) best = cand;
           }
         }
-        if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow));
+        if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow) * inRhythm(g.m));
         if (best && best.ok) stats.flow += best.flow;
         // nothing fits before the poses: wait for them
         if (!best && limit < rem) { steps.push({ rest: limit }); pos += limit; tail = []; lastId = null; continue; }
@@ -858,7 +915,7 @@
     const LEAN_FLIP = { right: 'left', left: 'right' };
     const flipCombo = (steps) => steps.map((st) => (st.rest ? st : Object.assign({}, st, { mirror: !st.mirror }, st.lean ? { lean: LEAN_FLIP[st.lean] } : {})));
     const comboFit = new Map();
-    function pickCombo(level, at0, prev, tail) {
+    function pickCombo(level, at0, prev, tail, rhythm) {
       if (phraseRest || freq.combo <= 0 || rng() >= Math.min(0.9, COMBO_CHANCE[level] * freq.combo / 5)) return null;
       const S = stretchOf(level), Z = (genre.size || SIZE_BY_LEVEL)[level];
       const wallsIn = opts.walls && wallsK > 0 && canStep && difficulty !== 'Easy';
@@ -896,7 +953,7 @@
       const g = wpick(rng, good, ({ c, flow: f }) => {
         const ms = c.steps.filter((st) => st.move).map((st) => D.moveIndex[st.move]);
         const w = ms.reduce((n, m) => n + freqOf(m) * genreWeight(genre, m), 0) / ms.length;
-        return (ENERGY_FIT[level][c.energy] || 1) * w * Math.exp(0.5 * f) / (1 + 2 * (comboUsed[c.id] || 0));
+        return (ENERGY_FIT[level][c.energy] || 1) * w * Math.exp(0.5 * f) * (rhythm ? grooveFit(rhythm, beatsHit(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), 0) : 1) / (1 + 2 * (comboUsed[c.id] || 0));
       });
       if (!g) return null;
       comboUsed[g.c.id] = (comboUsed[g.c.id] || 0) + 1; stats.combos++;
@@ -1017,12 +1074,13 @@
     }
     // where each phrase is in its four (see PAIR_CHANCE): counted from the start of the song or
     // where the level or the part of the song changes (a rest or a link starts over)
-    let groupPos = 0;
+    let groupPos = 0, rhythm = null;          // rhythm: the main one of the part being danced
     slots.forEach((slot, i) => {
       const at0 = slot.start / k;
       const was = slots[i - 1];
       const units = slot.len / k;
       groupPos = was && !was.short && !slot.part && was.level === slot.level && slot.level >= 0 ? groupPos + 1 : 0;
+      if (!groupPos && !slot.short && slot.level >= 0) rhythm = pickRhythm(slot.level, rhythm);
       const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level };
       if (slot.level < 0) {
         ph.kind = 'rest'; ph.steps = [{ rest: units }]; prev = null; tail = [];
@@ -1051,7 +1109,7 @@
           // once more: the second of two keeps the first half of the phrase before (same level,
           // not itself a pair) and closes it with a set more often; the first of two ends open
           const second = !slot.short && groupPos % 2 === 1;
-          const half = second && before && before.kind === 'move' && !before.pairOf && before.level === slot.level && firstHalf(before.steps);
+          const half = second && before && before.kind === 'move' && before.pairOf == null && before.level === slot.level && firstHalf(before.steps);
           if (half && rng() < pairChance[slot.level]) { prefix = half; presized = true; ph.pairOf = before.start; stats.pairs++; }
           const role = {};
           if (second) role.kime = KIME_CLOSE[slot.level];
@@ -1061,8 +1119,9 @@
           if (!hook && slot.level === 2) { role.hook = true; role.kime = 1; }
           // a link: moves only (or the build-up), no set at its end
           if (slot.short) { role.len = units; role.kime = 0; role.hook = false; }
+          if (rhythm) { role.rhythm = rhythm; ph.rhythm = rhythm; }
           canStep = danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
-          const combo = started && !slot.short && !ph.pairOf && !role.build && !role.hook ? pickCombo(slot.level, at0, prev, tail) : null;
+          const combo = started && !slot.short && ph.pairOf == null && !role.build && !role.hook ? pickCombo(slot.level, at0, prev, tail, rhythm) : null;
           if (combo) {
             prefix = combo.steps; ph.combo = combo.id; ph.comboName = combo.name;
             for (const st of prefix) if (st.move) used[st.move] = (used[st.move] || 0) + 1;
