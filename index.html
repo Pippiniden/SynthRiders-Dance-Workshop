@@ -126,9 +126,12 @@
       <label class="field"><span class="top">拍のずれ <output id="nudgeOut"></output></span><input type="range" id="nudge" min="-150" max="150" step="5" value="0"></label>
       <label class="field"><span class="top">1拍目の位置</span>
         <select id="downbeat"><option value="auto">自動</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+      <label class="field" title="8カウントのフレーズを、曲のどの小節から始めるか"><span class="top">フレーズの頭</span>
+        <select id="heads"><option value="auto">自動（曲の区切りに合わせる）</option><option value="1">4小節ごとの1小節目</option><option value="2">4小節ごとの2小節目</option><option value="3">4小節ごとの3小節目</option><option value="4">4小節ごとの4小節目</option><option value="off">合わせない（前の決め方）</option></select></label>
       <label class="field"><span class="top">無音とみなす音量 <output id="silenceOut"></output></span><input type="range" id="silence" min="-48" max="-16" step="2" value="-32"></label>
     </div>
     <p class="hint" style="margin:6px 0 0"><span id="soundSpan"></span> 無音の所（できた譜面の帯の灰色）には振りを入れません。曲の終わりの静かな所まで振りが入るときは、右に動かします。</p>
+    <details class="help"><summary>「フレーズの頭」の説明</summary><p class="hint">振りは8カウントのフレーズで組みます。「自動」は、音色・和音・音の大きさがはっきり変わる小節（サビの入りなど）がフレーズの頭になるように決めます。曲に半端な小節があるときは、短い「つなぎ」のフレーズを入れて、次の部分の頭に合わせ直します。サビの入りと振りの頭がずれて聞こえるときは、1〜4小節目を選んで直します（この場合、途中で合わせ直しはしません）。「合わせない」は、曲の始まりから2秒後の小節から数える前の決め方です。</p></details>
     <div class="row" style="margin-top:10px">
       <button id="btnClick">クリック音で確かめる</button>
       <span class="hint">曲に合わせてクリック音が鳴ります（聞き取りやすいよう、その間は曲の音を小さくします）。ずれていたら「拍のずれ」で合わせてください。</span>
@@ -211,7 +214,9 @@
       <label class="chip"><input type="checkbox" id="quietAbs">「静か」は音の大きさでも確かめる</label>
       <label class="field" style="width:260px"><span class="top">盛り上がりとの差 <output id="quietDbOut"></output></span><input type="range" id="quietDb" min="3" max="12" step="1" value="6" disabled></label>
     </div>
-<details class="help"><summary>説明</summary><p class="hint">静か・普通・盛り上がりは、まず曲の中で比べて決めます（一番落ち着いた4分の1が「静か」）。そのままだと、ずっと激しい曲でも一番落ち着いた所が「静か」になり、「静かな所だけ2拍」で量が半分になります。チェックを入れると、盛り上がりの所よりこの値以上小さい所だけを「静か」にします（それ以外は「普通」）。6dB は仮の値です。</p></details>
+    <div class="row" style="margin-top:8px"><label class="chip"><input type="checkbox" id="steady" checked>強さを曲の部分ごとにそろえる</label></div>
+<details class="help"><summary>説明</summary><p class="hint">強さを曲の部分ごとにそろえる：Aメロ・サビなど、曲がはっきり変わる所から次の変わる所までを1つの部分とみて、その中で静か・普通・盛り上がりが細かく入れ替わらないようにします。同じ部分の中でも、強さが大きく変わり続ける所では変えます。外すと、8カウントごとに決めます。<br>
+    「静か」は音の大きさでも確かめる：静か・普通・盛り上がりは、まず曲の中で比べて決めます（一番落ち着いた4分の1が「静か」）。そのままだと、ずっと激しい曲でも一番落ち着いた所が「静か」になり、「静かな所だけ2拍」で量が半分になります。チェックを入れると、盛り上がりの所よりこの値以上小さい所だけを「静か」にします（それ以外は「普通」）。6dB は仮の値です。</p></details>
     </details>
     <details class="grp" open>
       <summary>使う動き</summary>

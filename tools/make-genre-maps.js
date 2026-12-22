@@ -8,11 +8,13 @@
  *                                 [--top <cm>] [--diag-down <cm>] [--bottom <cm>]
  *
  * song.json: the song as the main tool analyses it, the object compose() takes
- *   { bpm, firstBeat, beats, energy, loud, silent, lag, endBeat }. The analysis decodes audio in
+ *   { bpm, firstBeat, beats, energy, loud, silent, lag, endBeat, edges }. The analysis decodes audio in
  *   the browser (src/audio-analysis.js), so it is made there: in the main tool's page run
  *   SongAnalysis.analyzeFile on the song, take candidates[0], soundRange(A, -32) and beatGrid,
  *   and save { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy,
- *   loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat } as JSON.
+ *   loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat,
+ *   edges: g.edges } as JSON (the typed arrays through Array.from). Without edges the phrases
+ *   start at the first bar 2 s into the song, as before.
  * source.synth: a map with the same song, for its audio and cover.
  * The reach options are the player's measured values, as in tools/make-trial.js.
  * The other settings are the main tool's defaults; the move sliders are the genre's own.

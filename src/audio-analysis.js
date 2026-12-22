@@ -1,7 +1,7 @@
 /*
  * Song analysis: tempo, beat phase, first downbeat, loudness per beat and repeated
  * parts. Ported from the sister project PowerBeats Layout Workshop (same author),
- * unchanged except for the wrapper at the end. Browser only (uses Web Audio).
+ * unchanged except for barEdges() and the wrapper at the end. Browser only (uses Web Audio).
  */
 (function (root) {
 'use strict';
@@ -203,6 +203,28 @@ function computeLag(F,thr,minLag){
   return {lag,nb,bE};
 }
 
+/* ---------- where the parts of the song change ---------- */
+// For every bar line, how clearly the song changes there, 0 (not at all) .. 1 (as clear as a
+// change every 16 bars or so): the tone, the harmony and the loudness of the 4 and 8 bars after
+// it against those before it. Shorter spans saw every turn of a chord loop as a change.
+// Only the peaks count (the clearest bar line within 2 bars): the bar lines next to a real
+// change look like changes too, and together they pulled the phrases a bar off.
+function barEdges(F){
+  const nb=Math.floor(F.K/4),raw=new Float32Array(nb+1),edges=new Float32Array(nb+1);
+  const mean=(arr,a,b)=>{const v=new Float64Array(12);let n=0;
+    for(let k=Math.max(0,4*a);k<Math.min(4*nb,4*b);k++){n++;for(let j=0;j<12;j++)v[j]+=arr[k*12+j]}
+    for(let j=0;j<12;j++)v[j]/=n||1;return v};
+  const dist=(x,y)=>{let s=0;for(let j=0;j<12;j++)s+=(x[j]-y[j])**2;return Math.sqrt(s)};
+  const db=(a,b)=>{let p=0,n=0;for(let k=Math.max(0,4*a);k<Math.min(4*nb,4*b);k++){p+=Math.pow(10,F.loud[k]/10);n++}return 10*Math.log10(p/(n||1)+1e-12)};
+  for(let b=1;b<nb;b++)for(const w of [4,8])
+    raw[b]+=0.3*dist(mean(F.tb,b-w,b),mean(F.tb,b,b+w))+0.2*dist(mean(F.ch,b-w,b),mean(F.ch,b,b+w))+0.025*Math.min(8,Math.abs(db(b-w,b)-db(b,b+w)));
+  const near=(b,w)=>Array.from(raw.subarray(Math.max(1,b-w),Math.min(nb,b+w+1)));
+  for(let b=1;b<nb;b++)if(raw[b]>=Math.max(...near(b,2))&&!(b>1&&raw[b]===raw[b-1]))edges[b]=raw[b]-Math.min(...near(b,4));
+  const top=Array.from(edges).sort((a,b)=>b-a)[Math.floor(nb/16)]||0;
+  for(let b=0;b<=nb;b++)edges[b]=top>1e-6?Math.min(1,edges[b]/top):0;
+  return edges;
+}
+
 /* ================= Wrapper for SynthRiders Dance Workshop ================= */
 // Decodes and analyses a file. Returns { buffer, A, candidates, snd }.
 async function analyzeFile(arrayBuf, progress = () => {}) {
@@ -216,7 +238,8 @@ async function analyzeFile(arrayBuf, progress = () => {}) {
   progress(1);
   return { buffer, A, candidates, snd };
 }
-// Beat grid for a tempo: the first downbeat (s) and per-beat features and repeats.
+// Beat grid for a tempo: the first downbeat (s), per-beat features, repeats and, per bar line,
+// how clearly the song changes there (edges).
 function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
   const p = 60 / bpm;
   const phase0 = phaseToSec(A, phaseFrames, bpm);
@@ -226,7 +249,7 @@ function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
   const F = beatFeatures(A, bpm, offset, snd);
   const LG = computeLag(F, 0.7, 8);
   const endBeat = Math.min(F.K - 1, Math.floor((snd.end - offset) / p));
-  return { bpm, offset, downbeat, F, LG, endBeat };
+  return { bpm, offset, downbeat, F, LG, endBeat, edges: barEdges(F) };
 }
 // beat phase (in analysis frames) for a tempo typed by hand
 function phaseFor(A, bpm) { return combBest(A.env.combS, A.fps, bpm, 0.1).phase; }

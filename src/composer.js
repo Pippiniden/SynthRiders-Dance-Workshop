@@ -8,7 +8,9 @@
  * without audio:
  *   song: { bpm, firstBeat (s, a downbeat), beats, energy[beats] 0..1, silent[beats] 0/1,
  *           lag[bars] (0 = new, n = same as n bars earlier), endBeat,
- *           loud[beats] (dB, optional: for opts.quietDb) }
+ *           loud[beats] (dB, optional: for opts.quietDb),
+ *           edges[bars + 1] (0..1, optional: how clearly the song changes at each bar line,
+ *           for opts.heads and opts.steady) }
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -69,6 +71,21 @@
   const LEAN_CHANCE = { Easy: 0, Normal: 0.5, Hard: 0.6, Expert: 0.65, Master: 0.7 };
   const LEAN_GAP = 8;
   const PHRASE = 8;                // dance counts per phrase
+  // ---- where the phrases start (docs/choreography-theory.md, chapter 8) ----
+  // Phrases used to start at the first bar 2 s into the file and go on from there. In a song
+  // that starts with the file that is a bar late, so every phrase, its set and the chorus hook
+  // sat across the song's own phrases. Now the starts are chosen so that they fall where the
+  // song changes (song.edges); where the song has a bar or two too many, a short phrase
+  // (a link) takes them up, so the next part starts on a phrase again.
+  // A link costs this much per link and per bar of it (an edge is worth up to 1): one odd edge
+  // does not move the phrases, a part that stays shifted does.
+  const LINK_COST = 1.2, LINK_BAR_COST = 0.15;
+  const PART_EDGE = 0.5;           // from here on an edge starts a new part of the song
+  // One strength per part: changing quiet / normal / loud costs this much where the song goes on
+  // (nothing at a clear edge), against how far the phrases are from the strength they get (in
+  // widths of the "normal" band). Phrases near a threshold flickered inside a part, and each
+  // flicker started the fours (PAIR_CHANCE) over.
+  const LEVEL_CHANGE_COST = 0.6;
   // ---- how the moves connect into a dance (docs/movement-theory.md, "つなげ方") ----
   // Moves that pass the distance / speed rules are compared by how they connect (flow()):
   // up to FLOW_CANDIDATES of them, picked with weight exp(FLOW_SHARPNESS * flow).
@@ -255,7 +272,10 @@
    *     level -1 rest, 0 quiet, 1 normal, 2 loud. A phrase whose middle is inside takes it),
    *   repeats ([{ from, to, of }]: phrases starting inside from..to dance the phrase starting
    *     (from - of) beats earlier, the same way; of = null: never a repeat, not even the
-   *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag))
+   *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag)),
+   *   heads ('auto' (default): phrases start where the song changes; 1..4: at this bar of every
+   *     four; 'off': from the first bar after leadIn on), steady (bool, default true: one
+   *     strength per part of the song). Both need song.edges, except heads 1..4
    * }
    * Returns { phrases, steps, item, danceStep, problems }.
    */
@@ -324,19 +344,52 @@
     let start = Math.max(0, firstSound, Math.ceil(((opts.leadIn || 2) - song.firstBeat) / p));
     start = Math.ceil(start / 4) * 4;
     const endBeat = song.endBeat;
-    const energyOf = (s) => {
+    const energyOf = (s, len) => {
       let e = 0, n = 0, sil = 0;
-      for (let b = s; b < s + span && b < song.beats; b++) { e += song.energy[b]; n++; sil += song.silent[b]; }
+      for (let b = s; b < s + len && b < song.beats; b++) { e += song.energy[b]; n++; sil += song.silent[b]; }
       return !n || sil > n / 2 ? null : e / n;                 // null = rest
     };
     // loudness in dB (power mean of the sounding beats), for the quiet check below
-    const dbOf = (s) => {
+    const dbOf = (s, len) => {
       let pw = 0, n = 0;
-      for (let b = s; b < s + span && b < song.beats; b++) if (!song.silent[b]) { pw += Math.pow(10, song.loud[b] / 10); n++; }
+      for (let b = s; b < s + len && b < song.beats; b++) if (!song.silent[b]) { pw += Math.pow(10, song.loud[b] / 10); n++; }
       return n ? 10 * Math.log10(pw / n) : null;
     };
-    const slots = [];
-    for (let s = start; s + span - 1 <= endBeat; s += span) slots.push({ start: s, energy: energyOf(s), db: song.loud ? dbOf(s) : null });
+    const edges = song.edges || null;
+    const edgeAt = (beat) => (edges && edges[beat / 4]) || 0;
+    const heads = opts.heads === 'off' || (!edges && !(opts.heads >= 1)) ? 'off' : opts.heads >= 1 ? +opts.heads : 'auto';
+    // slots: { start, len (music beats), short (a link), part (a new part of the song starts) }
+    const slots = heads === 'off' ? plainStarts(start) : heads === 'auto' ? bestStarts() : plainStarts(start + ((heads - 1 - start / 4) % (span / 4) + span / 4) % (span / 4) * 4);
+    for (const sl of slots) { sl.energy = energyOf(sl.start, sl.len); sl.db = song.loud ? dbOf(sl.start, sl.len) : null; }
+    // whole phrases from beat s on, and a link before the first if it starts later than `start`
+    function plainStarts(s) {
+      const out = [];
+      if (s > start) out.push({ start, len: s - start, short: true, part: false });
+      for (; s + span - 1 <= endBeat; s += span) out.push({ start: s, len: span, short: false, part: heads !== 'off' && edgeAt(s) >= PART_EDGE });
+      return out;
+    }
+    // The starts with the most edges on them, less the cost of the links (see LINK_COST): the
+    // best way to every bar line, from the first one on.
+    function bestStarts() {
+      const P = span / 4, a = start / 4, z = Math.floor((endBeat + 1) / 4);
+      const best = new Array(z + 1).fill(-Infinity), from = new Array(z + 1).fill(null);
+      best[a] = 0;
+      for (let b = a; b < z; b++) {
+        if (best[b] === -Infinity) continue;
+        for (let n = 1; n <= P && b + n <= z; n++) {
+          // a link before the first whole phrase or after the last is no break in the dance
+          const outer = b === a || b + n === z;
+          const v = best[b] + (b > a ? edgeAt(b * 4) : 0) - (n < P ? (outer ? 0.1 : LINK_COST) + LINK_BAR_COST * n : 0);
+          if (v > best[b + n] + 1e-9) { best[b + n] = v; from[b + n] = b; }
+        }
+      }
+      const out = [];
+      for (let b = z; b > a && from[b] != null; b = from[b]) {
+        const n = b - from[b];
+        out.push({ start: from[b] * 4, len: n * 4, short: n < P, part: edgeAt(from[b] * 4) >= PART_EDGE });
+      }
+      return out.reverse();
+    }
     // quiet / normal / loud relative to this song: the quietest quarter and the loudest 30%
     // (fixed thresholds left almost every part of a song "normal")
     const es = slots.map((sl) => sl.energy).filter((e) => e != null).sort((a, b) => a - b);
@@ -345,6 +398,49 @@
     const flat = hi - lo < 0.08;                               // an even song: all normal
     for (const sl of slots) {
       sl.level = sl.energy == null ? -1 : flat ? 1 : sl.energy <= lo ? 0 : sl.energy >= hi ? 2 : 1;
+    }
+    if (edges && opts.steady !== false && !flat) steadyLevels();
+    // One strength per part (see LEVEL_CHANGE_COST). The thresholds move from the ranks of single
+    // phrases to the widest gap between whole parts: with the choruses all about as loud and
+    // more than 30% of the song, the rank cut through the middle of them.
+    function steadyLevels() {
+      const parts = [];
+      slots.forEach((sl, i) => {
+        if (sl.level < 0) return;
+        if (!parts.length || sl.part || slots[i - 1].level < 0) parts.push({ e: 0, n: 0 });
+        const p = parts[parts.length - 1]; p.e += sl.energy * sl.len; p.n += sl.len;
+      });
+      for (const p of parts) p.e /= p.n;
+      parts.sort((a, b) => a.e - b.e);
+      const total = parts.reduce((n, p) => n + p.n, 0);
+      // the widest gap that leaves from..to of the song below it
+      const gap = (from, to) => {
+        let best = null, n = 0;
+        for (let i = 0; i + 1 < parts.length; i++) {
+          n += parts[i].n;
+          const d = parts[i + 1].e - parts[i].e;
+          if (n >= from * total && n <= to * total && (!best || d > best.d)) best = { d, at: (parts[i].e + parts[i + 1].e) / 2 };
+        }
+        return best;
+      };
+      const g0 = gap(0.1, 0.4), g2 = gap(0.5, 0.8);
+      const a = g0 ? g0.at : lo, b = Math.max(a, g2 ? g2.at : hi), w = Math.max(0.05, b - a);
+      const off = (sl) => [sl.energy - a, Math.max(a - sl.energy, sl.energy - b), b - sl.energy].map((v) => Math.max(0, v) / w * sl.len / span);
+      // the cheapest way through the phrases from one rest to the next
+      for (let i = 0; i < slots.length; i++) {
+        if (slots[i].level < 0) continue;
+        let j = i, cost = off(slots[i]);
+        const back = [[0, 1, 2]];
+        while (j + 1 < slots.length && slots[j + 1].level >= 0) {
+          const o = off(slots[++j]), change = LEVEL_CHANGE_COST * (1 - edgeAt(slots[j].start));
+          const via = [0, 1, 2].map((v) => [0, 1, 2].reduce((x, u) => (cost[u] + (u === v ? 0 : change) < cost[x] + (x === v ? 0 : change) - 1e-9 ? u : x), v));
+          cost = via.map((u, v) => cost[u] + (u === v ? 0 : change) + o[v]);
+          back.push(via);
+        }
+        let v = cost.indexOf(Math.min(...cost));
+        for (let n = j; n >= i; n--) { slots[n].level = v; v = back[n - i][v]; }
+        i = j;
+      }
     }
     // quietDb: "quiet" also needs to be truly quieter, at least this many dB below the loud
     // parts (the median of them). The ranking alone made the calmest quarter of any song
@@ -362,7 +458,7 @@
     let levelEdits = 0;
     const levelSet = (opts.levels || []).filter((e) => e && e.to > e.from && [-1, 0, 1, 2].includes(e.level));
     for (const sl of slots) {
-      const mid = sl.start + span / 2, e = levelSet.slice().reverse().find((x) => x.from <= mid && mid < x.to);
+      const mid = sl.start + sl.len / 2, e = levelSet.slice().reverse().find((x) => x.from <= mid && mid < x.to);
       if (e) { sl.auto = sl.level; sl.level = e.level; levelEdits++; }
     }
     // repeats set by hand: the one covering a phrase's start
@@ -567,8 +663,9 @@
     // prefix: steps the phrase starts with (presized: already at this phrase's stretch, as the
     // first half of the phrase before)
     // role: { kime: chance of the set (else the level's), build: build up to a loud part,
-    //         hook: the chorus hook (see HOOK_HIT) }
+    //         hook: the chorus hook (see HOOK_HIT), len: units, for a link (else a whole phrase) }
     function buildPhrase(level, at0, prev, tail, prefix = [], presized = false, role = {}) {
+      const len = role.len || LEN, link = len < LEN;
       const S = stretchOf(level), Z = (genre.size || SIZE_BY_LEVEL)[Math.max(0, level)], ppool = S === 1 ? pool : poolSlow;
       if (!presized) prefix = prefix.map((st) => sized(st, S, Z));
       const steps = prefix.slice();
@@ -589,13 +686,13 @@
         used[m.id] = (used[m.id] || 0) + 1;
       };
       let guard = 0, waited = false, stepped = false;
-      const restAt = LEN - phraseRest * LEN / PHRASE;  // the last counts are a rest in the ready pose
+      const restAt = link ? len : LEN - phraseRest * LEN / PHRASE;  // the last counts are a rest in the ready pose
       const kimeLen = S;
       // a build-up: rising one-count poses in the second half, then a count of nothing
-      const build = !!role.build && restAt === LEN;
+      const build = !!role.build && restAt === len;
       // a step unit somewhere in this phrase (see STEP_CHANCE)
       let stepAt = -1;
-      if (!build && opts.walls && wallsK > 0 && canStep && rng() < Math.min(0.9, (STEP_CHANCE[difficulty] || 0) * wallsK)) stepAt = Math.floor(rng() * 2) * LEN / 2;
+      if (!build && !link && opts.walls && wallsK > 0 && canStep && rng() < Math.min(0.9, (STEP_CHANCE[difficulty] || 0) * wallsK)) stepAt = Math.floor(rng() * 2) * LEN / 2;
       // the set on the last count (not after a step unit in the second half: the step is the accent)
       const kimeChance = Math.min(1, (role.kime != null ? role.kime : (KIME_CHANCE[Math.max(0, level)] || 0)) * kimeK);
       const kime = !build && stepAt !== LEN / 2 && restAt - pos >= 3 * kimeLen && rng() < kimeChance;
@@ -735,15 +832,15 @@
           else tryKime(all.filter((id) => kimeOk(id)), plain, kimeLen);
         } else tryKime(all.filter((id) => kimeOk(id)), plain, 0);
       }
-      if (pos < LEN) {
+      if (pos < len) {
         // back to the ready pose, unless the hands are already there (a same-spot repeat);
         // after a build-up, nothing (the gap before the loud part)
-        const pose = { pose: 'neutral', beats: LEN - pos };
+        const pose = { pose: 'neutral', beats: len - pos };
         const ready = trimmedEnds(D.expandPhrase({ steps: [pose] }));
         const tr = prev && check(prev, tail, pose, ready, at0 + pos);
-        if ((build && fragged) || (tr && (tr.sameSpot || tr.fast))) steps.push({ rest: LEN - pos });
+        if ((build && fragged) || (tr && (tr.sameSpot || tr.fast))) steps.push({ rest: len - pos });
         else { steps.push(pose); prev = asHit(mergeLast(prev, lastOf(ready, at0 + pos))); }
-        pos = LEN;
+        pos = len;
       }
       return { steps, prev, stepped: stepped && steps.some((st) => st.body), build: build && fragged };
     }
@@ -860,15 +957,16 @@
       return n === LEN / 2 && !out.some((st) => st.body || st.rest) ? out : null;
     }
     // where each phrase is in its four (see PAIR_CHANCE): counted from the start of the song or
-    // where the level changes (a rest starts over)
+    // where the level or the part of the song changes (a rest or a link starts over)
     let groupPos = 0;
     slots.forEach((slot, i) => {
       const at0 = slot.start / k;
       const was = slots[i - 1];
-      groupPos = was && was.level === slot.level && slot.level >= 0 ? groupPos + 1 : 0;
-      const ph = { start: slot.start, beats: LEN, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level };
+      const units = slot.len / k;
+      groupPos = was && !was.short && !slot.part && was.level === slot.level && slot.level >= 0 ? groupPos + 1 : 0;
+      const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level };
       if (slot.level < 0) {
-        ph.kind = 'rest'; ph.steps = [{ rest: LEN }]; prev = null; tail = [];
+        ph.kind = 'rest'; ph.steps = [{ rest: units }]; prev = null; tail = [];
       } else {
         const bar = slot.start / 4;
         const lag = song.lag && bar < song.lag.length ? song.lag[bar] : 0;
@@ -878,14 +976,14 @@
         if (rep) ph.repeatSet = rep.of == null ? 'none' : 'copy';
         const next = slots[i + 1];
         const before = phrases[phrases.length - 1];
-        if (src && src.kind !== 'rest') {
+        if (src && src.kind !== 'rest' && src.beats === units) {
           // the same part of the song comes again: dance it the same way
           ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.full || src.steps; ph.wall = src.wall;
-        } else if (hook && slot.level === 2 && !(before && before.level === 2) && !(rep && rep.of == null)) {
+        } else if (hook && !slot.short && slot.level === 2 && !(before && before.level === 2) && !(rep && rep.of == null)) {
           // a loud part starts: open with the chorus hook (the first loud phrase)
           ph.kind = 'copy'; ph.copyOf = hook.start; ph.steps = hook.full || hook.steps; ph.wall = hook.wall; ph.hook = true;
           stats.hooks++;
-        } else if (opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
+        } else if (!slot.short && opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
           ph.kind = 'wall'; ph.wall = true;
           ph.steps = WALL_PHRASES[Math.floor(rng() * WALL_PHRASES.length)].map((st) => sized(st, LEN / PHRASE));
         } else {
@@ -893,7 +991,7 @@
           let prefix = started ? [] : [{ pose: 'neutral', beats: 2 }], presized = false;
           // once more: the second of two keeps the first half of the phrase before (same level,
           // not itself a pair) and closes it with a set more often; the first of two ends open
-          const second = groupPos % 2 === 1;
+          const second = !slot.short && groupPos % 2 === 1;
           const half = second && before && before.kind === 'move' && !before.pairOf && before.level === slot.level && firstHalf(before.steps);
           if (half && rng() < pairChance[slot.level]) { prefix = half; presized = true; ph.pairOf = before.start; stats.pairs++; }
           const role = {};
@@ -902,12 +1000,14 @@
           // the build-up before a loud part; the chorus hook
           if (slot.level < 2 && next && next.level === 2 && rng() < BUILD_CHANCE) role.build = true;
           if (!hook && slot.level === 2) { role.hook = true; role.kime = 1; }
+          // a link: moves only (or the build-up), no set at its end
+          if (slot.short) { role.len = units; role.kime = 0; role.hook = false; }
           canStep = danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
           const built = buildPhrase(slot.level, at0, prev, tail, prefix, presized, role);
           ph.steps = built.steps;
           if (built.build) ph.build = true;
           if (built.stepped) ph.wall = true;
-          if (!hook && slot.level === 2 && !ph.wall) hook = ph;
+          if (!hook && !slot.short && slot.level === 2 && !ph.wall) hook = ph;
         }
         // silence inside the phrase: those steps become rests (a copy keeps the full steps of
         // its source for the next copy)
@@ -918,7 +1018,7 @@
         }
       }
       if (slot.level >= 0 && ph.steps.every((st) => st.rest)) {
-        ph.kind = 'rest'; ph.steps = [{ rest: LEN }]; prev = null; tail = [];
+        ph.kind = 'rest'; ph.steps = [{ rest: units }]; prev = null; tail = [];
       } else if (slot.level >= 0) {
         // the opening step of a wall or repeated phrase was not chosen for where the hands are:
         // if it is a repeat of the same spot or too fast to reach, wait instead
@@ -959,7 +1059,7 @@
         if (ph.start > cursor) out.push({ st: { rest: (ph.start - cursor) / k }, at: cursor / k, pi: -1, si: -1 });
         let at = ph.start / k;
         ph.steps.forEach((st, si) => { out.push({ st, at, pi, si }); at += beatsOf(st); });
-        cursor = ph.start + LEN * k;
+        cursor = ph.start + ph.beats * k;
       });
       return { out, cursor };
     }
@@ -981,7 +1081,7 @@
       const f = wpick(finRng, left, (x) => x.weight);
       finales.push(f); left.splice(left.indexOf(f), 1);
     }
-    const result = { phrases, steps: null, item: null, danceStep: k, danceBpm, stats, settings: { countStep, step, mixed, k, phraseRest, maxHandSpeed } };
+    const result = { phrases, steps: null, item: null, danceStep: k, danceBpm, stats, settings: { countStep, step, mixed, k, phraseRest, maxHandSpeed, heads } };
     // The song ends before the downbeat after the last phrase: then the end of that phrase gives
     // way to the final pose, on its last count still in the song. Moves are not cut in half:
     // whole steps go, a rest fills up to the pose, and the pose may come a count or two earlier
@@ -1002,9 +1102,9 @@
     function finaleInside(out) {
       const pi = phrases.length - 1, ph = phrases[pi];
       if (ph.kind === 'rest') return null;
-      const S = stretchOf(ph.level), p0 = ph.start / k, p1 = p0 + LEN;
+      const S = stretchOf(ph.level), p0 = ph.start / k, p1 = p0 + ph.beats;
       const last = Math.min(endBeat / k, p1 - 1);
-      for (let t = p0 + Math.floor((last - p0) / S) * S; t >= p0 + LEN / 2; t -= S) {
+      for (let t = p0 + Math.floor((last - p0) / S) * S; t >= p0 + ph.beats / 2; t -= S) {
         if (countSilent(t)) continue;           // the pose is hit where the song still sounds
         const r = out.findIndex((e) => e.pi === pi && e.at + beatsOf(e.st) > t);
         if (r < 0) return null;
@@ -1114,6 +1214,11 @@
           steps.push(...(pr ? [pr] : [{ rest: 1 }, { pose: finales[0].pose, mirror: finales[0].mirror, beats: 1 }]));
         }
         result.finale = steps[steps.length - 1].pose ? stepName(steps[steps.length - 1]) : null;
+        // the song ends on that very beat and no pose can be reached by then: inside the last phrase
+        if (!fin && !result.finale) {
+          const f = finaleInside(out);
+          if (f) { steps = f.steps; result.finale = f.name; result.finaleCut = { pi: phrases.length - 1, si: f.si }; }
+        }
       }
       const ex = D.expandPhrase({ steps });
       result.steps = steps;
@@ -1124,7 +1229,8 @@
       for (const ph of phrases) {
         ph.label = ph.kind === 'rest' ? '休み'
           : ph.kind === 'wall' ? '壁'
-          : (ph.kind === 'copy' ? 'くり返し' : LEVEL_NAMES[ph.level]);
+          : ph.kind === 'copy' ? 'くり返し'
+          : LEVEL_NAMES[ph.level];
         ph.moves = ph.steps.filter((st) => st.move || st.body || st.pose).map(stepName);
       }
     }
@@ -1132,6 +1238,13 @@
     assemble(true);
     stats.usable = pool.length; stats.available = pool0.length; stats.levelCap = cap;
     stats.quietLifted = quietLifted; stats.quietDb = quietDb; stats.levelEdits = levelEdits;
+    // how the phrases sit on the song: its clear edges, and how many of them start a phrase
+    if (edges && phrases.length) {
+      const z = phrases[phrases.length - 1], clear = [];
+      for (let b = phrases[0].start + 4; b < z.start + z.beats * k; b += 4) if (edgeAt(b) >= PART_EDGE) clear.push(b);
+      stats.edges = clear.length; stats.edgeHeads = clear.filter((b) => byStart.has(b)).length;
+    }
+    stats.links = phrases.filter((ph) => ph.short && ph.kind !== 'rest').length;
     stats.quiet = slots.filter((sl) => sl.level === 0).length; stats.slots = slots.filter((sl) => sl.level >= 0).length;
     result.pool = pool.map((m) => m.id);
 
