@@ -278,7 +278,7 @@
     setStatus('曲を解析しています…');
     let an;
     try { an = await S.analyzeFile(bytes); } catch (err) { setStatus(`読み込めませんでした（${err.message}）。`); return; }
-    const c = an.candidates[0] || { bpm: 120, phase: 0 };
+    const c = an.candidates[0] || { bpm: 120, phase: 0, unsure: true };
     const grid = S.beatGrid(an.A, an.snd, c.bpm, c.phase, 0, null);
     const art = window.CoverArt.fromAudio(new Uint8Array(bytes));
     const project = {
@@ -286,7 +286,7 @@
       limits: Object.assign({}, L.REACH_DEFAULTS), eye: null, cover: art || null, diffs: emptyDiffs(1),
     };
     const info = ext === 'ogg' ? audioInfo(new Uint8Array(bytes)) : { rate: an.buffer.sampleRate, channels: Math.min(2, an.buffer.numberOfChannels) };
-    await open(project, Object.assign({ name: f.name, ext, bytes }, info), `${f.name} を開きました（BPM ${c.bpm}）。左の一覧からパーツを入れてください。`);
+    await open(project, Object.assign({ name: f.name, ext, bytes }, info), `${f.name} を開きました（BPM ${c.bpm}）。左の一覧からパーツを入れてください。` + misfitNote(an.A, c.bpm) + (c.unsure ? HALF_NOTE : ''));
   });
 
   // ---- the work file: the project (parts as parts), the song and the cover in one zip -----
@@ -340,15 +340,26 @@
     edit(() => { ed.project.bpm = bpm; });
   });
   $('#offset').addEventListener('change', () => { ed.project.offset = Math.max(0, +$('#offset').value || 0); changed(); });
+  const misfitNote = (A, bpm) => { const v = S.tempoMisfit(A, bpm); return v ? `この BPM では、曲の約${Math.round(v * 10) * 10}%で拍がずれていきそうです（途中でテンポが変わる曲かもしれません）。` : ''; };
+  const HALF_NOTE = '拍が半拍ずれているかもしれません。曲を聴いて、ずれていたら「半拍ずらす」を押してください。';
+  // half a beat later; pressed again at the same place, back to where it was
+  let halfMoved = null;
+  $('#btnHalf').addEventListener('click', () => {
+    const p = ed.project, half = 30 / p.bpm, back = halfMoved != null && Math.abs(p.offset - halfMoved) < 1e-6 && p.offset >= half;
+    p.offset += back ? -half : half; halfMoved = back ? null : p.offset;
+    $('#offset').value = p.offset.toFixed(3);
+    setStatus(`1拍目の位置を ${p.offset.toFixed(3)} 秒にしました（${back ? '元に戻しました' : '半拍うしろ'}）。`);
+    changed();
+  });
   $('#btnMeasure').addEventListener('click', async () => {
     if (!ed.audio) { setStatus('曲がありません。'); return; }
     setStatus('曲を解析しています…');
     try {
       const an = await S.analyzeFile(ed.audio.bytes.slice(0));
-      const grid = S.beatGrid(an.A, an.snd, ed.project.bpm, S.phaseFor(an.A, ed.project.bpm), 0, null);
-      ed.project.offset = grid.offset; $('#offset').value = grid.offset.toFixed(3);
+      const beat = S.phaseFor(an.A, ed.project.bpm), grid = S.beatGrid(an.A, an.snd, ed.project.bpm, beat.phase, 0, null);
+      ed.project.offset = grid.offset; halfMoved = null; $('#offset').value = grid.offset.toFixed(3);
       const c = an.candidates[0];
-      setStatus(`1拍目の位置を ${grid.offset.toFixed(3)} 秒にしました。` + (c && Math.abs(c.bpm - ed.project.bpm) > 0.5 ? `（曲から測った BPM の候補は ${an.candidates.slice(0, 3).map((x) => x.bpm).join('・')}）` : ''));
+      setStatus(`1拍目の位置を ${grid.offset.toFixed(3)} 秒にしました。` + (c && Math.abs(c.bpm - ed.project.bpm) > 0.5 ? `（曲から測った BPM の候補は ${an.candidates.slice(0, 3).map((x) => x.bpm).join('・')}）` : '') + misfitNote(an.A, ed.project.bpm) + (beat.unsure ? HALF_NOTE : ''));
       changed();
     } catch (err) { setStatus(`解析できませんでした（${err.message}）。`); }
   });

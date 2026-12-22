@@ -1,7 +1,8 @@
 /*
  * Song analysis: tempo, beat phase, first downbeat, loudness per beat and repeated
  * parts. Ported from the sister project PowerBeats Layout Workshop (same author),
- * unchanged except for barEdges(), soundAccents() and the wrapper at the end. Browser only (uses Web Audio).
+ * unchanged except for the choice of the tempo (detectTempo, halfBeat), barEdges(), soundAccents()
+ * and the wrapper at the end. Browser only (uses Web Audio).
  */
 (function (root) {
 'use strict';
@@ -119,7 +120,9 @@ function refineBpm(A,bpm,range=0.015){
   return best;
 }
 function phaseToSec(A,phase,bpm){const p=60/bpm;const t=phase/A.fps+A.tc;return ((t%p)+p)%p}
-function detectTempo(A){
+// First guesses, from how strongly the onsets repeat after 1 and 2 beats. Songs were often taken at
+// 2/3 or 3/4 of their tempo this way, so detectTempo() below only starts from these.
+function roughTempos(A){
   const srcs=[['full','full'],['drum','drum'],['low','low']];const m=[];
   for(const [k,lab] of srcs){for(const p of acfPeaks(A.env[k],A.fps)){
     const h=m.find(q=>Math.abs(q.bpm-p.bpm)/p.bpm<0.02);
@@ -130,6 +133,70 @@ function detectTempo(A){
     if(out.some(o=>Math.abs(o.bpm-r.bpm)<0.3))continue;
     out.push({bpm:r.bpm,phase:r.phase,score:c.s,src:c.src})}
   return out;
+}
+// How well onsets match themselves shifted by a lag (frames): 1 = the same, 0 = unrelated.
+function repeatOf(e){
+  const n=e.length,o=new Float32Array(n),memo=new Map();let m=0,v=0;
+  for(let i=2;i<n-2;i++){o[i]=(e[i-2]+2*e[i-1]+3*e[i]+2*e[i+1]+e[i+2])/9;m+=o[i]}
+  m/=n;for(let i=0;i<n;i++){o[i]-=m;v+=o[i]*o[i]} v=v/n||1;
+  const at=l=>{if(!memo.has(l)){let s=0;for(let t=0;t+l<n;t++)s+=o[t]*o[t+l];memo.set(l,s/(n-l)/v)}return memo.get(l)};
+  return lag=>{let b=-1;for(let l=Math.max(1,Math.floor(lag-1));l<=Math.ceil(lag+1)&&l<n*0.8;l++)b=Math.max(b,at(l));return b};
+}
+// The tempos the song may have, the most likely first: { bpm, phase (frames), score, half, unsure }.
+// The first guesses and their simple ratios are compared by how well the low, high and all onsets
+// repeat after 1, 2, 4 and 8 beats: a wrong tempo (2:3, 3:4) does not repeat after whole bars.
+// Double and half tempo repeat alike; the weight around 140 BPM decides between them.
+function detectTempo(A){
+  const rep=['low','hi','full'].map(k=>repeatOf(A.env[k])),out=[];
+  for(const c of roughTempos(A).slice(0,4))for(const k of [1,2,1/2,3/2,2/3,4/3,3/4]){
+    const b=c.bpm*k;if(b<65||b>200||out.some(o=>Math.abs(o.bpm-b)/b<0.01))continue;
+    const r=refineBpm(A,b,0.006),P=60/r.bpm*A.fps;let s=0;
+    for(const [n,w] of [[1,0.15],[2,0.15],[4,0.35],[8,0.35]])for(const f of rep)s+=w*f(P*n)/3;
+    out.push({bpm:r.bpm,phase:r.phase,score:s*Math.exp(-0.5*Math.pow(Math.log2(r.bpm/140)/0.9,2))});
+  }
+  out.sort((a,b)=>b.score-a.score);
+  return out.map(c=>Object.assign(c,settleHalf(A,c.bpm,c.phase)));
+}
+// The phase is where the onsets are strongest, which is half a beat off in songs with strong
+// off-beats (open hi-hats, snares). The kick and bass tell the two apart: how much stronger the low
+// onsets are on the beat than between the beats, in standard deviations (< 0: stronger between).
+function lowOnBeat(A,bpm,phase){
+  const p=60/bpm,t0=phaseToSec(A,phase,bpm),n=Math.floor((A.dur-t0)/p*2)-2,v=[[],[]];
+  for(let i=2;i<n;i++){const f=(t0+i*p/2-A.tc)*A.fps;let m=0;
+    for(let j=Math.floor(f-3);j<=Math.ceil(f+3);j++)m=Math.max(m,A.env.low[j]||0);
+    v[i%2].push(m)}
+  if(v[1].length<8)return 0;
+  const mu=a=>a.reduce((s,x)=>s+x,0)/a.length,a=mu(v[0]),b=mu(v[1]);
+  return (a-b)/(Math.sqrt((mu(v[0].map(x=>(x-a)**2))+mu(v[1].map(x=>(x-b)**2)))/2)||1);
+}
+// Whether the song's first sound falls on the beat: 1 = on it, -1 = between two beats. 0 (cannot
+// tell) when it fades in, or when the file starts in the middle of the music.
+function startOnBeat(A,bpm,phase){
+  if(A.first===undefined){
+    const s=soundRange(A,-32).start,i=Math.round((s-A.rmsT(0))*A.fps),top=(a,b)=>Math.max(-120,...A.rmsDb.subarray(Math.max(0,a),b));
+    A.first=i>8&&top(i,i+7)-top(i-8,i-2)>=12?s+0.02:null;       // 0.02 s: heard a little before its peak
+  }
+  return A.first==null?0:Math.cos(2*Math.PI*(A.first-phaseToSec(A,phase,bpm))*bpm/60);
+}
+function halfOff(A,bpm,phase){const P=60*A.fps/bpm;return (phase+P/2)%P}
+// Moves the phase half a beat when the first sound and the low onsets say so. The first sound counts
+// most: in six songs checked by ear it was right every time, the low onsets alone in three of them.
+// half: moved; unsure: the two disagree or say little, so the user should listen.
+function settleHalf(A,bpm,phase){
+  const low=lowOnBeat(A,bpm,phase),start=startOnBeat(A,bpm,phase),sum=low+start,half=start?sum<0:low<-0.25;
+  return {phase:half?halfOff(A,bpm,phase):phase,half,low,start,
+    unsure:start?Math.abs(sum)<0.5||(low*start<0&&Math.abs(low)>0.25):low>-0.5&&low<0.25};
+}
+// The share of the song (0..1) that one steady tempo does not fit, 0 when it fits (one odd part, such
+// as a slowing end, is let pass). In parts of 20 s: a part does not fit when a tempo up to 5% away
+// finds clearly stronger beats there. Songs played by hand and songs that change tempo come out high.
+function tempoMisfit(A,bpm){
+  const snd=soundRange(A,-32),L=Math.round(20*A.fps),end=Math.min(A.T,snd.end*A.fps);let n=0,bad=0;
+  for(let a=Math.max(0,Math.round(snd.start*A.fps));a+L<=end;a+=L){
+    const e=A.env.combS.subarray(a,a+L),own=combBest(e,A.fps,bpm).score;let best=own;
+    for(let k=-20;k<=20;k++)best=Math.max(best,combBest(e,A.fps,bpm*(1+k*0.0025)).score);
+    n++;if(own<0.9*best)bad++}
+  return bad>=2&&bad>=0.2*n?bad/n:0;
 }
 function estimateDownbeat(A,bpm,phase0){
   const p=60/bpm,K=Math.floor((A.dur-phase0)/p),lo=[],ch=[];
@@ -268,7 +335,7 @@ function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
   const endBeat = Math.min(F.K - 1, Math.floor((snd.end - offset) / p));
   return { bpm, offset, downbeat, F, LG, endBeat, edges: barEdges(F), accents: soundAccents(A, bpm, offset, F) };
 }
-// beat phase (in analysis frames) for a tempo typed by hand
-function phaseFor(A, bpm) { return combBest(A.env.combS, A.fps, bpm, 0.1).phase; }
-root.SongAnalysis = { analyzeFile, beatGrid, soundRange, detectTempo, refineBpm, phaseToSec, phaseFor, SR };
+// beat phase for a tempo typed by hand: { phase (in analysis frames), half, unsure }
+function phaseFor(A, bpm) { return settleHalf(A, bpm, combBest(A.env.combS, A.fps, bpm, 0.1).phase); }
+root.SongAnalysis = { analyzeFile, beatGrid, soundRange, detectTempo, roughTempos, refineBpm, phaseToSec, phaseFor, halfOff, tempoMisfit, SR };
 })(typeof self !== 'undefined' ? self : this);

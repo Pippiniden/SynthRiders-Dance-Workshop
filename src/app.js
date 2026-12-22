@@ -14,7 +14,7 @@
     file: null,            // { name, bytes, ext }
     cover: null,           // { song, pick, use: 'song' | 'pick' | 'drawn' }: the map's jacket
     an: null,              // { buffer, A, candidates, snd }
-    tempo: { bpm: 120, phase: 0, nudge: 0, db: 'auto' },
+    tempo: { bpm: 120, phase: 0, nudge: 0, db: 'auto', unsure: false },   // unsure: the beat may be half a beat off
     grid: null,            // SongAnalysis.beatGrid result
     seed: 1,
     results: {},           // difficulty -> { scale, notes, comp, objects, problems, dance }
@@ -347,8 +347,8 @@
     state.file.rate = info.rate; state.file.channels = info.channels;
     $('#fileInfo').textContent = `${name}（${mmss(state.an.buffer.duration)}、${info.rate} Hz）` +
       (ext === 'ogg' ? '' : '　※ 書き出すときに OGG に変換します');
-    const c = state.an.candidates[0] || { bpm: 120, phase: 0 };
-    state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto' };
+    const c = state.an.candidates[0] || { bpm: 120, phase: 0, unsure: true };
+    state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto', unsure: c.unsure };
     $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto'; $('#heads').value = 'auto';
     renderCandidates();
     $('#start').hidden = true; $('#bench').hidden = $('#actions').hidden = false;
@@ -363,18 +363,27 @@
       const b = document.createElement('button');
       b.textContent = `${c.bpm}`;
       b.title = 'この BPM にする';
-      b.addEventListener('click', () => { state.tempo.bpm = c.bpm; state.tempo.phase = c.phase; $('#bpm').value = c.bpm; onTempoChange(); });
+      b.addEventListener('click', () => { Object.assign(state.tempo, { bpm: c.bpm, phase: c.phase, unsure: c.unsure }); $('#bpm').value = c.bpm; onTempoChange(); });
       box.appendChild(b);
     }
   }
   $('#bpm').addEventListener('change', () => {
     const bpm = +$('#bpm').value;
     if (!(bpm >= 40 && bpm <= 300) || !state.an) return;
-    state.tempo.bpm = bpm; state.tempo.phase = S.phaseFor(state.an.A, bpm);
+    const { phase, unsure } = S.phaseFor(state.an.A, bpm);
+    Object.assign(state.tempo, { bpm, phase, unsure });
+    onTempoChange();
+  });
+  $('#btnHalf').addEventListener('click', () => {
+    if (!state.an) return;
+    state.tempo.phase = S.halfOff(state.an.A, state.tempo.bpm, state.tempo.phase);
+    state.tempo.unsure = false;               // the user has decided
     onTempoChange();
   });
   $('#downbeat').addEventListener('change', () => { state.tempo.db = $('#downbeat').value; onTempoChange(); });
 
+  const misfitText = (v) => `この BPM では、曲の約${Math.round(v * 10) * 10}%で拍がずれていきそうです。`;
+  const HALF_NOTE = '拍が半拍ずれているかもしれません（曲の音から決めきれませんでした）。クリック音で確かめて、ずれていたら「半拍ずらす」を押してください。';
   function onTempoChange() {
     if (!state.an) return;
     const t = state.tempo;
@@ -384,6 +393,10 @@
     $('#soundSpan').textContent = `音がある所：${mmss(state.an.snd.start)}〜${mmss(state.an.snd.end)}（曲の長さ ${mmss(state.an.buffer.duration)}）。`;
     state.grid = S.beatGrid(state.an.A, state.an.snd, t.bpm, t.phase, t.nudge, t.db === 'auto' ? null : +t.db);
     if (t.db === 'auto') $('#downbeat').options[0].textContent = `自動（${state.grid.downbeat + 1}）`;
+    if (t.misfitOf !== t.bpm) { t.misfitOf = t.bpm; t.misfit = S.tempoMisfit(state.an.A, t.bpm); }
+    $('#misfitNote').hidden = !t.misfit;
+    $('#misfitNote').textContent = t.misfit ? `${misfitText(t.misfit)}工房は1曲を1つのテンポで扱うので、途中でテンポが変わる曲や、演奏でゆれる曲は、BPM を直しても最後までは合いません。` : '';
+    $('#halfNote').hidden = !t.unsure; $('#halfNote').textContent = t.unsure ? HALF_NOTE : '';
     if (clickOn) startClicks();
     schedule();
   }
@@ -688,6 +701,14 @@
     for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
+    if (state.tempo.misfit) add(misfitText(state.tempo.misfit) + '途中でテンポが変わる曲かもしれません。', 'warn');
+    if (state.tempo.unsure) {
+      const li = document.createElement('li');
+      li.textContent = '拍が半拍ずれているかもしれません。 ';
+      const b = document.createElement('button'); b.textContent = '「曲とテンポ」で確かめる';
+      b.addEventListener('click', () => showPane('tempoSec'));
+      li.className = 'note'; li.appendChild(b); warns.appendChild(li);
+    }
     if (!warns.querySelector('.warn')) add('チェック（頭の前・目の高さ・両手の間隔・速さ・壁のルール）はすべて通りました。', 'ok');
     const nl = state.sections.levels.length, nr = state.sections.repeats.length;
     if (nl || nr) {

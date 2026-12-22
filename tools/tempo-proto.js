@@ -1,9 +1,10 @@
 /*
- * テンポと拍の取り方の試作（docs/task-tempo.md の「方法A」）。今の方法と新しい方法を、合成曲（正解つき）と
- * 手元の曲で比べる。本体では使わない確認用で、ブラウザで動かす。
+ * テンポと拍の取り方の試作（docs/task-tempo.md の「方法A」）。前の方法・試作・本体（今の
+ * src/audio-analysis.js）を、合成曲（正解つき）と手元の曲で比べる。本体では使わない確認用で、ブラウザで動かす。
  * リポジトリの一番上でサーバーを立てて index.html を開き、コンソールで次のように読み込む。
  *   document.head.append(Object.assign(document.createElement('script'), { src: 'tools/tempo-proto.js' }))
  *   await proto.summary()           合成曲52曲の結果のまとめ（指示書の表）
+ *   await proto.summary(true)       同じ52曲を、半拍前の音から始まるようにした場合（最初の音の手がかりが逆になる）
  *   await proto.synthetic(1)        前半36曲の1曲ずつの結果。後半16曲は proto.synthetic(2, 301)
  *   await proto.songs(['曲名'])     out/songs/曲名.mp3 の結果（曲はリポジトリに入れない）
  */
@@ -42,7 +43,7 @@
     '試 マーチ': { bpm: [104, 120], k: [0, 2], s: [0.5, 1, 1.5, 2.5, 3, 3.25, 3.5], b: [0, 1, 2, 3] },
     '試 キック無し裏ハット': { bpm: [110, 128], s: [1, 3], h: [0.5, 1.5, 2.5, 3.5], hg: 2, b: [0, 2] },
   };
-  function synth(p, bpm, sd) {
+  function synth(p, bpm, sd, pickup) {
     seed = sd; const q = 60 / bpm, t0 = 0.4 + rnd() * 1.2, sec = 56, x = new Float32Array(sec * SR), bars = Math.floor((sec - t0 - 1) / q / 4);
     for (let b = 0; b < bars; b++) {
       const at = (u) => t0 + (b * 4 + u) * q + (rnd() - 0.5) * 0.008, r = ROOT[b % 4], drums = b >= 2 && !(b % 16 >= 14 && b % 16 < 15), v = () => 0.8 + 0.4 * rnd();
@@ -57,6 +58,7 @@
       for (const u of p.a || []) tone(x, at(u), q * 0.4, N(r + [12, 16, 19, 24][Math.floor(rnd() * 4)]), 0.12 * v());
       for (let u = 0; u < 4; u += [0.5, 1, 1.5][Math.floor(rnd() * 3)]) tone(x, at(u), q * 0.5, N(69 + [0, 3, 5, 7, 10][Math.floor(rnd() * 5)]), 0.09);      // 気まぐれな旋律
     }
+    if (pickup) tone(x, t0 - q / 2, q * 0.45, N(69), 0.3);      // 半拍前から始まる旋律（弱起）
     return { x, t0, bpm };
   }
   function wav(x) {
@@ -77,7 +79,7 @@
   function better(an, opt = {}) {
     const A = an.A, acf = ['low', 'hi', 'full'].map((k) => acfOf(A.env[k]));
     const list = [], push = (bpm) => { if (bpm < 65 || bpm > 200 || list.some((c) => Math.abs(c.bpm - bpm) / bpm < 0.01)) return; const r = S.refineBpm(A, bpm, 0.006); list.push({ bpm: r.bpm, phase: r.phase }); };
-    for (const c of an.candidates.slice(0, 4)) for (const k of [1, 2, 1 / 2, 3 / 2, 2 / 3, 4 / 3, 3 / 4]) push(c.bpm * k);
+    for (const c of S.roughTempos(A).slice(0, 4)) for (const k of [1, 2, 1 / 2, 3 / 2, 2 / 3, 4 / 3, 3 / 4]) push(c.bpm * k);
     for (const c of list) {
       const P = 60 / c.bpm * A.fps, r = (k) => acf.reduce((s, f) => s + f(P * k), 0) / 3;
       c.rep = [r(1), r(2), r(4), r(8)];
@@ -111,29 +113,30 @@
   // 拍の位置のずれ（正しい拍を0として、-0.5〜0.5拍）。曲の真ん中の拍で見る
   const phaseOf = (off, b, tr) => { const p = 60 / b, t = off + Math.round((28 - off) / p) * p, u = (t - tr.t0) / (60 / tr.bpm); return u - Math.round(u); };
   window.proto = {
-    async synthetic(set = 1, off = 11) {
+    async synthetic(set = 1, off = 11, pickup = false) {
       const rows = []; let sd = off;
       for (const [name, p] of Object.entries(set === 1 ? K : K2)) for (const bpm of p.bpm) {
-        const tr = synth(p, bpm, sd++ * 7919), an = await S.analyzeFile(wav(tr.x)), c = an.candidates[0], n = better(an), h = n.best.half;
+        const tr = synth(p, bpm, sd++ * 7919, pickup), an = await S.analyzeFile(wav(tr.x)), c = S.roughTempos(an.A)[0], m = an.candidates[0], n = better(an), h = n.best.half;
         const t1 = S.phaseToSec(an.A, c.phase, c.bpm), t2 = S.phaseToSec(an.A, n.best.phase, n.best.bpm);
-        rows.push({ name, bpm, old: c.bpm, oldT: tempoOf(c.bpm, bpm), oldP: phaseOf(t1, c.bpm, tr), now: n.best.bpm, nowT: tempoOf(n.best.bpm, bpm), nowP: phaseOf(t2, n.best.bpm, tr), nowH: phaseOf(t2 + (HALF(h) ? 30 / n.best.bpm : 0), n.best.bpm, tr), half: h });
+        rows.push({ name, bpm, old: c.bpm, oldT: tempoOf(c.bpm, bpm), oldP: phaseOf(t1, c.bpm, tr), now: n.best.bpm, nowT: tempoOf(n.best.bpm, bpm), nowP: phaseOf(t2, n.best.bpm, tr), nowH: phaseOf(t2 + (HALF(h) ? 30 / n.best.bpm : 0), n.best.bpm, tr), half: h,
+          main: m.bpm, mainT: tempoOf(m.bpm, bpm), mainP: phaseOf(S.phaseToSec(an.A, m.phase, m.bpm), m.bpm, tr), moved: m.half, unsure: m.unsure, low: m.low });
       }
       return rows;
     },
     // 指示書の表：テンポ（正しい・倍か半分・間違い）と、テンポ（倍・半分を含む）も拍の位置も合う曲の数
-    async summary() {
-      const rows = [...await this.synthetic(1), ...await this.synthetic(2, 301)], out = { 曲数: rows.length };
-      for (const [label, b, t, ph] of [['今の方法', 'old', 'oldT', 'oldP'], ['方法A', 'now', 'nowT', 'nowH']]) {
+    async summary(pickup = false) {
+      const rows = [...await this.synthetic(1, 11, pickup), ...await this.synthetic(2, 301, pickup)], out = { 曲数: rows.length };
+      for (const [label, b, t, ph] of [['前の方法', 'old', 'oldT', 'oldP'], ['方法Aの試作', 'now', 'nowT', 'nowH'], ['本体', 'main', 'mainT', 'mainP']]) {
         const n = (v) => rows.filter((r) => r[t] === v).length;
         // 拍が合う：ずれが0.1拍より小さい。倍のテンポは半拍ごとに拍があるので、半拍の位置でもよい
         const fits = (r) => { const u = Math.abs(r[ph]); return r[t] !== '×' && (r[b] > r.bpm * 1.5 ? Math.min(u, Math.abs(u - 0.5)) : u) < 0.1; };
-        out[label] = { 正しい: n('◎'), 倍か半分: n('倍半'), 間違い: n('×'), 拍も合う: rows.filter(fits).length, 外れ: [...new Set(rows.filter((r) => !fits(r)).map((r) => r.name))] };
+        out[label] = { 正しい: n('◎'), 倍か半分: n('倍半'), 間違い: n('×'), 拍も合う: rows.filter(fits).length, ...(b === 'main' ? { 注意あり: rows.filter((r) => r.unsure).length, 外れて注意なし: rows.filter((r) => !fits(r) && !r.unsure).length } : {}), 外れ: [...new Set(rows.filter((r) => !fits(r)).map((r) => r.name))] };
       }
       return out;
     },
     async songs(names) {
       const out = {};
-      for (const nm of names) { const an = await S.analyzeFile(await (await fetch('out/songs/' + encodeURIComponent(nm + '.mp3'))).arrayBuffer()), n = better(an); out[nm] = { old: an.candidates[0].bpm, now: n.list.slice(0, 4).map((c) => [c.bpm, +c.score.toFixed(2)]), half: n.best.half, shift: HALF(n.best.half) }; }
+      for (const nm of names) { const an = await S.analyzeFile(await (await fetch('out/songs/' + encodeURIComponent(nm + '.mp3'))).arrayBuffer()), n = better(an); out[nm] = { old: S.roughTempos(an.A)[0].bpm, main: an.candidates.slice(0, 4), now: n.list.slice(0, 4).map((c) => [c.bpm, +c.score.toFixed(2)]), half: n.best.half, shift: HALF(n.best.half) }; }
       return out;
     },
   };
