@@ -123,9 +123,11 @@
 
 ## 材料
 
-- 曲は、ユーザーのパソコンの `out/songs/`（mp3 6曲）。**`out/` は公開しない。コミットもしない。**
-- 同じ場所の `check.js` が、6曲をまとめて解析する確認用のコード。リポジトリの一番上でサーバーを立て、`index.html` を開き、`out/songs/check.js` を `<script>` で読み込むと、数秒後に `window.out` に結果が入る（終わると `window.outDone` が true）。
-- 同じ場所の `proto.js` が、A の試作と合成曲。`check.js` と同じように読み込み、`proto.synthetic(1)`（36曲）、`proto.synthetic(2, 301)`（16曲）、`proto.songs([曲名])` を呼ぶ。
+- 曲は `out/songs/` に置く（mp3 6曲。ユーザーが自分のクラウドにも保存している）。**`out/` は公開しない。コミットもしない。**
+- mp3 のファイル名は「問題1」の表の曲名と同じで、BIG BLUE と MUTE CITY だけ後ろに `[DX]` が付く。
+- 確認用のコードは `tools/` に2つある。どちらもブラウザで動かす。リポジトリの一番上でサーバーを立てて（例：`python -m http.server 8791 --bind 127.0.0.1`）`index.html` を開き、コンソールから `<script>` で読み込む。読み込みの1行は、それぞれのファイルの先頭に書いてある。
+- [`tools/tempo-songs.js`](../tools/tempo-songs.js)：6曲をまとめて解析する。読み込むと、しばらくして `window.out` に結果が入る（終わると `window.outDone` が true）。
+- [`tools/tempo-proto.js`](../tools/tempo-proto.js)：A の試作と合成曲。`await proto.summary()` で上の表（合成曲52曲）が出る。1曲ずつの結果は `proto.synthetic(1)`（36曲）と `proto.synthetic(2, 301)`（16曲）、手元の曲は `proto.songs([曲名])`。合成曲のほうは mp3 が無くても動く。
 - 上の「問題1」の表の、くり返しの強さの求め方：`A.env.low`・`A.env.hi` を5コマの山形（1,2,3,2,1）でならし、平均を引き、拍数×60/BPM 秒ずらして掛け合わせた平均を、ずらさないときの値で割る。前後1コマで一番大きい値を採る。
 
 ## このあとの作業
