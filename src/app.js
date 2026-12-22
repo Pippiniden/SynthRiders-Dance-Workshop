@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DanceDictionary, W = window.SynthWriter, L = window.DanceLayout;
-  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView, M = window.DanceMeasure;
+  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView, M = window.DanceMeasure, TM = window.TempoMap;
   const $ = (s) => document.querySelector(s);
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -15,6 +15,7 @@
     cover: null,           // { song, pick, use: 'song' | 'pick' | 'drawn' }: the map's jacket
     an: null,              // { buffer, A, candidates, snd }
     tempo: { bpm: 120, phase: 0, nudge: 0, db: 'auto', unsure: false },   // unsure: the beat may be half a beat off
+                           // track: follow a changing tempo (null = when the song needs it), half: moved half a beat then
     grid: null,            // SongAnalysis.beatGrid result
     seed: 1,
     results: {},           // difficulty -> { scale, notes, comp, objects, problems, dance }
@@ -349,7 +350,7 @@
     $('#fileInfo').textContent = `${name}（${mmss(state.an.buffer.duration)}、${info.rate} Hz）` +
       (ext === 'ogg' ? '' : '　※ 書き出すときに OGG に変換します');
     const c = state.an.candidates[0] || { bpm: 120, phase: 0, unsure: true };
-    state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto', unsure: c.unsure };
+    state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto', unsure: c.unsure, track: null, half: false };
     $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto'; $('#heads').value = 'auto';
     renderCandidates();
     $('#start').hidden = true; $('#bench').hidden = $('#actions').hidden = false;
@@ -364,7 +365,7 @@
       const b = document.createElement('button');
       b.textContent = `${c.bpm}`;
       b.title = 'この BPM にする';
-      b.addEventListener('click', () => { Object.assign(state.tempo, { bpm: c.bpm, phase: c.phase, unsure: c.unsure }); $('#bpm').value = c.bpm; onTempoChange(); });
+      b.addEventListener('click', () => { Object.assign(state.tempo, { bpm: c.bpm, phase: c.phase, unsure: c.unsure, half: false }); $('#bpm').value = c.bpm; onTempoChange(); });
       box.appendChild(b);
     }
   }
@@ -372,19 +373,34 @@
     const bpm = +$('#bpm').value;
     if (!(bpm >= 40 && bpm <= 300) || !state.an) return;
     const { phase, unsure } = S.phaseFor(state.an.A, bpm);
-    Object.assign(state.tempo, { bpm, phase, unsure });
+    Object.assign(state.tempo, { bpm, phase, unsure, half: false });
     onTempoChange();
   });
   $('#btnHalf').addEventListener('click', () => {
     if (!state.an) return;
-    state.tempo.phase = S.halfOff(state.an.A, state.tempo.bpm, state.tempo.phase);
+    if (tracking()) { state.tempo.half = !state.tempo.half; state.tempo.beats.unsure = false; }
+    else state.tempo.phase = S.halfOff(state.an.A, state.tempo.bpm, state.tempo.phase);
     state.tempo.unsure = false;               // the user has decided
     onTempoChange();
   });
+  $('#track').addEventListener('change', () => { state.tempo.track = $('#track').checked; onTempoChange(); });
   $('#downbeat').addEventListener('change', () => { state.tempo.db = $('#downbeat').value; onTempoChange(); });
 
   const misfitText = (v) => `この BPM では、曲の約${Math.round(v * 10) * 10}%で拍がずれていきそうです。`;
   const HALF_NOTE = '拍が半拍ずれているかもしれません（曲の音から決めきれませんでした）。クリック音で確かめて、ずれていたら「半拍ずらす」を押してください。';
+  // the beats followed one by one, for songs whose tempo changes (on by itself where one tempo
+  // does not fit, unless the user says otherwise); null = one steady tempo
+  const SURE = 0.85;           // below this share of beats found again, the user is told to listen
+  function tracking() {
+    const t = state.tempo;
+    if (!(t.track == null ? t.misfit : t.track)) return null;
+    if (t.beatsOf !== t.bpm) { t.beatsOf = t.bpm; t.beats = S.trackBeats(state.an.A, t.bpm); }
+    return t.beats;
+  }
+  const bpmText = () => {
+    const g = state.grid; if (g.map.steady) return `${g.bpm}`;
+    const [a, b] = g.map.range().map(Math.round); return a === b ? `約${a}` : `約${a}〜${b}`;
+  };
   function onTempoChange() {
     if (!state.an) return;
     const t = state.tempo;
@@ -392,12 +408,20 @@
     // the sound range: no dancing before its start, after its end and in silent beats
     state.an.snd = S.soundRange(state.an.A, +$('#silence').value);
     $('#soundSpan').textContent = `音がある所：${mmss(state.an.snd.start)}〜${mmss(state.an.snd.end)}（曲の長さ ${mmss(state.an.buffer.duration)}）。`;
-    state.grid = S.beatGrid(state.an.A, state.an.snd, t.bpm, t.phase, t.nudge, t.db === 'auto' ? null : +t.db);
-    if (t.db === 'auto') $('#downbeat').options[0].textContent = `自動（${state.grid.downbeat + 1}）`;
     if (t.misfitOf !== t.bpm) { t.misfitOf = t.bpm; t.misfit = S.tempoMisfit(state.an.A, t.bpm); }
-    $('#misfitNote').hidden = !t.misfit;
-    $('#misfitNote').textContent = t.misfit ? `${misfitText(t.misfit)}工房は1曲を1つのテンポで扱うので、途中でテンポが変わる曲や、演奏でゆれる曲は、BPM を直しても最後までは合いません。` : '';
-    $('#halfNote').hidden = !t.unsure; $('#halfNote').textContent = t.unsure ? HALF_NOTE : '';
+    const tr = tracking();
+    state.grid = S.beatGrid(state.an.A, state.an.snd, t.bpm, t.phase, t.nudge, t.db === 'auto' ? null : +t.db, tr && (t.half ? S.halfBeats(tr.times) : tr.times));
+    state.grid.map = TM.make(state.grid);
+    if (t.db === 'auto') $('#downbeat').options[0].textContent = `自動（${state.grid.downbeat + 1}）`;
+    $('#track').checked = !!tr;
+    $('#trackNote').hidden = !tr;
+    $('#trackNote').textContent = tr ? `拍を1つずつ追いかけています（${bpmText()} BPM）。上の BPM は、追いかけ始めるときの目安です。` : '';
+    const vague = tr && tr.sure < SURE, misfit = !tr && t.misfit;
+    $('#misfitNote').hidden = !vague && !misfit;
+    $('#misfitNote').textContent = vague ? `この曲は拍がはっきりせず、約${Math.max(1, Math.round((1 - tr.sure) * 10))}割の拍は自信がありません。クリック音で確かめてください。`
+      : misfit ? `${misfitText(misfit)}途中でテンポが変わる曲や、演奏でゆれる曲では、「テンポの変化を追いかける」を入れてください。` : '';
+    const unsure = tr ? tr.unsure : t.unsure;
+    $('#halfNote').hidden = !unsure; $('#halfNote').textContent = unsure ? HALF_NOTE : '';
     if (clickOn) startClicks();
     schedule();
   }
@@ -441,7 +465,7 @@
   async function build() {
     if (!state.grid) return;
     const v = ++version, st = settings(), g = state.grid;
-    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat, edges: g.edges, low: g.accents.low, hi: g.accents.hi, stops: g.stops };
+    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat, edges: g.edges, low: g.accents.low, hi: g.accents.hi, stops: g.stops, times: g.times };
     const phaseTick = Math.round(g.offset * g.bpm / 60 * W.TICKS_PER_BEAT);
     const results = {};
     for (const diff of st.diffs) {
@@ -575,7 +599,7 @@
   function notesPerSecond(r) {
     const ticks = r.objects.filter((o) => !o.wall).map((o) => o.head.tick);
     if (ticks.length < 2) return 0;
-    const sec = (Math.max(...ticks) - Math.min(...ticks)) / W.TICKS_PER_BEAT * 60 / state.grid.bpm;
+    const sec = state.grid.map.secOfTick(Math.max(...ticks)) - state.grid.map.secOfTick(Math.min(...ticks));
     return sec > 0 ? ticks.length / sec : 0;
   }
   function renderDiffRows() {
@@ -603,7 +627,7 @@
     $('#exportInfo').textContent = `${Object.keys(state.results).join('・')} を1つのファイルに入れます。いらない難易度は「調整」でチェックを外します。`;
   }
 
-  const secOfBeat = (b) => state.grid.offset + b * 60 / state.grid.bpm;
+  const secOfBeat = (b) => state.grid.map.sec(b);
   const COLORS = { 静か: '--quiet', 普通: '--normal', 盛り上がり: '--loud', くり返し: '--copy', 壁: '--wall', 休み: '--rest' };
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
@@ -683,7 +707,7 @@
     }
     const o = r.objects, notes = o.filter((x) => !x.wall);
     const rails = notes.filter((x) => x.nodes).length, walls = o.length - notes.length;
-    $('#stats').textContent = `ノーツ ${notes.length}（うちレール ${rails}）・1秒あたり ${notesPerSecond(r).toFixed(1)}・壁 ${walls}・BPM ${state.grid.bpm}` +
+    $('#stats').textContent = `ノーツ ${notes.length}（うちレール ${rails}）・1秒あたり ${notesPerSecond(r).toFixed(1)}・壁 ${walls}・BPM ${bpmText()}` +
       (k > 1 ? '（2拍で1カウント）' : k < 1 ? '（盛り上がりは半拍で1カウント）' : '') +
       `・届く範囲 横${Math.round(r.scale.x * 13.65)}cm×縦${Math.round(r.scale.y * 13.65)}cm`;
     // what needs a look goes above the table, the rest is folded away below it
@@ -774,12 +798,12 @@
       g.fillRect(x(a) + 0.5, 8, Math.max(1, x(b) - x(a) - 1), h - 16);
     }
     // silent beats (no dancing there): grey, and after the end of the sound
-    const gr = state.grid, sp = 60 / gr.bpm;
+    const gr = state.grid;
     g.fillStyle = 'rgba(120,120,120,.55)';
-    for (let b = 0; b < gr.F.K; b++) if (gr.F.silent[b]) g.fillRect(x(gr.offset + b * sp), h - 8, Math.max(1, x(sp) + 0.5), 6);
+    for (let b = 0; b < gr.F.K; b++) if (gr.F.silent[b]) g.fillRect(x(secOfBeat(b)), h - 8, Math.max(1, x(secOfBeat(b + 1) - secOfBeat(b)) + 0.5), 6);
     if (state.an.snd.end < dur) g.fillRect(x(state.an.snd.end), h - 8, w - x(state.an.snd.end), 6);
     g.fillStyle = cssVar('--ink');
-    for (const o of r.objects) if (o.wall) g.fillRect(x(o.tick / 64 * 60 / state.grid.bpm) - 0.5, 2, 1.5, 6);
+    for (const o of r.objects) if (o.wall) g.fillRect(x(gr.map.secOfTick(o.tick)) - 0.5, 2, 1.5, 6);
     if (P.loop) { g.strokeStyle = cssVar('--accent'); g.lineWidth = 2; g.strokeRect(x(P.loop.from), 5, Math.max(3, x(P.loop.to) - x(P.loop.from)), h - 10); }
     const t = songTime();
     g.fillStyle = cssVar('--accent'); g.fillRect(x(t) - 1, 0, 2, h);
@@ -798,7 +822,7 @@
   // how much the mannequin moves with the beat: more where the song is loud, less in walls and rests
   const GROOVE = [0.6, 1, 1.4];
   function prepareView(r) {
-    viewData = V.prepare(r.objects, state.grid.bpm);
+    viewData = V.prepare(r.objects, state.grid.map.secOfTick);
     groove = { bpm: state.grid.bpm, from: 0, to: state.grid.endBeat,
       sizes: r.comp.phrases.map((ph) => [ph.start, ph.kind === 'rest' || ph.kind === 'wall' ? 0.6 : GROOVE[ph.level] || 1]) };
   }
@@ -806,7 +830,7 @@
     const st = settings();
     V.draw(view, viewData, {
       T: songTime(), limits: st.limits, eye: st.eye !== EYE_DEFAULT ? st.eye : null, mannequin: $('#mannequin').checked,
-      groove: groove && $('#groove').checked ? window.DanceMannequin.grooveAt((songTime() - state.grid.offset) * state.grid.bpm / 60, groove) : null,
+      groove: groove && $('#groove').checked ? window.DanceMannequin.grooveAt(state.grid.map.beat(songTime()), groove) : null,
       colors: { R: cssVar('--right'), L: cssVar('--left'), B: cssVar('--both'), wall: cssVar('--wall') },
     });
   }
@@ -900,16 +924,15 @@
   function startClicks() {
     stopClicks();
     if (!P.src || !state.grid) return;
-    const p = 60 / state.grid.bpm;
-    clickBeat = Math.max(0, Math.ceil((songTime() - state.grid.offset) / p - 1e-6));
+    clickBeat = Math.max(0, Math.ceil(state.grid.map.beat(songTime()) - 1e-6));
     scheduleClicks();
     clickTimer = setInterval(scheduleClicks, 200);
   }
   function scheduleClicks() {
     if (!P.src || !state.grid) { stopClicks(); return; }
-    const ac = P.ac, p = 60 / state.grid.bpm, until = songTime() + CLICK_AHEAD;
+    const ac = P.ac, until = songTime() + CLICK_AHEAD;
     for (;;) {
-      const b = clickBeat, t = state.grid.offset + b * p;
+      const b = clickBeat, t = secOfBeat(b);
       if (t > until || t > state.an.buffer.duration) break;
       clickBeat++;
       if (P.t0 + t < ac.currentTime) continue;      // fell behind (the tab was busy): skip, do not pile up
@@ -974,7 +997,7 @@
       coverName: 'cover.png', coverBase64: base64(cover),
     };
     const difficulties = {};
-    for (const d of diffs) difficulties[d] = state.results[d].objects;
+    for (const d of diffs) difficulties[d] = state.grid.map.toFile(state.results[d].objects);
     const zip = W.buildSynth({ meta, difficulties, audio: song.bytes, cover, durationSeconds: state.an.buffer.duration });
     return { zip, title, diffs };
   }
@@ -1000,7 +1023,7 @@
     const c = coverSource();
     return {
       version: 1, handoff: true, title: $('#title').value.trim(), artist: $('#artist').value.trim(), mapper: $('#mapper').value.trim(),
-      bpm: g.bpm, offset: g.offset, limits: Object.assign({}, st.limits), eye: st.eye !== EYE_DEFAULT ? st.eye : null,
+      bpm: g.bpm, offset: g.offset, times: g.times, limits: Object.assign({}, st.limits), eye: st.eye !== EYE_DEFAULT ? st.eye : null,
       cover: c ? { mime: c.mime, bytes: c.bytes } : null, diffs,
     };
   }

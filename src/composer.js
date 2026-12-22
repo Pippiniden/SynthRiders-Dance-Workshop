@@ -14,7 +14,9 @@
  *           low, hi [beats * 2] (0..1, optional: how strongly a low / high sound starts at
  *           every half beat: for opts.accents and DanceMeasure),
  *           stops[beats * 2] (0/1, optional: the half beats where the music drops out and
- *           comes back, for opts.stops) }
+ *           comes back, for opts.stops),
+ *           times[beats + 1] (s, optional: when each beat starts, in a song whose tempo changes;
+ *           bpm is then its usual tempo) }
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -398,7 +400,14 @@
     const stretchOf = (level) => (mixed && level < MIXED[step] ? 2 : 1);
     const phraseRest = Math.max(0, Math.min(4, opts.phraseRest != null ? +opts.phraseRest : def.phraseRest));
     const maxHandSpeed = Math.min(L.FAST_MS, opts.maxHandSpeed || def.maxHandSpeed);
-    const danceBpm = song.bpm / k;
+    // where the tempo changes, the hand speeds are kept to at the fastest place (over 4 beats)
+    let fastBpm = song.bpm;
+    if (song.times) {
+      fastBpm = 0;
+      for (let b = 0; b + 4 < song.times.length && b <= song.endBeat; b++) if (!song.silent[b]) fastBpm = Math.max(fastBpm, 240 / (song.times[b + 4] - song.times[b]));
+      fastBpm = fastBpm || song.bpm;
+    }
+    const danceBpm = fastBpm / k;
     const secPerCount = 60 / danceBpm;
     const minMove = L.cm((opts.minMove != null ? opts.minMove : 20) * (genre.minMove || 1));
     const maxMoveSpeed = opts.maxMoveSpeed || 4;
@@ -417,7 +426,8 @@
     // ---- the song as phrases -----------------------------------------------------
     const span = LEN * k;                                     // music beats per phrase
     const firstSound = song.beats ? song.silent.findIndex((s) => !s) : -1;
-    let start = Math.max(0, firstSound, Math.ceil(((opts.leadIn || 2) - song.firstBeat) / p));
+    const lead = opts.leadIn || 2, leadBeat = song.times ? song.times.findIndex((t) => t >= lead) : Math.ceil((lead - song.firstBeat) / p);
+    let start = Math.max(0, firstSound, leadBeat);
     start = Math.ceil(start / 4) * 4;
     const endBeat = song.endBeat;
     const energyOf = (s, len) => {

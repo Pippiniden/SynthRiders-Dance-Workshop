@@ -47,8 +47,17 @@
   const kindOf = (st) => (st.move ? D.moveIndex[st.move].group : st.body ? 'body' : 'pose');
   const partTicks = (it) => beatsOf(it.step) * it.k * TPB;
   const offsetTick = () => ed.project.offset * ed.project.bpm / 60 * TPB;
-  const secOf = (tick) => tick / TPB * 60 / ed.project.bpm;
-  const tickOfSec = (s) => s * ed.project.bpm / 60 * TPB;
+  // project.times: when each beat starts, in a song whose tempo changes (src/tempo-map.js)
+  let map = null, mapOf = null;
+  const timeMap = () => {
+    const p = ed.project;
+    if (!mapOf || mapOf.bpm !== p.bpm || mapOf.offset !== p.offset || mapOf.times !== p.times) {
+      mapOf = { bpm: p.bpm, offset: p.offset, times: p.times }; map = window.TempoMap.make(mapOf);
+    }
+    return map;
+  };
+  const secOf = (tick) => timeMap().secOfTick(tick);
+  const tickOfSec = (s) => timeMap().tickOfSec(s);
   const dd = () => ed.project.diffs[ed.diff];
   const newId = () => ed.nextId++;
 
@@ -107,7 +116,7 @@
       objs.forEach((o, i) => { objects.push(o); owner.set(o, owners[i]); });
     }
     for (const it of x.items) if (it.type === 'obj') { objects.push(it.obj); owner.set(it.obj, it); }
-    const res = { objects, owner, pulled, view: V.prepare(objects, ed.project.bpm), problems: L.checkWalls(objects) };
+    const res = { objects, owner, pulled, view: V.prepare(objects, timeMap().secOfTick), problems: L.checkWalls(objects) };
     res.checks = checksOf(res, scale, x.k);
     ed.cache = ed.cache || {};
     ed.cache[d] = res;
@@ -138,7 +147,7 @@
       for (let i = 1; i < seq.length; i++) {
         const a = seq[i - 1], b = seq[i], ia = c.owner.get(a.o), ib = c.owner.get(b.o);
         if (ia === ib && ib.type === 'part') continue;
-        const dist = Math.hypot(b.x0 - a.x1, b.y0 - a.y1), dt = secOf(b.t0 - a.t1);
+        const dist = Math.hypot(b.x0 - a.x1, b.y0 - a.y1), dt = secOf(b.t0) - secOf(a.t1);
         if (dt <= 1e-6) { if (b.t0 < a.t1 - 1e-6 || dist > 0.5) add(b.o, 'overlap', `${HAND[h]}のノーツが同時か、レールの途中にあります`); continue; }
         const v = dist * W.GRID_M / dt;
         if (v > STEP_SPEED) add(b.o, 'fast', `${HAND[h]}の移りが速すぎます（${v.toFixed(1)} m/秒）`);
@@ -216,6 +225,8 @@
     computeEnvelope();
     $('#title').value = project.title || ''; $('#artist').value = project.artist || ''; $('#mapper').value = project.mapper || '';
     $('#bpm').value = project.bpm; $('#offset').value = (+project.offset).toFixed(3);
+    for (const id of ['bpm', 'offset', 'btnMeasure', 'btnHalf']) $('#' + id).disabled = !!project.times;
+    $('#timesNote').hidden = !project.times;
     $('#songSec').hidden = $('#editSec').hidden = false;
     $('#openSec').open = false;
     document.body.classList.add('opened');
@@ -279,14 +290,16 @@
     let an;
     try { an = await S.analyzeFile(bytes); } catch (err) { setStatus(`読み込めませんでした（${err.message}）。`); return; }
     const c = an.candidates[0] || { bpm: 120, phase: 0, unsure: true };
-    const grid = S.beatGrid(an.A, an.snd, c.bpm, c.phase, 0, null);
+    // a song one tempo does not fit: its beats are followed one by one
+    const tr = S.tempoMisfit(an.A, c.bpm) ? S.trackBeats(an.A, c.bpm) : null;
+    const grid = S.beatGrid(an.A, an.snd, c.bpm, c.phase, 0, null, tr && tr.times);
     const art = window.CoverArt.fromAudio(new Uint8Array(bytes));
     const project = {
-      version: 1, title: f.name.replace(/\.[^.]+$/, ''), artist: '', mapper: '', bpm: c.bpm, offset: grid.offset,
+      version: 1, title: f.name.replace(/\.[^.]+$/, ''), artist: '', mapper: '', bpm: c.bpm, offset: grid.offset, times: grid.times,
       limits: Object.assign({}, L.REACH_DEFAULTS), eye: null, cover: art || null, diffs: emptyDiffs(1),
     };
     const info = ext === 'ogg' ? audioInfo(new Uint8Array(bytes)) : { rate: an.buffer.sampleRate, channels: Math.min(2, an.buffer.numberOfChannels) };
-    await open(project, Object.assign({ name: f.name, ext, bytes }, info), `${f.name} を開きました（BPM ${c.bpm}）。左の一覧からパーツを入れてください。` + misfitNote(an.A, c.bpm) + (c.unsure ? HALF_NOTE : ''));
+    await open(project, Object.assign({ name: f.name, ext, bytes }, info), `${f.name} を開きました（BPM ${c.bpm}）。左の一覧からパーツを入れてください。` + (tr ? '' : misfitNote(an.A, c.bpm) + (c.unsure ? HALF_NOTE : '')));
   });
 
   // ---- the work file: the project (parts as parts), the song and the cover in one zip -----
@@ -695,7 +708,7 @@
       g.fillStyle = 'rgba(194,65,12,.25)';
       const [y0, y1] = LANES.env, hh = y1 - y0;
       for (let x = 0; x < w; x += 2) {
-        const s = ((x / ed.px + b0) * 60 / p.bpm), i = Math.floor(s * 50);
+        const s = secOf((x / ed.px + b0) * TPB), i = Math.floor(s * 50);
         if (i < 0 || i >= env.length) continue;
         const v = env[i] * hh; g.fillRect(x, y1 - v, 2, v);
       }
@@ -770,7 +783,7 @@
     const c = compute(ed.diff);
     g.fillStyle = 'rgba(31,35,40,.55)';
     for (const o of c.objects) g.fillRect(x(secOf(tickOfObj(o))), 2, 1, 5);
-    const a = ed.scroll * 60 / ed.project.bpm, b = (ed.scroll + tl.clientWidth / ed.px) * 60 / ed.project.bpm;
+    const a = Math.max(0, secOf(ed.scroll * TPB)), b = secOf((ed.scroll + tl.clientWidth / ed.px) * TPB);
     g.strokeStyle = '#6a6f76'; g.lineWidth = 1; g.strokeRect(x(a) + 0.5, 0.5, Math.max(2, x(b) - x(a)), 21);
     g.fillStyle = cssVar('--accent'); g.fillRect(x(songTime()) - 1, 0, 2, 22);
   }
@@ -778,7 +791,7 @@
     if (!ed.project) return;
     const c = compute(ed.diff), it = ed.sel && findItem(ed.sel);
     const marked = it ? new Set(c.objects.filter((o) => c.owner.get(o) === it)) : null;
-    const p = ed.project, b = (songTime() - p.offset) * p.bpm / 60;
+    const p = ed.project, b = timeMap().beat(songTime());
     const groove = $('#groove').checked ? window.DanceMannequin.grooveAt(b, { bpm: p.bpm, from: 0 }) : null;
     V.draw(view, c.view, { T: songTime(), groove, limits: ed.project.limits, eye: ed.project.eye, mannequin: $('#mannequin').checked, colors: COLORS(), marked });
   }
@@ -922,7 +935,7 @@
   ov.addEventListener('pointerdown', (e) => {
     if (!ed.project) return;
     const r = ov.getBoundingClientRect(), s = (e.clientX - r.left) / r.width * songLen();
-    ed.scroll = Math.max(0, s * ed.project.bpm / 60 - tl.clientWidth / ed.px / 2);
+    ed.scroll = Math.max(0, tickOfSec(s) / TPB - tl.clientWidth / ed.px / 2);
     seek(s);
   });
 
@@ -1075,7 +1088,7 @@
       e.preventDefault();
       const dir = e.key === 'ArrowLeft' ? -1 : 1;
       if (ed.sel) nudgeSel(dir);
-      else seek(Math.max(0, songTime() + dir * dd().k * 60 / ed.project.bpm));
+      else seek(Math.max(0, secOf(tickOfSec(songTime()) + dir * dd().k * TPB)));
     }
     if (e.key === 'Escape') { ed.sel = null; ed.range = null; renderRange(); renderInspector(); drawAll(); }
   });
@@ -1138,7 +1151,7 @@
       const difficulties = {};
       for (const d of DIFFS) {
         const objs = compute(d).objects;
-        if (objs.some((o) => !o.wall)) difficulties[d] = objs.slice().sort((a, b) => tickOfObj(a) - tickOfObj(b));
+        if (objs.some((o) => !o.wall)) difficulties[d] = timeMap().toFile(objs.slice().sort((a, b) => tickOfObj(a) - tickOfObj(b)));
       }
       if (!Object.keys(difficulties).length) { setStatus('ノーツのある難易度がありません。'); return; }
       const song = await songAudio();

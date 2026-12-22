@@ -42,7 +42,7 @@
 
   /*
    * objects: DanceLayout.toObjects; phrases, danceStep: of the composed map; phaseTick: the
-   * tick of beat 0; song: what compose() took (bpm, and low / hi per half beat if known).
+   * tick of beat 0; song: what compose() took (bpm or times, and low / hi per half beat if known).
    * Returns (null where there is nothing to say):
    *   rhythm: { same, top, kinds, bars }  bars of 4 beats danced: share with the rhythm of the
    *                                       bar before, share of the commonest one, how many kinds
@@ -76,7 +76,7 @@
       if (next) next.after = before;
     }
 
-    const sec = 60 / song.bpm, hands = ['R', 'L'].map((h) => path(objects, h));
+    const secAt = (b) => (song.times && b + 1 < song.times.length ? song.times[b + 1] - song.times[b] : 60 / song.bpm), hands = ['R', 'L'].map((h) => path(objects, h));
     const byLevel = [[], [], []], change = [];
     let swayRe = 0, swayN = 0;
     for (const p of danced) {
@@ -87,7 +87,7 @@
         for (let b = 0; b < p.beats; b++) {
           let s = 0;
           for (let i = b * 8; i < b * 8 + 8; i++) s += Math.hypot(a[i + 1][0] - a[i][0], a[i + 1][1] - a[i][1]);
-          beats.push(s / sec);
+          beats.push(s / secAt(Math.round((p.from - phaseTick) / TPB) + b));
         }
       }
       const m = mean(beats);

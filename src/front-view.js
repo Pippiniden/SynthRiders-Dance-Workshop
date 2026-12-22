@@ -3,7 +3,8 @@
  * the face, the notes coming in the next moment and the mannequin. Shared by the main tool
  * and the editor. Browser only.
  *
- *   const v = DanceFrontView.prepare(objects, bpm);       // writer objects (grid, ticks)
+ *   const v = DanceFrontView.prepare(objects, bpm);       // writer objects (grid, ticks); or
+ *                                     // a function tick -> s (TempoMap) in place of bpm
  *   DanceFrontView.draw(canvas, v, { T, limits, eye, mannequin, groove, colors, marked });
  */
 (function (root) {
@@ -17,7 +18,7 @@
 
   // objects -> { data: [{ hand, t, x, y, nodes, src } | { wall, t, src }], handPaths, walls }
   function prepare(objects, bpm) {
-    const sec = (t) => t / 64 * 60 / bpm;
+    const sec = typeof bpm === 'function' ? bpm : (t) => t / 64 * 60 / bpm;
     const data = objects.map((o) => (o.wall
       ? { wall: o.wall, t: sec(o.tick), src: o }
       : { hand: o.hand, t: sec(o.head.tick), x: o.head.x, y: o.head.y, nodes: o.nodes && o.nodes.map((n) => ({ t: sec(n.tick), x: n.x, y: n.y })), src: o }));
