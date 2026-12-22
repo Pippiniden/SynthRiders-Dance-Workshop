@@ -110,6 +110,7 @@
       <label class="f">1拍目の位置（秒） <input type="number" id="offset" min="0" step="0.001"></label>
       <button id="btnMeasure" title="曲を解析して、BPM に合う拍の位置を探します">曲から測る</button>
       <button id="btnHalf" title="1拍目の位置を半拍うしろへずらします。もう一度押すと元に戻ります">半拍ずらす</button>
+      <span id="timesNote" class="hint" hidden>途中でテンポが変わる曲なので、拍の位置は曲から1拍ずつ測ってあります。ここでは変えられません（譜面工房の「曲とテンポ」で直せます）。</span>
     </div>
     <p class="hint" style="margin:4px 0 0">BPM を変えると、ノーツは拍の上の位置を保ったまま時刻が変わります。1拍目の位置は、目盛りとパーツを入れる位置だけに効きます。目盛りが拍と拍のちょうど間に来ているときは「半拍ずらす」を押します。</p>
   </section>
@@ -180,6 +181,7 @@
 <script src="src/synth-reader.js"></script>
 <script src="src/layout.js"></script>
 <script src="src/audio-analysis.js"></script>
+<script src="src/tempo-map.js"></script>
 <script src="src/cover-art.js"></script>
 <script src="src/mannequin.js"></script>
 <script src="src/wall-view.js"></script>

@@ -143,6 +143,11 @@ function repeatOf(e){
   const at=l=>{if(!memo.has(l)){let s=0;for(let t=0;t+l<n;t++)s+=o[t]*o[t+l];memo.set(l,s/(n-l)/v)}return memo.get(l)};
   return lag=>{let b=-1;for(let l=Math.max(1,Math.floor(lag-1));l<=Math.ceil(lag+1)&&l<n*0.8;l++)b=Math.max(b,at(l));return b};
 }
+// How much a beat of P frames at this tempo is like the beat of the song (rep: repeatOf of its onsets).
+function tempoScore(rep,P,bpm){
+  let s=0;for(const [n,w] of [[1,0.15],[2,0.15],[4,0.35],[8,0.35]])for(const f of rep)s+=w*f(P*n)/3;
+  return s*Math.exp(-0.5*Math.pow(Math.log2(bpm/140)/0.9,2));
+}
 // The tempos the song may have, the most likely first: { bpm, phase (frames), score, half, unsure }.
 // The first guesses and their simple ratios are compared by how well the low, high and all onsets
 // repeat after 1, 2, 4 and 8 beats: a wrong tempo (2:3, 3:4) does not repeat after whole bars.
@@ -151,9 +156,8 @@ function detectTempo(A){
   const rep=['low','hi','full'].map(k=>repeatOf(A.env[k])),out=[];
   for(const c of roughTempos(A).slice(0,4))for(const k of [1,2,1/2,3/2,2/3,4/3,3/4]){
     const b=c.bpm*k;if(b<65||b>200||out.some(o=>Math.abs(o.bpm-b)/b<0.01))continue;
-    const r=refineBpm(A,b,0.006),P=60/r.bpm*A.fps;let s=0;
-    for(const [n,w] of [[1,0.15],[2,0.15],[4,0.35],[8,0.35]])for(const f of rep)s+=w*f(P*n)/3;
-    out.push({bpm:r.bpm,phase:r.phase,score:s*Math.exp(-0.5*Math.pow(Math.log2(r.bpm/140)/0.9,2))});
+    const r=refineBpm(A,b,0.006);
+    out.push({bpm:r.bpm,phase:r.phase,score:tempoScore(rep,60/r.bpm*A.fps,r.bpm)});
   }
   out.sort((a,b)=>b.score-a.score);
   return out.map(c=>Object.assign(c,settleHalf(A,c.bpm,c.phase)));
@@ -172,40 +176,219 @@ function lowOnBeat(A,bpm,phase){
 }
 // Whether the song's first sound falls on the beat: 1 = on it, -1 = between two beats. 0 (cannot
 // tell) when it fades in, or when the file starts in the middle of the music.
-function startOnBeat(A,bpm,phase){
+function firstSound(A){
   if(A.first===undefined){
     const s=soundRange(A,-32).start,i=Math.round((s-A.rmsT(0))*A.fps),top=(a,b)=>Math.max(-120,...A.rmsDb.subarray(Math.max(0,a),b));
     A.first=i>8&&top(i,i+7)-top(i-8,i-2)>=12?s+0.02:null;       // 0.02 s: heard a little before its peak
   }
-  return A.first==null?0:Math.cos(2*Math.PI*(A.first-phaseToSec(A,phase,bpm))*bpm/60);
+  return A.first;
 }
+function startOnBeat(A,bpm,phase){const f=firstSound(A);return f==null?0:Math.cos(2*Math.PI*(f-phaseToSec(A,phase,bpm))*bpm/60)}
 function halfOff(A,bpm,phase){const P=60*A.fps/bpm;return (phase+P/2)%P}
 // Moves the phase half a beat when the first sound and the low onsets say so. The first sound counts
 // most: in six songs checked by ear it was right every time, the low onsets alone in three of them.
 // half: moved; unsure: the two disagree or say little, so the user should listen.
+function halfSigns(low,start){
+  const sum=low+start,half=start?sum<0:low<-0.25;
+  return {half,low,start,unsure:start?Math.abs(sum)<0.5||(low*start<0&&Math.abs(low)>0.25):low>-0.5&&low<0.25};
+}
 function settleHalf(A,bpm,phase){
-  const low=lowOnBeat(A,bpm,phase),start=startOnBeat(A,bpm,phase),sum=low+start,half=start?sum<0:low<-0.25;
-  return {phase:half?halfOff(A,bpm,phase):phase,half,low,start,
-    unsure:start?Math.abs(sum)<0.5||(low*start<0&&Math.abs(low)>0.25):low>-0.5&&low<0.25};
+  const s=halfSigns(lowOnBeat(A,bpm,phase),startOnBeat(A,bpm,phase));
+  return Object.assign({phase:s.half?halfOff(A,bpm,phase):phase},s);
 }
 // The share of the song (0..1) that one steady tempo does not fit, 0 when it fits (one odd part, such
-// as a slowing end, is let pass). In parts of 20 s: a part does not fit when a tempo up to 5% away
+// as a slowing end, is let pass). In parts of 20 s: a part does not fit when a tempo up to a fifth away
 // finds clearly stronger beats there. Songs played by hand and songs that change tempo come out high.
 function tempoMisfit(A,bpm){
   const snd=soundRange(A,-32),L=Math.round(20*A.fps),end=Math.min(A.T,snd.end*A.fps);let n=0,bad=0;
   for(let a=Math.max(0,Math.round(snd.start*A.fps));a+L<=end;a+=L){
     const e=A.env.combS.subarray(a,a+L),own=combBest(e,A.fps,bpm).score;let best=own;
-    for(let k=-20;k<=20;k++)best=Math.max(best,combBest(e,A.fps,bpm*(1+k*0.0025)).score);
+    for(let k=-72;k<=88;k++)best=Math.max(best,combBest(e,A.fps,bpm*(1+k*0.0025)).score);
     n++;if(own<0.9*best)bad++}
   return bad>=2&&bad>=0.2*n?bad/n:0;
 }
-function estimateDownbeat(A,bpm,phase0){
-  const p=60/bpm,K=Math.floor((A.dur-phase0)/p),lo=[],ch=[];
+
+/* ---------- the beats of a song whose tempo changes ---------- */
+// Follows the beat one by one: each beat comes about as long after the last as that one did
+// (TRACK_STIFF: what a change costs; TRACK_JUMP: what a sudden new tempo costs, once), where the
+// onsets are strong. On the beat and half way to the next count alike: a chain that only looked for
+// the strongest onsets hopped between the beats and the off-beats when a new part began. Which of
+// the two is the beat is settled at the end for the whole song, as settleHalf() does. The tempo
+// stays within TRACK_RANGE of bpm.
+// Returns { times: [s, ...], half, unsure, sure }. sure (0..1): the share of the beats found again
+// when it starts from a tempo 7% lower and higher; in songs with a vague beat they come out apart.
+const TRACK_STIFF=1500,TRACK_JUMP=6,TRACK_RANGE=0.22,TRACK_UP=3;
+function trackOnce(x,f,bpm){
+  const P0=60*f/bpm,lo=Math.round(P0*(1-TRACK_RANGE)),m=Math.round(P0*(1+TRACK_RANGE))-lo+1,T=x.length;
+  const S=new Float32Array(T*m),B=new Int16Array(T*m).fill(-1),top=new Float32Array(T),topAt=new Int16Array(T);
+  const D=Math.max(3,Math.round(P0*0.05)),cost=Array.from({length:D+1},(_,d)=>TRACK_STIFF*Math.log(1+d/P0)**2);
+  for(let t=0;t<T;t++){
+    let best=-1e9,at=0;
+    for(let k=0;k<m;k++){
+      const P=lo+k,s=t-P,h=P>>1;let v=0,from=-1;
+      if(s>=0){
+        const r=s*m;v=-1e9;
+        for(let j=Math.max(0,k-D);j<=Math.min(m-1,k+D);j++){const c=S[r+j]-cost[Math.abs(j-k)];if(c>v){v=c;from=j}}
+        if(top[s]-TRACK_JUMP>v){v=top[s]-TRACK_JUMP;from=topAt[s]}
+      }
+      v+=t>=h?(x[t]+x[t-h])/2:x[t];
+      S[t*m+k]=v;B[t*m+k]=from;if(v>best){best=v;at=k}
+    }
+    top[t]=best;topAt[t]=at;
+  }
+  let t=0,k=0,v=-1e9;
+  for(let i=Math.max(0,T-lo-m);i<T;i++)if(top[i]>v){v=top[i];t=i;k=topAt[i]}
+  const beats=[];
+  for(;;){beats.push(t/f);const j=B[t*m+k];if(j<0)break;t-=lo+k;k=j}
+  beats.reverse();
+  // each beat on a line through the three before and after it: single onsets are early or late
+  return beats.map((_,i)=>{let s=0,sx=0,sy=0,sxx=0,sxy=0;
+    for(let j=Math.max(0,i-3);j<=Math.min(beats.length-1,i+3);j++){const g=1-Math.abs(j-i)/4,X=j-i,y=beats[j];s+=g;sx+=g*X;sy+=g*y;sxx+=g*X*X;sxy+=g*X*y}
+    const den=s*sxx-sx*sx;return den?(sy*sxx-sx*sxy)/den:beats[i]});
+}
+// Where the tempo changes, the chain can come out half a beat off: the beat before, the off-beat
+// after. The low, high and all onsets on the beat against those between the beats show it, since a
+// song keeps much the same mix of them on its beats: the sides are chosen beat by beat so that the
+// mix stays the same, and changing sides costs SIDE_STEADY where the tempo is steady (another part
+// of the song, not a slip) and SIDE_TURN where it changes. The beat at a change of sides is 1.5 long.
+// The low ones count SIDE_LOW times as much, as they tell the beat from the off-beat best.
+const SIDE_STEADY=60,SIDE_TURN=28,SIDE_CHANGE=0.015,SIDE_LOW=1.6;
+function keepSide(A,times){
+  const n=times.length-1,envs=[A.env.low,A.env.hi,A.env.combS];
+  const at=(env,t)=>{const f=(t-A.tc)*A.fps;let m=0;for(let j=Math.floor(f-3);j<=Math.ceil(f+3);j++)m=Math.max(m,env[j]||0);return m};
+  const d=envs.map((env,c)=>{const v=[];for(let i=0;i<n;i++)v.push(at(env,times[i])-at(env,(times[i]+times[i+1])/2));
+    const r=Math.sqrt(v.reduce((s,x)=>s+x*x,0)/n)||1;return v.map(x=>Math.max(-2,Math.min(2,x/r))*(c?1:SIDE_LOW))});
+  // the mix that tells the sides apart best: the main axis of the 8-beat means
+  const avg=d.map(v=>v.map((_,i)=>{let s=0,m=0;for(let j=Math.max(0,i-4);j<Math.min(n,i+4);j++){s+=v[j];m++}return s/m}));
+  let u=[1,1,1];
+  for(let r=0;r<30;r++){const w=[0,0,0];for(let i=0;i<n;i++){const p=u[0]*avg[0][i]+u[1]*avg[1][i]+u[2]*avg[2][i];for(let c=0;c<3;c++)w[c]+=p*avg[c][i]}
+    const l=Math.hypot(...w)||1;u=w.map(x=>x/l)}
+  let a=0,b=-1e9;const from=[];
+  for(let i=0;i<n;i++){
+    const e=u[0]*d[0][i]+u[1]*d[1][i]+u[2]*d[2][i],w=Math.min(8,i,n-i);
+    const turn=w>=4&&Math.abs(Math.log((times[i+w]-times[i])/(times[i]-times[i-w])))>SIDE_CHANGE,c=turn?SIDE_TURN:SIDE_STEADY;
+    if(i===0){b=-e;a=e;from.push([0,1]);continue}
+    const fa=b-c>a?1:0,fb=a-c>b?0:1,na=(fa?b-c:a)+e,nb=(fb?b:a-c)-e;from.push([fa,fb]);a=na;b=nb;
+  }
+  const side=new Uint8Array(n);let s=b>a?1:0;
+  for(let i=n-1;i>=0;i--){side[i]=s;s=from[i][s]}
+  if(side.every(x=>x===side[0]))return times;
+  const out=[];
+  for(let i=0;i<n;i++){const t=side[i]?(times[i]+times[i+1])/2:times[i];
+    if(!out.length||t-out[out.length-1]>0.75*(times[i+1]-times[i]))out.push(t)}
+  return out;
+}
+// The onsets against the 6 s around them (quiet parts count too), in steps of a third of a frame.
+function trackInput(A){
+  if(A.trackIn)return A.trackIn;
+  const e=A.env.combS,n=e.length,w=Math.round(3*A.fps),q=new Float64Array(n+1),c=new Float64Array(n+1),o=new Float32Array(n);
+  for(let i=0;i<n;i++){q[i+1]=q[i]+e[i]*e[i];c[i+1]=c[i]+e[i]}
+  const all=Math.sqrt(q[n]/n)||1;
+  for(let i=0;i<n;i++){const a=Math.max(0,i-w),b=Math.min(n,i+w+1),r=Math.sqrt((q[b]-q[a])/(b-a));o[i]=Math.min(4,(e[i]-(c[b]-c[a])/(b-a))/Math.max(r,0.25*all))}
+  const x=new Float32Array((n-1)*TRACK_UP+1);
+  for(let i=0;i<x.length;i++){const k=i/TRACK_UP|0,f=i/TRACK_UP-k;x[i]=o[k]*(1-f)+(o[k+1]||0)*f}
+  return A.trackIn=x;
+}
+function follow(A,bpm){return trackOnce(trackInput(A),A.fps*TRACK_UP,bpm).map(t=>t+A.tc)}
+// Which of the tempos to start following from, in a song whose tempo changes: there detectTempo()
+// can take a wrong one (2:3), as the song does not repeat after an even time. So each is followed,
+// and the onsets are compared again on the clock of the beats found. Tempos that lead to the same
+// beats score alike: the first of them stays, and so it does against its own double or half, which
+// detectTempo() has weighed already. Returns the candidates with that one first.
+const FOLLOW_TRY=6,FOLLOW_SAME=0.97;
+function pickFollowed(A,cands,snd){
+  const found=[],score=cands.slice(0,FOLLOW_TRY).map((c,ci)=>{
+    const t=follow(A,c.bpm).filter(x=>x>=snd.start-0.3&&x<=snd.end+0.3),n=t.length-1;
+    if(n<32)return -1;
+    const bpm=found[ci]=60*n/(t[n]-t[0]),N=Math.round(60/bpm*A.fps);
+    const rep=['low','hi','full'].map(k=>{const e=A.env[k],v=new Float32Array(n*N);
+      for(let i=0;i<n;i++)for(let j=0;j<N;j++){const x=(t[i]+(t[i+1]-t[i])*j/N-A.tc)*A.fps,a=Math.floor(x),f=x-a;v[i*N+j]=(e[a]||0)*(1-f)+(e[a+1]||0)*f}
+      return repeatOf(v)});
+    return tempoScore(rep,N,bpm)});
+  const top=Math.max(...score),i=score.findIndex(s=>s>=FOLLOW_SAME*top);
+  const octave=i>0&&Math.abs(Math.abs(Math.log2(found[i]/found[0]))-1)<0.06;
+  return top>0&&i>0&&!octave?[cands[i],...cands.filter((_,j)=>j!==i)]:cands;
+}
+// follow() stays within a fifth of one tempo, so where a song falls to half of it, it counts two beats
+// for one. There only half as many onsets come to a beat as in the rest of the song (its fullest
+// tenth). In blocks of 16 beats; to change over is dear, so that a short quiet part stays as it is.
+const THIN_BLOCK=16,THIN_TURN=1.5,THIN_BIAS=0.3,THIN_MIN=140;
+function thinBeats(A,times){
+  const e=A.env.combS,snd=soundRange(A,-32),B=THIN_BLOCK,bl=[];
+  let i0=0;while(i0<times.length&&times[i0]<snd.start-0.3)i0++;
+  for(let i=i0;i+B<times.length&&times[i+B]<=snd.end+0.3;i+=B){
+    const a=Math.max(1,Math.round((times[i]-A.tc)*A.fps)),b=Math.min(e.length-1,Math.round((times[i+B]-A.tc)*A.fps));let mean=0,n=0;
+    for(let j=a;j<b;j++)mean+=e[j];mean/=Math.max(1,b-a);
+    for(let j=a;j<b;j++)if(e[j]>1.8*mean&&e[j]>=e[j-1]&&e[j]>e[j+1])n++;
+    bl.push({i,bpm:60*B/(times[i+B]-times[i]),n:Math.max(0.2,n/B)})}
+  if(bl.length<4)return times;
+  const full=bl.map(b=>b.n).sort((x,y)=>x-y)[Math.floor(0.9*(bl.length-1))];
+  let a=0,b=0;const from=[];
+  bl.forEach((x,k)=>{const ca=Math.abs(Math.log(x.n/full)),cb=x.bpm<THIN_MIN?9:Math.abs(Math.log(2*x.n/full))+THIN_BIAS;
+    if(!k){a=ca;b=cb;from.push([0,1]);return}
+    const fa=b+THIN_TURN<a?1:0,fb=a+THIN_TURN<b?0:1,na=(fa?b+THIN_TURN:a)+ca,nb=(fb?b:a+THIN_TURN)+cb;from.push([fa,fb]);a=na;b=nb});
+  const thin=[];let s=b<a?1:0;for(let k=bl.length-1;k>=0;k--){thin[k]=s;s=from[k][s]}
+  if(!thin.includes(1))return times;
+  const at=t=>{const f=(t-A.tc)*A.fps;let m=0;for(let j=Math.floor(f-3);j<=Math.ceil(f+3);j++)m=Math.max(m,A.env.low[j]||0);return m};
+  const out=times.slice(0,i0);let end=i0;
+  for(let k=0;k<bl.length;k++){
+    if(!thin[k])continue;
+    const i=bl[k].i;out.push(...times.slice(end,i));
+    while(thin[k+1])k++;
+    end=k===bl.length-1?times.length:bl[k].i+B;
+    // every other beat: the side with the more low onsets
+    let v=keepSide(A,times.slice(i,end).filter((_,j)=>j%2===0)),d=0;
+    for(let j=0;j+1<v.length;j++)d+=at(v[j])-at((v[j]+v[j+1])/2);
+    if(d<0)v=halfBeats(v);
+    out.push(...v)}
+  out.push(...times.slice(end));
+  return out;
+}
+function trackBeats(A,bpm){
+  const go=b=>follow(A,b);
+  let times=go(bpm);
+  if(times.length<8)return null;
+  // found again from another tempo to start from (the off-beats count: they are settled below)
+  const again=b=>{const v=go(b);let j=0,m=0;
+    for(let i=0;i<times.length;i++){const t=times[i],p=(times[Math.min(i+1,times.length-1)]-times[Math.max(0,i-1)])/2;
+      while(j+1<v.length&&Math.abs(v[j+1]-t)<=Math.abs(v[j]-t))j++;
+      const d=Math.abs(v[j]-t);if(d<0.035||Math.abs(d-p/2)<0.035)m++}
+    return m/times.length};
+  const sure=Math.min(again(bpm*0.93),again(bpm*1.07));
+  times=keepSide(A,times);
+  // the beat or the off-beat: the low onsets and the first sound
+  const v=[[],[]],at=t=>{const f=(t-A.tc)*A.fps;let m=0;for(let j=Math.floor(f-3);j<=Math.ceil(f+3);j++)m=Math.max(m,A.env.low[j]||0);return m};
+  for(let i=1;i<times.length-2;i++){v[0].push(at(times[i]));v[1].push(at((times[i]+times[i+1])/2))}
+  const mu=a=>a.reduce((s,x)=>s+x,0)/a.length,a=mu(v[0]),b=mu(v[1]);
+  const low=(a-b)/(Math.sqrt((mu(v[0].map(x=>(x-a)**2))+mu(v[1].map(x=>(x-b)**2)))/2)||1),first=firstSound(A);
+  let start=0;
+  if(first!=null){let i=0;while(i+2<times.length&&times[i+1]<=first)i++;start=Math.cos(2*Math.PI*(first-times[i])/(times[i+1]-times[i]))}
+  const s=halfSigns(low,start);
+  if(s.half)times=halfBeats(times);
+  times=thinBeats(A,times);
+  // on to both ends of the file at the tempo there
+  const p0=(times[4]-times[0])/4,n1=times.length-1,p1=(times[n1]-times[n1-4])/4;
+  while(times[0]-p0>=0)times.unshift(times[0]-p0);
+  while(times[times.length-1]+p1<=A.dur)times.push(times[times.length-1]+p1);
+  return {times,half:s.half,unsure:s.unsure,sure};
+}
+// Beats half way between these.
+function halfBeats(times){return times.slice(0,-1).map((t,i)=>(t+times[i+1])/2)}
+
+// The beats from the first downbeat on, as the functions below take them: K beats, beat k starts at
+// at(k) and is len(k) long (s). k can be a half.
+function evenLine(A,bpm,offset){const p=60/bpm;return {K:Math.max(0,Math.floor((A.dur-offset)/p)),at:k=>offset+k*p,len:()=>p}}
+function timesLine(times){
+  const len=k=>{const i=Math.min(times.length-2,Math.floor(k));return times[i+1]-times[i]};
+  return {K:times.length-1,at:k=>{const i=Math.min(times.length-2,Math.floor(k));return times[i]+(k-i)*len(k)},len};
+}
+function estimateDownbeat(A,line){
+  const K=line.K,lo=[],ch=[];
   const chAt=(t0,t1)=>{const v=new Float64Array(12);const f0=Math.max(0,Math.ceil((t0*SR-N2/2)/H2)),f1=Math.min(A.T2,Math.ceil((t1*SR-N2/2)/H2));
     for(let f=f0;f<Math.max(f1,f0+1)&&f<A.T2;f++)for(let b=0;b<12;b++)v[b]+=A.chroma[f*12+b];let n=0;for(let b=0;b<12;b++)n+=v[b]*v[b];n=Math.sqrt(n)||1;for(let b=0;b<12;b++)v[b]/=n;return v};
   let prevC=null;
-  for(let k=0;k<K;k++){const t=phase0+k*p;const fi=Math.round((t-A.tc)*A.fps);lo.push(fi>=0&&fi<A.T?A.env.lowS[fi]:0);
-    const c=chAt(t,t+p);let d=0;if(prevC){let s=0;for(let b=0;b<12;b++)s+=c[b]*prevC[b];d=1-s}ch.push(d);prevC=c}
+  for(let k=0;k<K;k++){const t=line.at(k);const fi=Math.round((t-A.tc)*A.fps);lo.push(fi>=0&&fi<A.T?A.env.lowS[fi]:0);
+    const c=chAt(t,t+line.len(k));let d=0;if(prevC){let s=0;for(let b=0;b<12;b++)s+=c[b]*prevC[b];d=1-s}ch.push(d);prevC=c}
   const z=a=>{const n=a.length||1,mu=a.reduce((s,v)=>s+v,0)/n,sd=Math.sqrt(a.reduce((s,v)=>s+(v-mu)*(v-mu),0)/n)||1;return a.map(v=>(v-mu)/sd)};
   const zl=z(lo),zc=z(ch),sc=[0,0,0,0];
   for(let k=0;k<K;k++)sc[k%4]+=zl[k]+zc[k];
@@ -221,11 +404,11 @@ function soundRange(A,rel){
   for(let i=A.T-1;i>=4;i--){let ok=true;for(let j=0;j<5;j++)if(A.rmsDb[i-j]<thr){ok=false;break}if(ok){e=i;break}}
   return {thr,start:A.rmsT(s),end:A.rmsT(e)};
 }
-function beatFeatures(A,bpm,offset,snd){
-  const p=60/bpm,K=Math.max(0,Math.floor((A.dur-offset)/p));
+function beatFeatures(A,line,snd){
+  const K=line.K;
   const loud=new Float32Array(K),onset=new Float32Array(K),silent=new Uint8Array(K),ch=new Float32Array(K*12),tb=new Float32Array(K*12);
   for(let k=0;k<K;k++){
-    const t0=offset+k*p,t1=t0+p;
+    const p=line.len(k),t0=line.at(k),t1=t0+p;
     const f0=Math.max(0,Math.ceil((t0*SR-N1/2)/H1)),f1=Math.min(A.T,Math.ceil((t1*SR-N1/2)/H1));
     let pw=0,mx=-200,on=0,n=0;
     for(let f=f0;f<f1;f++){pw+=Math.pow(10,A.rmsDb[f]/10);if(A.rmsDb[f]>mx)mx=A.rmsDb[f];on+=A.env.full[f];n++}
@@ -298,11 +481,11 @@ function barEdges(F){
 // 0 .. 1 (1 = the song's strong ones, its 95th percentile): low (up to 150 Hz: kick, bass) and
 // hi (2-8 kHz: snare, hi-hat). The onsets are the ones the tempo is found with. A sound counts
 // when it starts within 50 ms of the half beat (less at high tempo); silent beats have none.
-function soundAccents(A,bpm,offset,F){
-  const p=60/bpm,n=F.K*2,w=Math.min(0.05,p/8);
+function soundAccents(A,line,F){
+  const n=F.K*2;
   const at=env=>{const v=new Float32Array(n);
     for(let i=0;i<n;i++){if(F.silent[i>>1])continue;
-      const f=(offset+i*p/2-A.tc)*A.fps,r=w*A.fps;
+      const f=(line.at(i/2)-A.tc)*A.fps,r=Math.min(0.05,line.len(i/2)/8)*A.fps;
       for(let j=Math.max(0,Math.ceil(f-r));j<=Math.min(A.T-1,Math.floor(f+r));j++)if(env[j]>v[i])v[i]=env[j]}
     const s=Array.from(v).filter((_,i)=>!F.silent[i>>1]).sort((a,b)=>a-b),top=s[Math.floor(s.length*0.95)]||0;
     for(let i=0;i<n;i++)v[i]=top>1e-6?Math.min(1,v[i]/top):0;
@@ -316,10 +499,10 @@ function soundAccents(A,bpm,offset,F){
 // 4 beats (a half beat is just a short note). Not unless it is STOP_BAR quieter than the same
 // place in the bar before: a gap in every bar is the groove.
 const STOP_DB=8,STOP_BACK=5,STOP_BAR=6,STOP_MIN=2,STOP_MAX=8;
-function soundStops(A,bpm,offset,F){
-  const p=60/bpm,n=F.K*2,stop=new Uint8Array(n),pw=new Float64Array(n),edge=Math.min(0.03,p/10);
+function soundStops(A,line,F){
+  const n=F.K*2,stop=new Uint8Array(n),pw=new Float64Array(n);
   for(let i=0;i<n;i++){
-    const t=offset+i*p/2,f0=Math.max(0,Math.ceil(((t+edge)*SR-N1/2)/H1)),f1=Math.min(A.T,Math.ceil(((t+p/2-edge)*SR-N1/2)/H1));
+    const p=line.len(i/2),t=line.at(i/2),edge=Math.min(0.03,p/10),f0=Math.max(0,Math.ceil(((t+edge)*SR-N1/2)/H1)),f1=Math.min(A.T,Math.ceil(((t+p/2-edge)*SR-N1/2)/H1));
     let s=0,m=0;for(let f=f0;f<f1;f++){s+=Math.pow(10,A.rmsDb[f]/10);m++}
     pw[i]=m?s/m:0;
   }
@@ -342,26 +525,38 @@ async function analyzeFile(arrayBuf, progress = () => {}) {
   const x = await resampleMono(buffer);
   const A = await analyze(x, progress);
   progress(0.92);
-  const candidates = detectTempo(A);
+  let candidates = detectTempo(A);
   const snd = soundRange(A, -32);
+  if (candidates.length > 1 && tempoMisfit(A, candidates[0].bpm)) candidates = pickFollowed(A, candidates, snd);
   progress(1);
   return { buffer, A, candidates, snd };
 }
 // Beat grid for a tempo: the first downbeat (s), per-beat features, repeats and, per bar line,
 // how clearly the song changes there (edges), the low / high sounds per half beat (accents)
 // and where the sound drops out (stops).
-function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null) {
+// With beats (the times of trackBeats) they are the beats, and the grid has their times from the
+// first downbeat on; bpm is then only the map file's.
+function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null, beats = null) {
   const p = 60 / bpm;
   const phase0 = phaseToSec(A, phaseFrames, bpm);
-  const downbeat = db == null ? estimateDownbeat(A, bpm, phase0) : db;
-  let offset = phase0 + downbeat * p + nudgeMs / 1000;
-  while (offset < 0) offset += 4 * p;
-  const F = beatFeatures(A, bpm, offset, snd);
+  const downbeat = db == null ? estimateDownbeat(A, beats ? timesLine(beats) : evenLine(A, bpm, phase0)) : db;
+  let offset, times = null, line, endBeat;
+  if (beats) {
+    times = beats.slice(downbeat).map((t) => t + nudgeMs / 1000);
+    while (times[0] < 0) times.splice(0, 4);
+    offset = times[0]; line = timesLine(times);
+    endBeat = 0; while (endBeat + 1 < line.K && times[endBeat + 1] <= snd.end) endBeat++;
+  } else {
+    offset = phase0 + downbeat * p + nudgeMs / 1000;
+    while (offset < 0) offset += 4 * p;
+    line = evenLine(A, bpm, offset);
+    endBeat = Math.min(line.K - 1, Math.floor((snd.end - offset) / p));
+  }
+  const F = beatFeatures(A, line, snd);
   const LG = computeLag(F, 0.7, 8);
-  const endBeat = Math.min(F.K - 1, Math.floor((snd.end - offset) / p));
-  return { bpm, offset, downbeat, F, LG, endBeat, edges: barEdges(F), accents: soundAccents(A, bpm, offset, F), stops: soundStops(A, bpm, offset, F) };
+  return { bpm, offset, times, downbeat, F, LG, endBeat, edges: barEdges(F), accents: soundAccents(A, line, F), stops: soundStops(A, line, F) };
 }
 // beat phase for a tempo typed by hand: { phase (in analysis frames), half, unsure }
 function phaseFor(A, bpm) { return settleHalf(A, bpm, combBest(A.env.combS, A.fps, bpm, 0.1).phase); }
-root.SongAnalysis = { analyzeFile, beatGrid, soundRange, detectTempo, roughTempos, refineBpm, phaseToSec, phaseFor, halfOff, tempoMisfit, SR };
+root.SongAnalysis = { analyzeFile, beatGrid, soundRange, detectTempo, roughTempos, refineBpm, phaseToSec, phaseFor, halfOff, tempoMisfit, trackBeats, pickFollowed, halfBeats, SR };
 })(typeof self !== 'undefined' ? self : this);
