@@ -70,6 +70,11 @@
   const shape = (points, pivot, interp = 'smooth') => ({ kind: 'rail', interp, points, pivot });
   const rail = (points, interp = 'smooth') => ({ kind: 'rail', interp, points });
   const notes = (points) => ({ kind: 'notes', points });
+  // a closed curve around [cx, cy] as a shape: f(u) = [dx, dy] for u 0..1 (tilted circle, tall eight)
+  const loop = (cx, cy, beats, steps, f) => shape(Array.from({ length: steps + 1 }, (_, i) => {
+    const [x, y] = f(i / steps); return [r3(beats * i / steps), r3(cx + x), r3(cy + y)];
+  }), [cx, cy]);
+  const TURN = 2 * Math.PI, DIAG = Math.SQRT1_2;
   // a path with sharp corners, as one straight rail per side: every corner is a new
   // rail head, so the player sees where to turn (one long linear rail was hard to read)
   const corners = (points, pivot) => points.slice(1).map((p, i) => shape([points[i], p], pivot, 'linear'));
@@ -583,6 +588,58 @@
     { id: 'jd_side_arc_up', group: 'trace', set: 'jdc', name: '両手そろえて横を下から上へ', source: 'dancegame', beats: 4, level: 2, energy: 'mid',
       desc: '両手を合わせたまま、腰の前から右の外側を通って頭の上まで大きな弧（黄色のレール、2拍）。',
       B: rail([[0, 0.3, -0.7], [0.75, 0.95, -0.1], [1.5, 0.8, 0.5], [2, 0.4, 0.95]]) },
+
+    // set 'angle': moves of the dictionary danced at another angle, chosen on the ideas page
+    // (ideas.html). Not played on Quest yet.
+    { id: 'low_punch', set: 'angle', group: 'hit', name: '左右交互に斜め下へ突き出す', source: 'cheer', beats: 4, level: 2, energy: 'mid',
+      desc: '片手を斜め下へ突き出す間、反対の手は胸の前に引く。1拍ごとに入れ替える。',
+      R: notes([[0, 0.25, 0.05], [1, 0.8, -0.6], [2, 0.25, 0.05], [3, 0.8, -0.6]]),
+      L: notes([[0, -0.8, -0.6], [1, -0.25, 0.05], [2, -0.8, -0.6], [3, -0.25, 0.05]]) },
+    { id: 'fan_punch', set: 'angle', group: 'hit', name: '角度を上げながら交互に突き出す', source: 'cheer', beats: 4, level: 2, energy: 'high',
+      desc: '右を真横、左を真横、右を斜め上、左を斜め上。使わない手は胸の前へ引く。',
+      R: notes([[0, 0.95, 0.2], [1, 0.25, 0.0], [2, 0.75, 0.82], [3, 0.25, 0.0]]),
+      L: notes([[0, -0.25, 0.0], [1, -0.95, 0.2], [2, -0.25, 0.0], [3, -0.75, 0.82]]) },
+    { id: 'diag_open', set: 'angle', group: 'hit', name: '斜め一直線に押し出す', source: 'parapara', beats: 4, level: 2, energy: 'high',
+      desc: '胸の前から、右手は斜め上・左手は斜め下へ同時に押し出す。胸へ戻して、逆の斜めへ。',
+      R: notes([[0, 0.25, 0.05], [1, 0.75, 0.82], [2, 0.25, 0.05], [3, 0.72, -0.65]]),
+      L: notes([[0, -0.25, 0.05], [1, -0.72, -0.65], [2, -0.25, 0.05], [3, -0.75, 0.82]]) },
+    { id: 'cross_low_v', set: 'angle', group: 'hit', name: '低く交差してVに開く', source: 'parapara', beats: 2, level: 1, energy: 'high',
+      desc: '腰の前で手首を交差し、次の拍で両手を斜め上へ大きく開く。',
+      R: notes([[0, -0.15, -0.55], [1, 0.75, 0.82]]), L: 'mirror' },
+    { id: 'side_down', set: 'angle', group: 'hit', name: '両手をそろえて斜め下へ', source: 'cheer', beats: 4, level: 2, energy: 'high',
+      desc: '肩の上から、両手をそろえて右下へ突き下ろす。肩へ戻して、左下へ。',
+      R: notes([[0, 0.3, 0.45], [1, 0.88, -0.45], [2, 0.3, 0.45], [3, -0.2, -0.7]]),
+      L: notes([[0, -0.3, 0.45], [1, 0.2, -0.7], [2, -0.3, 0.45], [3, -0.88, -0.45]]) },
+    { id: 'propeller', set: 'angle', group: 'hit', name: 'プロペラ', source: 'simai', beats: 4, level: 2, energy: 'mid',
+      desc: '両腕を横一直線に開き、一直線のまま45度ずつ縦まで回して、1つ戻す。',
+      R: notes([[0, 0.95, 0.15], [1, 0.72, -0.62], [2, 0.3, -0.95], [3, 0.72, -0.62]]),
+      L: notes([[0, -0.95, 0.15], [1, -0.72, 0.8], [2, -0.3, 0.98], [3, -0.72, 0.8]]) },
+    { id: 'side_triangle', set: 'angle', group: 'hit', name: '横向きの三角', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+      desc: '片手で真下 → 真横 → 真上 → 真下と、横に尖った三角の角を1拍ずつ叩く。',
+      R: notes([[0, 0.32, -0.85], [1, 0.95, 0.1], [2, 0.35, 0.95], [3, 0.32, -0.85]]) },
+    { id: 'cross_fall', set: 'angle', group: 'trace', name: '反対側から斜め下へ', source: 'parapara', beats: 2, level: 1, energy: 'mid',
+      desc: '右手を左の胸の前から右斜め下へ、1拍で払う（レール、終わりにノーツ）。左手は休み。',
+      R: rail([[0, -0.4, 0.05], [1, 0.8, -0.62]], 'linear') },
+    { id: 'diag_sway', set: 'angle', group: 'trace', name: '両手をそろえて斜めに振る', source: 'parapara', beats: 2, level: 2, energy: 'mid',
+      desc: '両手をそろえて左下から右上へ、1拍で振り上げる。次は右下から左上へ。後ろの手は胸の高さまで。',
+      R: rail([[0, 0.1, -0.7], [0.5, 0.6, -0.2], [1, 0.88, 0.5]]),
+      L: rail([[0, -0.6, -0.7], [0.5, -0.15, -0.45], [1, 0.2, -0.05]]) },
+    { id: 'tilt_circle', set: 'angle', group: 'circle', name: '斜めに倒した両腕回し', source: 'parapara', beats: 2, level: 2, energy: 'mid',
+      desc: '腰の前から斜め上へ長く伸びる円を、両腕で描く。内側を上がって外側を下りる。',
+      R: loop(0.55, -0.02, 2, 12, (u) => { const a = 0.5 * -Math.cos(TURN * u), b = 0.26 * Math.sin(TURN * u); return [DIAG * (a - b), DIAG * (a + b)]; }),
+      L: 'mirror' },
+    { id: 'side_start_circle', set: 'angle', group: 'circle', name: '横から始める両腕回し', source: 'parapara', beats: 2, level: 2, energy: 'mid',
+      desc: '腕を横に開いた所から、下 → 内側 → 上と回って横へ戻る。拍の頭がTの形になる。',
+      R: loop(0.58, 0.05, 2, 8, (u) => [0.38 * Math.cos(TURN * u), -0.38 * Math.sin(TURN * u)]),
+      L: 'mirror' },
+    { id: 'tall_eight', set: 'angle', group: 'circle', name: '縦の8の字', source: 'popping', beats: 4, level: 3, energy: 'mid',
+      desc: '両手で縦長の8の字を3拍で1回描く。上の輪、下の輪の順。4拍目は止める。',
+      R: loop(0.6, 0.0, 3, 16, (u) => { const a = TURN * u; return [0.55 * Math.sin(a) * Math.cos(a), 0.45 * Math.sin(a)]; }),
+      L: 'mirror' },
+    // set 'combo': only danced inside a combination (see combos), not picked on its own
+    { id: 'growing_pendulum', set: 'combo', group: 'trace', name: '大きくなる振り子', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+      desc: '両手を合わせたまま、低く小さく右へ振り、戻りは大きく左上まで振り上げる（黄色のレール）。',
+      B: [rail([[0, -0.4, -0.4], [0.5, 0, -0.62], [1, 0.4, -0.4]]), rail([[1, 0.4, -0.4], [2, -0.1, -0.68], [3, -0.85, 0.4]])] },
   ];
 
   // ---- movement qualities ---------------------------------------------------
@@ -624,12 +681,26 @@
     jd_robot: ['percussive'], jd_pump_hold: ['suspended'],
     jd_two_circles: ['swinging'], jd_flat_round: ['swinging'], jd_low_swing: ['swinging'], jd_circle_down_up: ['swinging'],
     jd_side_arc_up: ['sustained'],
+    low_punch: ['percussive'],
+    fan_punch: ['percussive'],
+    diag_open: ['percussive'],
+    cross_low_v: ['percussive'],
+    side_down: ['percussive', 'collapse'],
+    propeller: ['percussive'],
+    side_triangle: ['percussive'],
+    cross_fall: ['swinging', 'collapse'],
+    diag_sway: ['swinging'],
+    tilt_circle: ['swinging'],
+    side_start_circle: ['swinging'],
+    tall_eight: ['sustained', 'swinging'],
+    growing_pendulum: ['swinging'],
   };
   for (const m of moves) m.quality = QUALITY[m.id] || [];
 
-  // sets kept out of the main tool (preview and trial maps only).
+  // sets the composer never picks on their own (preview and trial maps only; 'combo': inside a
+  // combination only).
   // 'jdc' = not implemented yet: the parts of trial 14 (see docs/dictionary.md)
-  const PREVIEW_ONLY_SETS = new Set(['candidate', 'jdc']);
+  const PREVIEW_ONLY_SETS = new Set(['candidate', 'jdc', 'combo']);
   const NOT_IMPLEMENTED_SETS = new Set(['jdc']);
   const notImplemented = (m) => NOT_IMPLEMENTED_SETS.has(m.set);
   const previewOnly = (m) => PREVIEW_ONLY_SETS.has(m.set);
@@ -676,6 +747,39 @@
       steps: [{ move: 'sway_both' }, { move: 'sway_both', mirror: true }, { move: 'point_diag' }, { move: 'point_diag', mirror: true }] },
     { id: 'waack_set', name: 'ワック', level: 4, energy: 'high',
       steps: [{ move: 'waack_alt' }, { move: 'waack_alt' }, { move: 'pull_down' }, { move: 'push_up' }] },
+  ];
+
+  // ---- combinations (8 counts) ----------------------------------------------
+  // Chosen on the ideas page. Unlike the example phrases above, the composer dances these whole
+  // as a phrase (COMBO_CHANCE in src/composer.js), as they are or mirrored.
+  const combos = [
+    { id: 'rising_punch', name: '下から上へ突き上がる', level: 2, energy: 'high',
+      desc: '斜め下 → 真横 → 斜め上と、突き出す角度を8カウントかけて上げる。サビ前の盛り上げに。',
+      steps: [{ move: 'low_punch', mirror: true }, { move: 'fan_punch' }] },
+    { id: 'one_one_both', name: '右、左、両手', level: 1, energy: 'high',
+      desc: '片手のYを右、左と見せてから、両手で大きく開いて突き下ろす。',
+      steps: [{ move: 'y_up' }, { move: 'y_up', mirror: true }, { move: 'cross_low_v' }, { move: 'punch_down' }] },
+    { id: 'sway_clap', name: '斜めに揺れて手拍子', level: 2, energy: 'mid',
+      desc: '斜めの振りを右、左。開いて手拍子し、下のVで決める。',
+      steps: [{ move: 'diag_sway' }, { move: 'diag_sway', mirror: true }, { move: 'clap_open' }, { pose: 'low_v', prep: true, beats: 2 }] },
+    { id: 'eight_diag', name: '8の字から斜めの一直線', level: 3, energy: 'mid',
+      desc: 'なめらかな縦の8の字のあと、鋭い斜めの押し出しで締める。前半と後半で質を変える。',
+      steps: [{ move: 'tall_eight' }, { move: 'diag_open' }] },
+    { id: 'quiet_flow', name: '流して払う', level: 1, energy: 'low',
+      desc: '横へゆっくり流し、右、左と斜め下へ払う。静かな所に。',
+      steps: [{ move: 'flow_side' }, { move: 'cross_fall' }, { move: 'cross_fall', mirror: true }] },
+    { id: 'corners', name: '三角から対角へ', level: 2, energy: 'mid',
+      desc: '右手で横向きの三角を刻み、左手が対角を大きく指す。片手ずつで組んだ8カウント。',
+      steps: [{ move: 'side_triangle' }, { move: 'point_opposite', mirror: true }] },
+    { id: 'both_hands', name: '両手をそろえた8カウント', level: 2, energy: 'mid',
+      desc: '小さく、大きくと振ってから、右上、左上へ投げる。黄色のノーツだけで組む。',
+      steps: [{ move: 'growing_pendulum' }, { move: 'throw_diag' }] },
+    { id: 'drop_rise', name: 'しゃがんで立ち上がる', level: 2, energy: 'high',
+      desc: '突き下ろした勢いでしゃがみ（壁）、下で両手を合わせて真上まで振り上げる。',
+      steps: [{ move: 'punch_down' }, { body: 'squat' }, { move: 'low_join_rise' }, { rest: 1 }] },
+    { id: 'lean_reach', name: '傾いて遠くへ', level: 2, energy: 'high',
+      desc: '反対側から斜め上へ振り上げながら体を右、左へ傾け（壁）、斜めの一直線で締める。',
+      steps: [{ move: 'cross_rise', lean: 'right' }, { move: 'cross_rise', mirror: true, lean: 'left' }, { move: 'diag_open' }] },
   ];
 
   // ---- expansion ----------------------------------------------------------
@@ -911,7 +1015,7 @@
 
   global.DanceDictionary = {
     version: 2,
-    poses, moves, groups, body, bodyIndex, phrases,
+    poses, moves, groups, body, bodyIndex, phrases, combos,
     poseIndex, moveIndex,
     resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid, gridY, gridX, SHOULDER_LINE, SHOULDER_X,
     DEFAULT_SCALE, previewOnly, notImplemented, QUALITIES,

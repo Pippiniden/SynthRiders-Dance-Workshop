@@ -411,7 +411,7 @@
     const answer = $('#insAnswer').checked;
     for (const grp of D.groups) {
       add(grp.name, D.moves.filter((m) => m.group === grp.id).map((m) => ({
-        id: m.id, name: m.name, extra: (oneHand(m.id) ? ' ✋' : '') + (D.notImplemented(m) ? '（未実装）' : D.previewOnly(m) ? '（試作）' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
+        id: m.id, name: m.name, extra: (oneHand(m.id) ? ' ✋' : '') + (D.notImplemented(m) ? '（未実装）' : m.set === 'combo' ? '（コンビ用）' : D.previewOnly(m) ? '（試作）' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
         desc: m.desc + (oneHand(m.id) ? '\n✋ 片手だけの動き' : ''), counts: () => m.beats * (answer ? 2 : 1),
         step: () => {
           const mirror = $('#insMirror').checked;
@@ -419,6 +419,12 @@
         },
       })));
     }
+    // a combination goes in as its parts, one after another
+    const LEAN_FLIP = { right: 'left', left: 'right' };
+    add('コンビネーション', D.combos.map((c) => ({
+      id: c.id, name: c.name, len: '8カウント', desc: c.desc, counts: () => 8,
+      step: () => ($('#insMirror').checked ? c.steps.map((st) => (st.rest ? st : { ...st, mirror: !st.mirror || undefined, ...(st.lean ? { lean: LEAN_FLIP[st.lean] } : {}) })) : c.steps),
+    })));
     add('ポーズ', D.poses.map((p) => ({
       id: p.id, name: p.name, len: '1カウント', desc: p.desc, counts: () => ($('#insPrep').checked && p.prep ? 2 : 1),
       step: () => {
@@ -459,10 +465,12 @@
     let tick = Math.max(0, insertAt());
     const t0 = tick, add = [];
     for (const step of list) {
+      if (step.rest) { tick += step.rest * k * TPB; continue; }
       const it = { id: newId(), type: 'part', tick, k, step: JSON.parse(JSON.stringify(step)) };
       add.push(it); tick += partTicks(it);
     }
-    edit(() => { dd().items.push(...add); ed.sel = add[add.length - 1].id; });
+    // ending on a rest: nothing stays selected, so the next one goes in after the rest
+    edit(() => { dd().items.push(...add); ed.sel = list[list.length - 1].rest ? null : add[add.length - 1].id; });
     P.cursor = secOf(tick);
     keepInView(t0, tick);
     drawAll();
@@ -759,7 +767,9 @@
     if (!ed.project) return;
     const c = compute(ed.diff), it = ed.sel && findItem(ed.sel);
     const marked = it ? new Set(c.objects.filter((o) => c.owner.get(o) === it)) : null;
-    V.draw(view, c.view, { T: songTime(), limits: ed.project.limits, eye: ed.project.eye, mannequin: $('#mannequin').checked, colors: COLORS(), marked });
+    const p = ed.project, b = (songTime() - p.offset) * p.bpm / 60;
+    const groove = $('#groove').checked ? window.DanceMannequin.grooveAt(b, { bpm: p.bpm, from: 0 }) : null;
+    V.draw(view, c.view, { T: songTime(), groove, limits: ed.project.limits, eye: ed.project.eye, mannequin: $('#mannequin').checked, colors: COLORS(), marked });
   }
   function drawStats() {
     const c = compute(ed.diff);
@@ -794,7 +804,7 @@
     seek(secOf(t) - 0.3);
   });
   function drawAll() { if (!ed.project) return; drawTimeline(); drawOverview(); drawFront(); drawStats(); $('#clock').textContent = mmss(songTime()); }
-  $('#mannequin').addEventListener('change', drawFront);
+  for (const id of ['mannequin', 'groove']) $('#' + id).addEventListener('change', drawFront);
   window.addEventListener('resize', drawAll);
 
   function keepInView(t0, t1) {

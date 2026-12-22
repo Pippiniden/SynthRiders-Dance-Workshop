@@ -10,7 +10,9 @@
  *           lag[bars] (0 = new, n = same as n bars earlier), endBeat,
  *           loud[beats] (dB, optional: for opts.quietDb),
  *           edges[bars + 1] (0..1, optional: how clearly the song changes at each bar line,
- *           for opts.heads and opts.steady) }
+ *           for opts.heads and opts.steady),
+ *           low, hi [beats * 2] (0..1, optional: how strongly a low / high sound starts at
+ *           every half beat; not used for composing yet, DanceMeasure looks at them) }
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -122,6 +124,10 @@
   // poses rising from low to high in its second half, then a count of nothing before the
   // loud part starts (EDM's build-up and the gap before the drop).
   const BUILD_CHANCE = 0.8;
+  // A combination of the dictionary (D.combos, 8 counts put together by hand) danced whole as a
+  // phrase, per level, where one fits: not in the first phrase, a link, a build-up, the chorus
+  // hook or the second half of a pair. freq.combo scales it (5 = this, 0 = never).
+  const COMBO_CHANCE = [0.25, 0.3, 0.3];
   // The chorus hook (the first loud phrase, repeated where loud parts start) is picked to be
   // easy to remember: hits more often and always a set at the end (K-pop's point choreography).
   const HOOK_HIT = 1.5;
@@ -285,7 +291,8 @@
     const cap = Math.max(1, Math.min(4, +opts.maxLevel || LEVEL_CAP[difficulty] || 2));
     // freq: how often each kind of move comes, 0..10 (5 = as tuned; 0 = never)
     //   hit / circle / trace: the move groups, yellow: moves with both-hands notes, walls: steps
-    const freq = Object.assign({ hit: 5, circle: 5, trace: 5, yellow: 5, walls: 5, onehand: 5 }, opts.freq || {});
+    //   combo: whole phrases danced as a combination (COMBO_CHANCE)
+    const freq = Object.assign({ hit: 5, circle: 5, trace: 5, yellow: 5, walls: 5, onehand: 5, combo: 5 }, opts.freq || {});
     // the share of one-hand moves (each answered by the other hand): 5 keeps HAND_TARGET, 10
     // doubles it (the other kinds share what is left), 0 leaves them out
     const oneK = freq.onehand / 5;
@@ -844,6 +851,57 @@
       }
       return { steps, prev, stepped: stepped && steps.some((st) => st.body), build: build && fragged };
     }
+    // A combination for a phrase starting at at0, or null: one whose moves are all in use and
+    // within the level, that suits the strength, that the hands can get to from where they are
+    // and that keeps the rules inside at this speed. Returns { id, name, steps } (not sized).
+    const comboUsed = {};
+    const LEAN_FLIP = { right: 'left', left: 'right' };
+    const flipCombo = (steps) => steps.map((st) => (st.rest ? st : Object.assign({}, st, { mirror: !st.mirror }, st.lean ? { lean: LEAN_FLIP[st.lean] } : {})));
+    const comboFit = new Map();
+    function pickCombo(level, at0, prev, tail) {
+      if (phraseRest || freq.combo <= 0 || rng() >= Math.min(0.9, COMBO_CHANCE[level] * freq.combo / 5)) return null;
+      const S = stretchOf(level), Z = (genre.size || SIZE_BY_LEVEL)[level];
+      const wallsIn = opts.walls && wallsK > 0 && canStep && difficulty !== 'Easy';
+      const usable = (c) => c.level <= cap && c.steps.every((st) => {
+        if (st.body || st.lean) { if (!wallsIn) return false; }
+        if (!st.move) return true;
+        const m = D.moveIndex[st.move];
+        return !off.has(m.id) && !EXCLUDE.has(m.id) && m.level <= cap && freqOf(m) > 0 && (oneK > 0 || info(m.id, false).hands !== 'one');
+      });
+      const good = [];
+      for (const c of D.combos) {
+        if (!usable(c)) continue;
+        for (const mirror of [false, true]) {
+          const steps = mirror ? flipCombo(c.steps) : c.steps, key = `${c.id}${mirror ? '~' : ''}${S}/${Z}`;
+          if (!comboFit.has(key)) {
+            const m = L.measure(D.expandPhrase({ steps: steps.map((st) => sized(st, S, Z)) }), scale, danceBpm);
+            comboFit.set(key, !m.head && !m.gap && !m.eye && m.vmax <= maxHandSpeed);
+          }
+          if (!comboFit.get(key)) continue;
+          let p = prev, tl = tail, at = at0, ok = true, first = null;
+          for (const raw of steps) {
+            const st = sized(raw, S, Z);
+            if (st.rest) { at += st.rest; tl = []; continue; }
+            const ends = trimmedEnds(D.expandPhrase({ steps: [st] })), tr = p && check(p, tl, st, ends, at);
+            // the joins inside were chosen by hand (a small move between two parts is fine)
+            if (tr && (first ? tr.sameSpot || tr.fast : !tr.ok)) { ok = false; break; }
+            if (!first) first = { flow: flow(prev, ends, true) };
+            p = mergeLast(p, lastOf(ends, at));
+            if (!st.move) p = asHit(p);
+            tl = extend(tl, st); at += beatsOf(st);
+          }
+          if (ok) good.push({ c, steps, flow: first.flow });
+        }
+      }
+      const g = wpick(rng, good, ({ c, flow: f }) => {
+        const ms = c.steps.filter((st) => st.move).map((st) => D.moveIndex[st.move]);
+        const w = ms.reduce((n, m) => n + freqOf(m) * genreWeight(genre, m), 0) / ms.length;
+        return (ENERGY_FIT[level][c.energy] || 1) * w * Math.exp(0.5 * f) / (1 + 2 * (comboUsed[c.id] || 0));
+      });
+      if (!g) return null;
+      comboUsed[g.c.id] = (comboUsed[g.c.id] || 0) + 1; stats.combos++;
+      return { id: g.c.id, name: g.c.name, steps: g.steps };
+    }
     // a set pose must keep clear of the head (it is held at the end of a phrase)
     const kimeCache = new Map();
     // prep: hit from its start (the move from the start to the pose within the hand speed)
@@ -898,8 +956,9 @@
     // kime: phrases ending on a set; pairs: phrases keeping the first half of the one before;
     // hooks: loud parts opening with the first loud phrase
     // frag: phrases whose second half is one-count poses; build: build-ups before a loud part
+    // combos: phrases danced as a combination
     // silenced: steps that fell on silence and became rests (see silenceCut)
-    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0, lopsided: 0, answered: 0 };
+    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0, lopsided: 0, answered: 0, combos: 0 };
     let prev = null, tail = [], sinceWall = 99, started = false, danced = 0;   // no walls in the first two phrases
     let canStep = false;                          // a step unit may go in the next phrase
     const wallsK = freq.walls / 5;
@@ -1003,10 +1062,15 @@
           // a link: moves only (or the build-up), no set at its end
           if (slot.short) { role.len = units; role.kime = 0; role.hook = false; }
           canStep = danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
+          const combo = started && !slot.short && !ph.pairOf && !role.build && !role.hook ? pickCombo(slot.level, at0, prev, tail) : null;
+          if (combo) {
+            prefix = combo.steps; ph.combo = combo.id; ph.comboName = combo.name;
+            for (const st of prefix) if (st.move) used[st.move] = (used[st.move] || 0) + 1;
+          }
           const built = buildPhrase(slot.level, at0, prev, tail, prefix, presized, role);
           ph.steps = built.steps;
           if (built.build) ph.build = true;
-          if (built.stepped) ph.wall = true;
+          if (built.stepped || built.steps.some((st) => st.body || st.lean)) ph.wall = true;
           if (!hook && !slot.short && slot.level === 2 && !ph.wall) hook = ph;
         }
         // silence inside the phrase: those steps become rests (a copy keeps the full steps of
@@ -1014,7 +1078,7 @@
         const sc = silenceCut(ph.steps, at0);
         if (sc.cut) {
           ph.full = ph.steps; ph.steps = sc.steps; ph.silenced = sc.cut; stats.silenced += sc.cut;
-          ph.wall = ph.steps.some((st) => st.body);
+          ph.wall = ph.steps.some((st) => st.body || st.lean);
         }
       }
       if (slot.level >= 0 && ph.steps.every((st) => st.rest)) {
@@ -1164,9 +1228,9 @@
       if (!opts.walls || chance <= 0) return;
       const { out } = flatten();
       const lastAt = out.length ? out[out.length - 1].at : 0;
-      // the walls there already, in units: body steps (step units and wall phrases)
+      // the walls there already, in units: body steps (step units, wall phrases) and the leans of combinations
       const walls = [];
-      for (const e of out) if (e.st.body) walls.push(e.at);
+      for (const e of out) if (e.st.body || e.st.lean) walls.push(e.at);
       const gap = LEAN_GAP * LEN / PHRASE;            // counts -> units
       const near = (at) => walls.some((w) => Math.abs(w - at) < gap);
       for (const e of out) {

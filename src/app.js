@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DanceDictionary, W = window.SynthWriter, L = window.DanceLayout;
-  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView;
+  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView, M = window.DanceMeasure;
   const $ = (s) => document.querySelector(s);
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -17,7 +17,8 @@
     tempo: { bpm: 120, phase: 0, nudge: 0, db: 'auto' },
     grid: null,            // SongAnalysis.beatGrid result
     seed: 1,
-    results: {},           // difficulty -> { scale, notes, comp, objects, problems }
+    results: {},           // difficulty -> { scale, notes, comp, objects, problems, dance }
+    before: {},            // difficulty -> the measures (dance) of the map before this one
     tab: null,
     edits: {},             // difficulty -> parts swapped by hand: [{ start, si, steps, all }]
     open: null,            // the step whose swap list is shown: { pi, si }
@@ -30,7 +31,7 @@
     spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`, eye: (v) => `${v} cm`, shoulderY: (v) => `${v > 0 ? '+' : ''}${v} cm`,
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
     f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
-    f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'), f_onehand: (v) => (+v ? v : '出さない'),
+    f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'), f_onehand: (v) => (+v ? v : '出さない'), f_combo: (v) => (+v ? v : '出さない'),
     silence: (v) => `最大から ${-v} dB 下`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
@@ -165,7 +166,7 @@
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
     quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
     heads: $('#heads').value, steady: $('#steady').checked,
-    freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value },
+    freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value, combo: +$('#f_combo').value },
     answer: +$('#answer').value / 100, kime: +$('#kime').value, finale: $('#finale').checked,
     genre: $('#genre').value,
     exclude: [...state.off],
@@ -426,7 +427,7 @@
   async function build() {
     if (!state.grid) return;
     const v = ++version, st = settings(), g = state.grid;
-    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat, edges: g.edges };
+    const song = { bpm: g.bpm, firstBeat: g.offset, beats: g.F.K, energy: g.F.energy, loud: g.F.loud, silent: g.F.silent, lag: g.LG.lag, endBeat: g.endBeat, edges: g.edges, low: g.accents.low, hi: g.accents.hi };
     const phaseTick = Math.round(g.offset * g.bpm / 60 * W.TICKS_PER_BEAT);
     const results = {};
     for (const diff of st.diffs) {
@@ -444,9 +445,16 @@
         if (pi >= 0 && comp.swap(pi, e.si, e.steps, e.all)) kept.push(e);
       }
       state.edits[diff] = kept;
-      results[diff] = finish({ scale, base: pl.notes, comp, phaseTick });
+      results[diff] = finish({ scale, base: pl.notes, comp, phaseTick, song });
     }
     if (v !== version) return;
+    // the measures of the map before, to compare with (only of the same song and beats)
+    for (const d of Object.keys(results)) {
+      const old = state.results[d];
+      if (!old) continue;
+      if (old.song.energy !== song.energy) delete state.before[d];
+      else if (JSON.stringify(old.dance) !== JSON.stringify(results[d].dance)) state.before[d] = old.dance;
+    }
     state.results = results;
     if (!results[state.tab]) state.tab = st.diffs[0] || null;
     setStatus(st.diffs.length ? '譜面ができました。' : '難易度を1つ以上選んでください。');
@@ -459,6 +467,7 @@
     r.notes = r.base.slice();
     if (r.objects.pulled) r.notes.push(`上限の外に出るノーツ ${r.objects.pulled} 個を、体の中心へ寄せました（斜めの上限、肩から届く範囲、両手を反対に伸ばすところ）`);
     r.problems = L.checkWalls(r.objects);
+    r.dance = M.measure({ objects: r.objects, phrases: r.comp.phrases, danceStep: r.comp.danceStep, phaseTick: r.phaseTick, song: r.song });
     return r;
   }
 
@@ -627,6 +636,12 @@
         f.title = `次のフレーズの頭を曲の区切りに合わせるための、${ph.beats * k}拍の短いフレーズです`;
         cell.prepend(f);
       }
+      if (ph.comboName) {
+        const f = document.createElement('span');
+        f.className = 'part'; f.textContent = `コンビ：${ph.comboName}`;
+        f.title = '組んである8カウントの振りを、そのまま使ったフレーズです';
+        cell.prepend(f);
+      }
       if (ph.build) {
         const f = document.createElement('span');
         f.className = 'part'; f.textContent = '↑盛り上げ';
@@ -690,9 +705,36 @@
       b.addEventListener('click', () => { state.edits[state.tab] = []; state.open = null; build(); });
       li.className = 'note'; li.appendChild(b); warns.appendChild(li);
     }
+    renderRuler(r.dance, state.before[state.tab]);
     renderCounts(r);
     prepareView(r);
     drawStrip(); drawView();
+  }
+
+  // ---- the measures of the dance (docs/dance-system.md) ------------------------------
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const sound = (v) => (v ? `強い所 ${pct(v.strong)}・弱い所 ${pct(v.weak)}` : null);
+  const RULER = [
+    ['リズムのそろい方', '4拍ごとのリズムが、直前の4拍と同じ割合。高いほど規則的で、高すぎると単調', (m) => m.rhythm && m.rhythm.same != null && `${pct(m.rhythm.same)}（リズムの型 ${m.rhythm.kinds} 種類、一番多い型が ${pct(m.rhythm.top)}）`],
+    ['手の速さ', '静か・普通・盛り上がりの、片手が1秒に動く距離', (m) => m.speed.some((v) => v != null) && m.speed.map((v) => (v == null ? '—' : Math.round(v))).join('・') + ' cm'],
+    ['盛り上がりの差', '盛り上がりの手の速さが、普通の何倍か。1倍に近いと強弱が感じにくい', (m) => m.contrast != null && `${m.contrast.toFixed(2)} 倍`],
+    ['速さの変化', '1つのフレーズの中で、拍ごとの手の速さがどれだけ変わるか。0% はずっと同じ速さ', (m) => m.change != null && pct(m.change)],
+    ['左右のゆれ', '両手の真ん中が、4拍で左右にゆれる幅（片側）。自由に踊る人の胴は4拍で左右にゆれる', (m) => m.sway != null && `${m.sway.toFixed(1)} cm`],
+    ['低い音との合い方', 'キックやベースが強い所と弱い所で、ノーツがある割合。差が大きいほど音に合わせている', (m) => sound(m.low)],
+    ['高い音との合い方', 'スネアやハイハットが強い所と弱い所で、ノーツがある割合', (m) => sound(m.hi)],
+  ];
+  function renderRuler(now, before) {
+    const box = $('#ruler'); box.innerHTML = '';
+    for (const [name, hint, show] of RULER) {
+      const tr = document.createElement('tr'), th = document.createElement('th'), small = document.createElement('small');
+      th.scope = 'row'; th.textContent = name; small.textContent = hint; th.appendChild(small); tr.appendChild(th);
+      for (const m of [now, before]) {
+        const td = document.createElement('td');
+        td.textContent = (m && show(m)) || '—'; if (m !== now) td.className = 'before';
+        tr.appendChild(td);
+      }
+      box.appendChild(tr);
+    }
   }
 
   // ---- section strip and front view --------------------------------------------------
@@ -719,7 +761,7 @@
     const t = songTime();
     g.fillStyle = cssVar('--accent'); g.fillRect(x(t) - 1, 0, 2, h);
   }
-  $('#mannequin').addEventListener('change', () => drawView());
+  for (const id of ['mannequin', 'groove']) $('#' + id).addEventListener('change', () => drawView());
   // press or drag along the strip to move through the song
   const stripSeek = (e) => {
     const rect = strip.getBoundingClientRect();
@@ -729,12 +771,19 @@
   strip.addEventListener('pointermove', (e) => { if (state.an && strip.hasPointerCapture(e.pointerId)) stripSeek(e); });
 
   // the front view (src/front-view.js)
-  let viewData = null;
-  function prepareView(r) { viewData = V.prepare(r.objects, state.grid.bpm); }
+  let viewData = null, groove = null;
+  // how much the mannequin moves with the beat: more where the song is loud, less in walls and rests
+  const GROOVE = [0.6, 1, 1.4];
+  function prepareView(r) {
+    viewData = V.prepare(r.objects, state.grid.bpm);
+    groove = { bpm: state.grid.bpm, from: 0, to: state.grid.endBeat,
+      sizes: r.comp.phrases.map((ph) => [ph.start, ph.kind === 'rest' || ph.kind === 'wall' ? 0.6 : GROOVE[ph.level] || 1]) };
+  }
   function drawView() {
     const st = settings();
     V.draw(view, viewData, {
       T: songTime(), limits: st.limits, eye: st.eye !== EYE_DEFAULT ? st.eye : null, mannequin: $('#mannequin').checked,
+      groove: groove && $('#groove').checked ? window.DanceMannequin.grooveAt((songTime() - state.grid.offset) * state.grid.bpm / 60, groove) : null,
       colors: { R: cssVar('--right'), L: cssVar('--left'), B: cssVar('--both'), wall: cssVar('--wall') },
     });
   }

@@ -108,6 +108,12 @@
   #warns button { padding: 1px 10px; font-size: 13px; margin-left: 6px; }
   .msgs li.warn { color: var(--warn); }
   .stats { font-size: 13px; color: var(--muted); }
+  .ruler { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+  .ruler th, .ruler td { text-align: left; vertical-align: top; padding: 5px 10px 5px 0; border-top: 1px solid var(--line); }
+  .ruler thead th { position: static; background: none; border-top: 0; color: var(--muted); font-weight: 500; font-size: 12px; }
+  .ruler tbody th { font-weight: 600; position: static; background: none; }
+  .ruler tbody th small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .ruler td { font-variant-numeric: tabular-nums; } .ruler td.before { color: var(--muted); }
   h3.sub { margin: 14px 0 6px; font-size: 14px; }
   h3.sub:first-of-type { margin-top: 0; }
   .diffs { max-height: none; overflow-x: auto; margin-bottom: 4px; }
@@ -160,7 +166,7 @@
 <body>
 <header class="top">
   <h1>ダンス譜面工房</h1>
-  <nav><a href="moves.html">フリエディタ</a><a href="editor.html">譜面エディタ</a></nav>
+  <nav><a href="ideas.html">フリの候補</a><a href="moves.html">フリエディタ</a><a href="editor.html">譜面エディタ</a></nav>
   <span id="status" class="hint" role="status"></span>
   <span class="row" id="actions" style="gap:6px" hidden>
     <label class="chip" title="別の曲を選びます。曲のファイルを画面に落としても変えられます" tabindex="0" id="btnFile">曲を変える</label>
@@ -183,7 +189,7 @@
     <div class="tabs" id="tabs"></div>
     <div class="viewbox">
       <canvas id="view" width="640" height="640" aria-label="正面から見た譜面"></canvas>
-      <div class="viewkey"><span><span style="color:var(--right)">●</span> 右手</span><span><span style="color:#6aa5ff">●</span> 左手</span><span><span style="color:var(--both)">●</span> 両手</span><label title="腕が届かない所は赤い点線になります"><input type="checkbox" id="mannequin" checked>マネキン</label></div>
+      <div class="viewkey"><span><span style="color:var(--right)">●</span> 右手</span><span><span style="color:#6aa5ff">●</span> 左手</span><span><span style="color:var(--both)">●</span> 両手</span><label title="腕が届かない所は赤い点線になります"><input type="checkbox" id="mannequin" checked>マネキン</label><label style="margin-left:0" title="拍ごとに体がはずみ、4拍で左右にゆれます。手の位置は変わりません"><input type="checkbox" id="groove" checked>ノリ</label></div>
     </div>
     <div class="player">
       <button id="btnPlay" class="primary" title="Space">再生</button>
@@ -217,6 +223,10 @@
       <div class="table"><table><thead><tr><th>時刻</th><th title="押すと、強さとくり返しを変えられます">区間</th><th>動き（押すと入れ替え）</th></tr></thead><tbody id="rows"></tbody></table></div>
       <p id="stats" class="stats" style="margin:8px 0 0"></p>
       <details class="help"><summary>この譜面について</summary><ul id="msgs" class="msgs"></ul></details>
+      <details class="help" id="rulerBox"><summary>譜面の物差し（踊りの特徴を数字で見る）</summary>
+        <p class="hint">同じ曲の譜面どうしを比べるための数字です。<b>大きいほど良い、という点数ではありません。</b>「別のパターンにする」を押すか設定を変えると、ひとつ前の譜面の数字が右に残ります。</p>
+        <table class="ruler"><thead><tr><th>見る所</th><th>今</th><th>ひとつ前</th></tr></thead><tbody id="ruler"></tbody></table>
+      </details>
     </section>
 
     <section id="tempoSec" role="tabpanel" hidden>
@@ -271,6 +281,7 @@
       <label class="field"><span class="top">黄色ノーツ（両手を合わせる） <output id="f_yellowOut"></output></span><input type="range" id="f_yellow" min="0" max="10" step="1" value="5"></label>
       <label class="field"><span class="top">ステップ（壁） <output id="f_wallsOut"></output></span><input type="range" id="f_walls" min="0" max="10" step="1" value="5"></label>
       <label class="field" title="片手だけの動き（片手Y・肩から降ろすなど）の出やすさ"><span class="top">片手の動き <output id="f_onehandOut"></output></span><input type="range" id="f_onehand" min="0" max="10" step="1" value="5"></label>
+      <label class="field" title="組んである8カウントの振り（右、左、両手／しゃがんで立ち上がるなど）を、フレーズまるごと使う割合"><span class="top">コンビネーション <output id="f_comboOut"></output></span><input type="range" id="f_combo" min="0" max="10" step="1" value="5"></label>
     </div>
     <p class="hint">出やすさを 0〜10 で。5 が今までどおり、0 にするとその種類は出ません。片手の動きは 10 で約2倍になります。</p>
     <div class="row" style="margin-top:6px"><label class="chip"><input type="checkbox" id="walls" checked>壁（ステップ）を入れる（Normal 以上）</label></div>
@@ -369,6 +380,7 @@
 <script src="src/synth-writer.js"></script>
 <script src="src/layout.js"></script>
 <script src="src/composer.js"></script>
+<script src="src/dance-measure.js"></script>
 <script src="src/calibration.js"></script>
 <script src="src/audio-analysis.js"></script>
 <script src="src/cover-art.js"></script>

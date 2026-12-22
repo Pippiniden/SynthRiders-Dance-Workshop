@@ -85,6 +85,35 @@
     return mix(rest, b, 1 - (next.t0 - T) / IN);
   }
 
+  /*
+   * The groove (docs/dance-system.md, N1): what the body does with the beat, whatever the hands
+   * do. People moving freely to music bounce up and down once a beat and sway from side to side
+   * once in four (Toiviainen & Carlson 2022). The knees bend on the beat, the "down" of street
+   * dance: the way of keeping time that stays easy when the music is fast.
+   * beat: from a downbeat (can be a fraction). opts: { bpm, sizes: [[from beat, size], ...] in
+   * rising order (1 = normal; default 1 everywhere), from, to (beats; still outside them) }
+   * Returns { x, y, nod } in cm: the weight to a side, the body down (y <= 0), the head
+   * further down, a little after the body.
+   */
+  const BOUNCE = 4, SWING = 4, NOD = 1.2, NOD_LATE = 0.08;
+  const HALF_FROM = 150;            // BPM: faster than this the body keeps every second beat
+  function grooveAt(beat, opts) {
+    const o = opts || {}, slow = o.bpm > HALF_FROM ? 2 : 1, b = beat / slow;
+    let size = 1;
+    if (o.sizes && o.sizes.length) {
+      let i = 0;
+      while (i < o.sizes.length - 1 && o.sizes[i + 1][0] <= beat) i++;
+      const before = i ? o.sizes[i - 1][1] : o.sizes[0][1];
+      size = before + (o.sizes[i][1] - before) * ease(beat - o.sizes[i][0]);     // over a beat, not at once
+    }
+    if (o.from != null) size *= ease(beat - o.from + 1);
+    if (o.to != null) size *= ease(o.to + 1 - beat);
+    const down = (t) => Math.pow((1 + Math.cos(2 * Math.PI * t)) / 2, 1.3);      // 1 on the beat, 0 between
+    return { x: SWING * size * Math.cos(Math.PI * b / 2), y: -BOUNCE * size * down(b), nod: -NOD * size * down(b - NOD_LATE) };
+  }
+  // where a hand rests (restOf), going along with the body
+  const restWith = (rest, gv) => (gv ? [rest[0] + cm(gv.x), rest[1] + cm(gv.y)] : rest);
+
   // ---- drawing ------------------------------------------------------------------
   // The body and the arms are drawn whole on a layer, then laid over at one opacity, so the
   // joints do not show darker where the strokes overlap.
@@ -103,56 +132,142 @@
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = alpha; g.drawImage(layer, 0, 0); g.restore();
   }
 
+  // ---- the body as drawn ----------------------------------------------------------
+  // An adult of about 176 cm, 7.5 heads tall. All cm. `shoulder` (from the reach limits) is the
+  // center of the reach circle: up to 30 cm from the body center and a 77 cm arm, because the
+  // shoulder blade and the body go along with a reaching arm. Drawn as it is, that made the
+  // shoulders much too wide. So the joints are drawn where a body has them, and a far reach is
+  // made up as a body does: the shoulder goes along, the hand opens out, and only what is still
+  // missing stretches the arm.
+  const SHOULDER = 18.5, UPPER_CM = 31, FORE_CM = 27, PALM = 7, FINGERS = 15;
+  const GIRDLE = 7;                 // how far a shoulder goes along with its arm
+  const SWAY = 0.08, SWAY_MAX = 6;  // the upper body goes a little to where the hands are
+  const HIP = [8.6, -54], ANKLE = [13, -132], THIGH = 39.5;
+  const HEAD_UP = [22, 25.5];       // the middle of the head above the shoulders, least and most
+  // the right half of the back, top to bottom: [x, y from the shoulders, share of the lean]
+  const BACK = [[5.2, 15, 1.1], [5.6, 10, 1.05], [9.5, 7.2, 1], ['shoulder', 5.6, 1], ['shoulder', -3, 1], [17, -12, 0.9],
+    [15.6, -22, 0.75], [13.8, -33, 0.55], [15.4, -43, 0.4], [17.6, -53, 0.3], [16.6, -61, 0.3], [8, -64, 0.3], [0, -64, 0.3]];
+
+  // the elbow (cm) between the shoulder s and the wrist t, in front of the body as arm() has it
+  function elbowOf(s, t, up, fore, side) {
+    const len = up + fore, dx = t[0] - s[0], dy = t[1] - s[1], d = Math.min(Math.hypot(dx, dy), len);
+    const D = Math.max(Math.abs(up - fore) + 0.1, Math.min(len, Math.hypot(d, DEPTH * len))), z = Math.sqrt(Math.max(0, D * D - d * d));
+    const u = [dx / D, dy / D, z / D], along = (up * up - fore * fore + D * D) / (2 * D), out = Math.sqrt(Math.max(0, up * up - along * along));
+    const p = [POLE[0] * side, POLE[1], POLE[2]], pu = dot(p, u);
+    const n = [p[0] - pu * u[0], p[1] - pu * u[1], p[2] - pu * u[2]], nl = Math.hypot(n[0], n[1], n[2]) || 1;
+    return [s[0] + u[0] * along + n[0] / nl * out, s[1] + u[1] * along + n[1] / nl * out];
+  }
+
+  // an arm as drawn, from the standing shoulder s to the hand h (cm): { s, elbow, wrist, tip }
+  function drawnArm(s, h, side) {
+    const reach = UPPER_CM + FORE_CM + FINGERS;
+    const d0 = Math.hypot(h[0] - s[0], h[1] - s[1]) || 1e-6;
+    // the shoulder goes along when the arm is nearly straight; up more than down
+    const go = GIRDLE * ease((d0 - 0.65 * reach) / (0.4 * reach)), uy = (h[1] - s[1]) / d0;
+    const j = [s[0] + (h[0] - s[0]) / d0 * go * 0.8, s[1] + uy * go * (uy > 0 ? 1 : 0.3)];
+    const d = Math.hypot(h[0] - j[0], h[1] - j[1]);
+    const open = ease((d / reach - 0.7) / 0.3), palm = PALM + (FINGERS - PALM) * open;   // the palm on the note, or the fingertips
+    // the hand goes on from the forearm; seen from its end (the arm pointing forward) it is short
+    const e0 = elbowOf(j, h, UPPER_CM, FORE_CM + PALM, side), fx = h[0] - e0[0], fy = h[1] - e0[1], fl = Math.hypot(fx, fy) || 1e-6;
+    const f = Math.max(0.45, Math.min(1, fl / FORE_CM)), dir = [fx / fl, fy / fl];
+    const wrist = [h[0] - dir[0] * palm * f, h[1] - dir[1] * palm * f];
+    const k = Math.max(1, Math.hypot(wrist[0] - j[0], wrist[1] - j[1]) / (UPPER_CM + FORE_CM));
+    return { s: j, elbow: elbowOf(j, wrist, UPPER_CM * k, FORE_CM * k, side), wrist, tip: [wrist[0] + dir[0] * FINGERS * f, wrist[1] + dir[1] * FINGERS * f], dir };
+  }
+
   /*
    * o: { px, py: grid -> canvas, U: canvas px per grid unit, shoulder: { x, y, r } (right),
    *      eye: eye height, hands: { R: [x, y] | null, L: ... } (null: the arm hangs down),
    *      colors: { body, R, L, warn }, alpha: { body, arms } (optional),
    *      lean: { x, y } (optional): the shoulders off their standing place, as they are when the
-   *      body gets past a wall (DanceWallView.bodyAt); the feet stay }
+   *      body gets past a wall (DanceWallView.bodyAt); the feet stay,
+   *      groove: grooveAt() (optional). It only moves the drawn body: the hands stay on the
+   *      notes and what can be reached is judged without it }
    * Returns { R: over, L: over }: how far each hand was asked to go beyond reach (grid units).
    */
   function draw(g, o) {
     const { px, py, U, shoulder: sh } = o;
-    const w = (c) => c / GRID_CM * U;       // cm -> canvas px
     const al = Object.assign({ body: 0.18, arms: 0.45 }, o.alpha || {});
-    const line = (lg, a, b, width) => { lg.lineWidth = w(width); lg.beginPath(); lg.moveTo(px(a[0]), py(a[1])); lg.lineTo(px(b[0]), py(b[1])); lg.stroke(); };
-    const dotAt = (lg, p, r) => { lg.beginPath(); lg.arc(px(p[0]), py(p[1]), w(r), 0, Math.PI * 2); lg.fill(); };
+    // cm around the body center -> canvas
+    const w = (c) => cm(c) * U, X = (c) => px(cm(c)), Y = (c) => py(cm(c));
+    const sy = sh.y * GRID_CM, lx0 = o.lean ? o.lean.x * GRID_CM : 0, ly0 = o.lean ? o.lean.y * GRID_CM : 0;
+    // the groove gives way while the body gets past a wall
+    const calm = o.groove ? Math.max(0, 1 - Math.hypot(lx0, ly0) / 12) : 0;
+    const gx = calm ? o.groove.x * calm : 0, ly = ly0 + (calm ? o.groove.y * calm : 0), nod = calm ? o.groove.nod * calm : 0;
+    // a limb: a chain of circles [x, y, r] joined by their outside lines
+    const limb = (lg, pts) => pts.forEach(([x, y, r], i) => {
+      lg.beginPath(); lg.arc(X(x), Y(y), w(r), 0, Math.PI * 2); lg.fill();
+      if (!i) return;
+      const [x0, y0, r0] = pts[i - 1], d = Math.hypot(x - x0, y - y0);
+      if (d <= Math.abs(r - r0)) return;
+      const a = Math.atan2(y - y0, x - x0), t = Math.acos((r0 - r) / d);
+      lg.beginPath();
+      [[x0, y0, r0, t], [x, y, r, t], [x, y, r, -t], [x0, y0, r0, -t]].forEach(([cx, cy, q, s], n) => lg[n ? 'lineTo' : 'moveTo'](X(cx + q * Math.cos(a + s)), Y(cy + q * Math.sin(a + s))));
+      lg.closePath(); lg.fill();
+    });
+    const mid = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
 
-    // body: legs, torso, neck, head
+    // where the hands are: the reach (and what is beyond it) as the limits have it
+    const over = { R: 0, L: 0 }, misses = [], want = {};
+    for (const [h, k] of [['R', 1], ['L', -1]]) {
+      if (!o.hands[h]) continue;
+      const a = arm([sh.x * k + cm(lx0), sh.y + cm(ly0)], o.hands[h], sh.r, k);
+      want[h] = [a.hand[0] * GRID_CM, a.hand[1] * GRID_CM];
+      if (a.over > OVER * sh.r) { over[h] = a.over; misses.push([a.hand, o.hands[h]]); }
+    }
+    const sway = ((want.R ? want.R[0] - lx0 : 0) + (want.L ? want.L[0] - lx0 : 0)) / 2 * SWAY;
+    const lx = lx0 + Math.max(-SWAY_MAX, Math.min(SWAY_MAX, sway));
+    const arms = {};
+    for (const [h, k] of [['R', 1], ['L', -1]]) {
+      const s = [SHOULDER * k + lx + gx, sy + ly];
+      arms[h] = drawnArm(s, want[h] || [s[0] + 7 * k, s[1] - 64], k);
+    }
+
+    // body: legs, back, neck, head
     let lg = layerFor(g);
     lg.strokeStyle = lg.fillStyle = o.colors.body;
-    const lx = o.lean ? o.lean.x : 0, ly = o.lean ? o.lean.y : 0;
-    const sx = sh.x, sy = sh.y, foot = sy - cm(140), hx = lx * 0.3, hipY = sy - cm(52) + ly * 0.85;
-    // the legs bend by what the hips go down: the knees go out
+    const hx = lx * 0.3 + gx, foot = sy + ANKLE[1];
     for (const k of [1, -1]) {
-      const hip = [sx * 0.45 * k + hx, hipY], ft = [sx * 0.5 * k, foot];
-      if (ly > -cm(2)) { line(lg, hip, ft, 15); continue; }
-      const knee = [(hip[0] + ft[0]) / 2 + k * Math.sqrt(-ly) * cm(26), (hipY + foot) / 2];
-      line(lg, hip, knee, 15); line(lg, knee, ft, 14);
+      const hip = [HIP[0] * k + hx, sy + HIP[1] + ly * 0.85], an = [ANKLE[0] * k, foot], d = Math.hypot(hip[0] - an[0], hip[1] - an[1]);
+      // the legs bend by what the hips go down: the knees go out (and forward, not seen here)
+      // (half as much out for the groove: a small dip bends them mostly forward)
+      const bend = (len) => Math.sqrt(Math.max(0, THIGH * THIGH - len * len / 4));
+      const still = bend(Math.hypot(hip[0] - gx - an[0], sy + HIP[1] + ly0 * 0.85 - an[1]));
+      const kn = mid(hip, an, 0.5); kn[0] += k * (0.7 * still + 0.35 * (bend(d) - still));
+      const calf = mid(kn, an, 0.3);
+      limb(lg, [[...hip, 8.3], [...mid(hip, kn, 0.3), 8.1], [...kn, 5.5], [calf[0] + 0.6 * k, calf[1], 5.7], [...an, 3.5], [an[0] + 2.2 * k, an[1] - 5, 3.8], [an[0] + 5 * k, an[1] - 5.6, 3]]);
     }
-    // [width, height from the shoulders, how much of the lean]
-    const torso = [[1, cm(2), 1], [0.75, -cm(30), 0.6], [0.7, -cm(45), 0.4], [0.8, -cm(55), 0.3]];
-    const ty = (dy, f) => sy + dy + ly * (0.85 + 0.15 * f);
+    const side = (k) => BACK.map(([x, y, f]) => (x === 'shoulder'
+      ? [arms[k > 0 ? 'R' : 'L'].s[0], arms[k > 0 ? 'R' : 'L'].s[1] + y]
+      : [x * k + lx * f + gx, sy + y + ly * (0.85 + 0.15 * Math.min(1, f))]));
+    const out = side(1).concat(side(-1).reverse()), n = out.length;
     lg.beginPath();
-    torso.forEach(([fx, dy, f], i) => (i ? lg.lineTo(px(sx * fx + lx * f), py(ty(dy, f))) : lg.moveTo(px(sx * fx + lx * f), py(ty(dy, f)))));
-    for (let i = torso.length - 1; i >= 0; i--) { const [fx, dy, f] = torso[i]; lg.lineTo(px(-sx * fx + lx * f), py(ty(dy, f))); }
+    for (let i = 0; i <= n; i++) {       // smooth through the middles of the outline's sides
+      const p = out[i % n], m = mid(p, out[(i + 1) % n], 0.5);
+      if (i) lg.quadraticCurveTo(X(p[0]), Y(p[1]), X(m[0]), Y(m[1])); else lg.moveTo(X(m[0]), Y(m[1]));
+    }
     lg.closePath(); lg.fill();
-    for (const k of [1, -1]) dotAt(lg, [sx * k + lx, sy + ly], 6);
-    const headY = Math.max(o.eye + cm(2), sy + cm(22)) + ly, headX = lx * 1.25;
-    line(lg, [lx, sy + ly], [headX, headY - cm(8)], 11);
-    lg.beginPath(); lg.ellipse(px(headX), py(headY), w(8.5), w(11.5), 0, 0, Math.PI * 2); lg.fill();
+    const headY = Math.max(sy + HEAD_UP[0], Math.min(sy + HEAD_UP[1], o.eye * GRID_CM)) + ly + nod, headX = lx * 1.2 + gx;
+    limb(lg, [[lx * 1.05 + gx, sy + ly + 6, 6], [headX, headY - 7, 5.2]]);
+    // the head from behind: round above, narrower at the jaw, 23 cm high, with the ears
+    lg.beginPath(); lg.moveTo(X(headX), Y(headY + 11.5));
+    for (const k of [1, -1]) {
+      const c = (a, b, d, e, x, y) => lg.bezierCurveTo(X(headX + a * k), Y(headY + b), X(headX + d * k), Y(headY + e), X(headX + x * k), Y(headY + y));
+      if (k > 0) { c(5, 11.5, 7.8, 8, 7.8, 2.5); c(7.8, -4, 5.5, -11.5, 0, -11.5); }
+      else { c(5.5, -11.5, 7.8, -4, 7.8, 2.5); c(7.8, 8, 5, 11.5, 0, 11.5); }
+    }
+    lg.closePath(); lg.fill();
+    for (const k of [1, -1]) { lg.beginPath(); lg.ellipse(X(headX + 7.8 * k), Y(headY - 0.5), w(1.3), w(3), 0, 0, Math.PI * 2); lg.fill(); }
     lay(g, al.body);
 
     // arms
     lg = layerFor(g);
-    const over = { R: 0, L: 0 }, misses = [];
     for (const [h, k] of [['R', 1], ['L', -1]]) {
-      const s = [sx * k + lx, sy + ly], want = o.hands[h] || [sx * k * 1.05 + lx, sy + ly - 0.97 * sh.r];
-      const a = arm(s, want, sh.r, k);
+      const { s, elbow, wrist, tip, dir } = arms[h], bulge = mid(elbow, wrist, 0.25), palm = mid(wrist, tip, 0.45);
       lg.strokeStyle = lg.fillStyle = o.colors[h];
-      line(lg, s, a.elbow, 10); line(lg, a.elbow, a.hand, 8);
-      dotAt(lg, a.elbow, 5); dotAt(lg, a.hand, 6);
-      if (a.over > OVER * sh.r) { over[h] = a.over; misses.push([a.hand, want]); }
+      limb(lg, [[...s, 6.2], [...mid(s, elbow, 0.45), 5.2], [...elbow, 4.1], [...bulge, 4.3], [...wrist, 2.7], [...palm, 4], [...tip, 2]]);
+      const thumb = [dir[1] * k, -dir[0] * k].map((v) => -v);      // on the inner side of a raised hand
+      limb(lg, [[...mid(wrist, tip, 0.2), 2], [palm[0] + thumb[0] * 5 + dir[0] * 1.5, palm[1] + thumb[1] * 5 + dir[1] * 1.5, 1.4]]);
     }
     lay(g, al.arms);
 
@@ -167,5 +282,5 @@
     return over;
   }
 
-  return { arm, restOf, handAt, draw, UPPER, DEPTH };
+  return { arm, restOf, restWith, handAt, grooveAt, draw, UPPER, DEPTH };
 });

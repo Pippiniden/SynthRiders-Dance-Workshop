@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>フリの候補</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1f2328; --muted: #62676e; --line: #dedbd4;
+    --accent: #c2410c; --accent-soft: #fde7da; --warn: #b45309; --ok: #2f7d4f; --ok-soft: #e0f1e6; --warn-soft: #fbeed3; --no-soft: #eceae5;
+    --view: #191b22; color-scheme: light;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; font: 14px/1.55 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 19px; } h2 { margin: 0; font-size: 20px; line-height: 1.3; } h3 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); }
+  a { color: var(--accent); font-size: 13px; }
+  #count { margin-left: auto; font-variant-numeric: tabular-nums; }
+  main { display: grid; gap: 12px; padding: 12px 16px 40px; max-width: 1240px; margin: 0 auto; grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stage { display: grid; gap: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { min-height: 40px; padding: 4px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  select, input[type=number] { min-height: 40px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  input[type=number] { width: 5em; } input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  label { display: inline-flex; gap: 6px; align-items: center; min-height: 40px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0; }
+  .side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  #list button { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 4px 8px 4px 4px; border-color: transparent; text-align: left; line-height: 1.35; }
+  #list button:hover { background: var(--bg); } #list button[aria-current=true] { background: var(--accent-soft); border-color: var(--accent); }
+  #list canvas { width: 52px; height: 52px; border-radius: 6px; background: var(--view); }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
+  .yes { background: var(--ok-soft); color: var(--ok); } .fix { background: var(--warn-soft); color: var(--warn); } .no { background: var(--no-soft); color: var(--muted); }
+  .views { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; justify-content: center; align-items: end; }
+  .views.one { grid-auto-columns: minmax(0, 560px); }
+  figure { margin: 0; } figcaption { min-height: 24px; font-size: 13px; color: var(--muted); } figcaption b { color: var(--ink); }
+  figure canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; background: var(--view); }
+  #steps { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+  #steps li { padding: 4px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; line-height: 1.35; }
+  #steps li.on { background: var(--accent-soft); border-color: var(--accent); }
+  .verdict button { flex: 1 1 100px; min-height: 48px; font-weight: 600; }
+  .verdict button[aria-pressed=true].yes { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .verdict button[aria-pressed=true].fix { background: var(--warn); border-color: var(--warn); color: #fff; }
+  .verdict button[aria-pressed=true].no { background: var(--muted); border-color: var(--muted); color: #fff; }
+  .verdict button[aria-pressed=false] { background: #fff; color: var(--ink); font-size: 14px; border-radius: 8px; }
+  .verdict button[aria-pressed=true] { font-size: 14px; border-radius: 8px; }
+  textarea { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; resize: vertical; }
+  .warn { color: var(--warn); }
+  [hidden] { display: none !important; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr); padding: 8px 8px 40px; }
+    .stage { order: -1; } .side { position: static; max-height: none; }
+    #steps { flex-wrap: wrap; } select, input[type=number], textarea { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>フリの候補</h1>
+  <span><a href="index.html">譜面工房</a> ・ <a href="editor.html">譜面エディタ</a> ・ <a href="moves.html">フリエディタ</a> ・ <a href="dictionary/preview.html">ダンス辞書</a></span>
+  <span id="count" role="status"></span>
+</header>
+<main>
+  <section class="side">
+    <label>表示 <select id="filter"><option value="">すべて</option><option value="none">まだ決めていない</option><option value="yes">採用</option><option value="fix">直したい</option><option value="no">見送り</option></select></label>
+    <div id="list"></div>
+  </section>
+  <div class="stage">
+    <section>
+      <h2 id="name"></h2>
+      <p id="desc" style="margin:2px 0 8px"></p>
+      <div class="views" id="views">
+        <figure id="oldFig"><figcaption>元の動き：<b id="oldName"></b></figcaption><canvas id="old" aria-label="元の動き"></canvas></figure>
+        <figure><figcaption id="newCap"></figcaption><canvas id="new" aria-label="候補の動き"></canvas></figure>
+      </div>
+      <ol id="steps" style="margin-top:10px"></ol>
+      <div class="row" style="margin-top:10px">
+        <button id="play" class="primary" style="min-width:84px">停止</button>
+        <label>BPM <input type="number" id="bpm" min="50" max="240" value="120"></label>
+        <label><input type="checkbox" id="click">クリック音</label>
+        <label><input type="checkbox" id="answer" checked>左右逆も続ける</label>
+        <label><input type="checkbox" id="man" checked>マネキン</label>
+        <label title="拍ごとに体がはずみ、4拍で左右にゆれます。手の位置は変わりません"><input type="checkbox" id="groove" checked>ノリ</label>
+      </div>
+      <p class="hint" id="check"></p>
+    </section>
+    <section>
+      <div class="row verdict" id="verdict">
+        <button class="yes" data-v="yes" aria-pressed="false">採用</button>
+        <button class="fix" data-v="fix" aria-pressed="false">直したい</button>
+        <button class="no" data-v="no" aria-pressed="false">見送り</button>
+      </div>
+      <textarea id="memo" style="margin-top:8px" aria-label="メモ" placeholder="メモ（例：もっと大きく、最後は止めたい）"></textarea>
+      <div class="row" style="margin-top:4px">
+        <button id="prev">◀ 前</button><button id="next">次 ▶</button>
+        <span class="hint">キー：1 採用・2 直したい・3 見送り・←→ 前と次・Space 再生と停止</span>
+      </div>
+    </section>
+    <section>
+      <div class="row"><button id="copy">決めた結果をコピー</button><span class="hint" id="copied" role="status">決めた内容はこのブラウザに残ります。コピーして Claude に貼ると、採用した動きを辞書に入れられます。</span></div>
+      <textarea id="result" aria-label="決めた結果" readonly hidden style="min-height:180px;margin-top:8px"></textarea>
+    </section>
+  </div>
+</main>
+<script src="dictionary/dance-dictionary.js"></script>
+<script src="dictionary/ideas.js"></script>
+<script src="src/synth-writer.js"></script>
+<script src="src/layout.js"></script>
+<script src="src/idea-check.js"></script>
+<script src="src/mannequin.js"></script>
+<script src="src/wall-view.js"></script>
+<script src="src/front-view.js"></script>
+<script src="src/ideas.js"></script>
+</body>
+</html>

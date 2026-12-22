@@ -290,8 +290,10 @@
     // as far as the hand gets by this beat
     if (p && !S.play && S.tool !== 'select' && S.tool !== 'wall') { const r = speedRadius(p, T); if (r > 0.3 && r < 9) { g.setLineDash([U * 0.2, U * 0.14]); dot(p.g, r, 'rgba(110,210,150,.07)', 'rgba(110,210,150,.65)', 2); g.setLineDash([]); } }
     const sh = L.shoulderOf(lim), bd = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) }, lean = WV.bodyAt(c.view.walls, Ts);
-    const hands = {}; for (const [h, k] of [['R', 1], ['L', -1]]) { const rest = M.restOf(bd, k); hands[h] = M.handAt(c.view.handPaths[h], Ts, [rest[0] + lean.x, rest[1] + lean.y]); }
-    if ($('#man').checked) M.draw(g, { px, py, U, shoulder: bd, eye: head.y, hands, lean, colors: { body: '#dfe4f2', R: COL.R, L: COL.L, warn: '#ff6b6b' }, alpha: { body: 0.2, arms: 0.45 } });
+    // the body moves with the beat only while playing: it stands still to place notes on
+    const groove = S.play && $('#groove').checked ? M.grooveAt(S.play.beat, { bpm: S.mv.bpm }) : null;
+    const hands = {}; for (const [h, k] of [['R', 1], ['L', -1]]) { const rest = M.restWith(M.restOf(bd, k), groove); hands[h] = M.handAt(c.view.handPaths[h], Ts, [rest[0] + lean.x, rest[1] + lean.y]); }
+    if ($('#man').checked) M.draw(g, { px, py, U, shoulder: bd, eye: head.y, hands, lean, groove, colors: { body: '#dfe4f2', R: COL.R, L: COL.L, warn: '#ff6b6b' }, alpha: { body: 0.2, arms: 0.45 } });
     // the way each hand goes: a beat back and a beat ahead
     for (const h of ['R', 'L']) {
       const seg = c.view.handPaths[h]; if (!seg.length) continue;
@@ -415,14 +417,15 @@
   // ---- playing ----------------------------------------------------------------------------
   let ac = null, ticked = -1;
   const span = () => (comp().both ? 2 : 1) * S.mv.beats;
-  function start(from) { S.play = { t0: performance.now() - from * secPerBeat() * 1000 }; ticked = Math.ceil(from - 1e-6) - 1; $('#play').textContent = '止める'; if ($('#click').checked && !ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac && ac.state === 'suspended') ac.resume(); }
+  // S.play.beat: the beat since the start, going on over the loop (S.T starts again)
+  function start(from) { S.play = { t0: performance.now() - from * secPerBeat() * 1000, beat: from }; ticked = Math.ceil(from - 1e-6) - 1; $('#play').textContent = '止める'; if ($('#click').checked && !ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac && ac.state === 'suspended') ac.resume(); }
   function stop() { S.play = null; $('#play').textContent = '再生'; S.T = beatNow(); }
   function tick(b) { if (!ac || !$('#click').checked) return; const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime; o.type = 'square'; o.frequency.value = b % 4 === 0 ? 2000 : 1400; v.gain.setValueAtTime(0.12, t); v.gain.exponentialRampToValueAtTime(0.001, t + 0.05); o.connect(v); v.connect(ac.destination); o.start(t); o.stop(t + 0.06); }
   function loop(now) {
     if (S.play) {
       const total = (now - S.play.t0) / 1000 / secPerBeat(), b = Math.floor(total);
       if (b > ticked) { ticked = b; tick(b % span()); }
-      S.T = Math.max(0, total) % span(); drawView(); drawTl(); clock();
+      S.play.beat = Math.max(0, total); S.T = S.play.beat % span(); drawView(); drawTl(); clock();
     }
     requestAnimationFrame(loop);
   }
@@ -482,7 +485,7 @@
   }));
   $$('#hands button').forEach((b) => b.addEventListener('click', () => { S.hand = b.dataset.hand; render(); }));
   $$('#tools button').forEach((b) => b.addEventListener('click', () => { setTool(b.dataset.tool); render(); }));
-  for (const id of ['turns', 'dir', 'len', 'step', 'guide', 'man', 'sym']) $('#' + id).addEventListener('change', render);
+  for (const id of ['turns', 'dir', 'len', 'step', 'guide', 'man', 'groove', 'sym']) $('#' + id).addEventListener('change', render);
   for (const id of ['diff', 'answer']) $('#' + id).addEventListener('change', () => { S.cache = null; if (S.T >= S.mv.beats) S.T = 0; render(); });
   $('#beats').addEventListener('change', () => edit(() => { S.mv.beats = opt('beats'); const n = S.mv.ev.length; S.mv.ev = S.mv.ev.filter((e) => e.t < S.mv.beats && endT(e) <= S.mv.beats); if (S.mv.ev.length < n) say(`${n - S.mv.ev.length} 個が拍の外に出たので外しました（元に戻せます）。`); S.T = Math.min(S.T, S.mv.beats - 0.25); }));
   $('#bpm').addEventListener('change', () => { const v = opt('bpm'); if (v >= 40 && v <= 300) edit(() => { const b = S.T; S.mv.bpm = v; if (S.play) start(b); }); });
