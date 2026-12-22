@@ -1013,11 +1013,21 @@
     return scale.clamp && !(track && track.free) ? scale.clamp(g[0], g[1]) : g;
   }
 
+  // a move danced by one hand only (the other hand can answer it), whatever set it is from
+  const oneHandCache = new Map();
+  function oneHand(id) {
+    if (!oneHandCache.has(id)) {
+      const ex = expandPhrase({ steps: [{ move: id }] });
+      oneHandCache.set(id, !ex.B.length && (!ex.R.length || !ex.L.length));
+    }
+    return oneHandCache.get(id);
+  }
+
   global.DanceDictionary = {
     version: 2,
     poses, moves, groups, body, bodyIndex, phrases, combos,
     poseIndex, moveIndex,
     resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid, gridY, gridX, SHOULDER_LINE, SHOULDER_X,
-    DEFAULT_SCALE, previewOnly, notImplemented, QUALITIES,
+    DEFAULT_SCALE, previewOnly, notImplemented, oneHand, QUALITIES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -186,7 +186,7 @@
       for (const m of ms) {
         const lab = document.createElement('label');
         lab.dataset.move = m.id;
-        lab.innerHTML = `<input type="checkbox"${state.off.has(m.id) ? '' : ' checked'}>${m.name}${m.set === 'onehand' ? ' ✋' : ''}${isYellowMove(m) ? ' ●' : ''} <span class="hint">Lv${m.level}</span> <span class="cnt" data-count="${m.id}"></span>`;
+        lab.innerHTML = `<input type="checkbox"${state.off.has(m.id) ? '' : ' checked'}>${m.name}${D.oneHand(m.id) ? ' ✋' : ''}${isYellowMove(m) ? ' ●' : ''} <span class="hint">Lv${m.level}</span> <span class="cnt" data-count="${m.id}"></span>`;
         lab.querySelector('input').addEventListener('change', (e) => {
           if (e.target.checked) state.off.delete(m.id); else state.off.add(m.id);
           $('#offCount').textContent = state.off.size; schedule();
@@ -379,8 +379,7 @@
   $('#btnHalf').addEventListener('click', () => {
     if (!state.an) return;
     if (tracking()) { state.tempo.half = !state.tempo.half; state.tempo.beats.unsure = false; }
-    else state.tempo.phase = S.halfOff(state.an.A, state.tempo.bpm, state.tempo.phase);
-    state.tempo.unsure = false;               // the user has decided
+    else { state.tempo.phase = S.halfOff(state.an.A, state.tempo.bpm, state.tempo.phase); state.tempo.unsure = false; }   // not unsure: the user has decided
     onTempoChange();
   });
   $('#track').addEventListener('change', () => { state.tempo.track = $('#track').checked; onTempoChange(); });
@@ -396,6 +395,14 @@
     if (!(t.track == null ? t.misfit : t.track)) return null;
     if (t.beatsOf !== t.bpm) { t.beatsOf = t.bpm; t.beats = S.trackBeats(state.an.A, t.bpm); }
     return t.beats;
+  }
+  // What to check by ear about the beats in use (the ones followed, or the one steady tempo), said
+  // in the tempo pane and above the result: misfit (share of the song one tempo does not fit),
+  // vague (tenths of the followed beats that are not sure), unsure (maybe half a beat off).
+  function tempoDoubts() {
+    const t = state.tempo, tr = tracking();
+    return tr ? { misfit: 0, vague: tr.sure < SURE ? Math.max(1, Math.round((1 - tr.sure) * 10)) : 0, unsure: tr.unsure }
+      : { misfit: t.misfit, vague: 0, unsure: t.unsure };
   }
   const bpmText = () => {
     const g = state.grid; if (g.map.steady) return `${g.bpm}`;
@@ -416,11 +423,10 @@
     $('#track').checked = !!tr;
     $('#trackNote').hidden = !tr;
     $('#trackNote').textContent = tr ? `拍を1つずつ追いかけています（${bpmText()} BPM）。上の BPM は、追いかけ始めるときの目安です。` : '';
-    const vague = tr && tr.sure < SURE, misfit = !tr && t.misfit;
+    const { misfit, vague, unsure } = tempoDoubts();
     $('#misfitNote').hidden = !vague && !misfit;
-    $('#misfitNote').textContent = vague ? `この曲は拍がはっきりせず、約${Math.max(1, Math.round((1 - tr.sure) * 10))}割の拍は自信がありません。クリック音で確かめてください。`
+    $('#misfitNote').textContent = vague ? `この曲は拍がはっきりせず、約${vague}割の拍は自信がありません。クリック音で確かめてください。`
       : misfit ? `${misfitText(misfit)}途中でテンポが変わる曲や、演奏でゆれる曲では、「テンポの変化を追いかける」を入れてください。` : '';
-    const unsure = tr ? tr.unsure : t.unsure;
     $('#halfNote').hidden = !unsure; $('#halfNote').textContent = unsure ? HALF_NOTE : '';
     if (clickOn) startClicks();
     schedule();
@@ -578,7 +584,7 @@
       row.innerHTML = `<span class="g">${GROUP_JA[g]}</span>`;
       for (const x of items) {
         const b = document.createElement('button');
-        b.textContent = x.name + (x.set === 'onehand' ? ' ✋' : '');
+        b.textContent = x.name + (D.oneHand(x.steps[0].move) ? ' ✋' : '');
         b.addEventListener('click', () => {
           const all = shared ? box.querySelector('.all input').checked : true;
           if (!r.comp.swap(pi, si, x.steps, all)) return;
@@ -727,10 +733,12 @@
     for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
-    if (state.tempo.misfit) add(misfitText(state.tempo.misfit) + '途中でテンポが変わる曲かもしれません。', 'warn');
-    if (state.tempo.unsure) {
+    const doubts = tempoDoubts();
+    if (doubts.misfit) add(misfitText(doubts.misfit) + '途中でテンポが変わる曲かもしれません。', 'warn');
+    for (const text of [doubts.vague && `拍がはっきりしない曲で、約${doubts.vague}割の拍は自信がありません。 `, doubts.unsure && '拍が半拍ずれているかもしれません。 ']) {
+      if (!text) continue;
       const li = document.createElement('li');
-      li.textContent = '拍が半拍ずれているかもしれません。 ';
+      li.textContent = text;
       const b = document.createElement('button'); b.textContent = '「曲とテンポ」で確かめる';
       b.addEventListener('click', () => showPane('tempoSec'));
       li.className = 'note'; li.appendChild(b); warns.appendChild(li);
