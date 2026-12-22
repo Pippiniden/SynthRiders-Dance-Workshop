@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>フリエディタ</title>
+<meta name="claude:search" content="Synth Riders 用の短い振り（フリ）を作るエディタ。人形の手の動きを見ながらノーツを置き、直線・弧・円・なぞり書きでレールを引き、壁を形で確かめる。譜面エディタ、ダンスの振り付けツール、rhythm game move editor。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1f2328; --muted: #62676e; --line: #dedbd4;
+    --accent: #c2410c; --accent-soft: #fde7da; --warn: #b45309; --ok: #2f7d4f;
+    --wall: #8b6fc2; --right: #d14b6b; --left: #2f6fd6; --both: #b98708; --view: #191b22; color-scheme: light;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; font: 14px/1.55 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--ink); background: var(--bg); overflow-x: clip; }
+  header { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 19px; } h2 { margin: 0 0 8px; font-size: 15px; }
+  a { color: var(--accent); font-size: 13px; }
+  main { display: grid; gap: 12px; padding: 12px 16px 40px; max-width: 1240px; margin: 0 auto; grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+  .stage, .panel { display: grid; gap: 10px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; } .row + .row { margin-top: 8px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  button, select, input { font: inherit; color: inherit; }
+  button { min-height: 40px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--accent); } button:disabled { opacity: .4; cursor: default; }
+  button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  select, input[type=number], input[type=text] { min-height: 40px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  input[type=number] { width: 5.2em; } #name { flex: 1 1 150px; }
+  label.f { display: inline-flex; gap: 6px; align-items: center; min-height: 40px; }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  .viewbox { background: var(--view); border-radius: 10px; padding: 0; border: 0; overflow: hidden; display: grid; place-items: center; }
+  #view { display: block; width: 100%; max-width: min(760px, 70vh); aspect-ratio: 17 / 14.5; touch-action: none; cursor: crosshair; }
+  #tl { display: block; width: 100%; height: 158px; touch-action: none; border-radius: 8px; border: 1px solid var(--line); }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; width: 100%; }
+  .seg button { padding: 4px 2px; font-size: 14px; white-space: nowrap; }
+  .hands { flex: 1 1 200px; width: auto; max-width: 300px; } .hands .R.on { background: var(--right); border-color: var(--right); color: #fff; }
+  .hands .L.on { background: var(--left); border-color: var(--left); color: #fff; } .hands .B.on { background: var(--both); border-color: var(--both); color: #fff; }
+  .walls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .walls button { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; font-size: 13px; line-height: 1.25; }
+  .walls canvas { width: 68px; height: 58px; background: var(--view); border-radius: 5px; }
+  #checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+  #checks li { padding-left: 20px; position: relative; } #checks li::before { content: "○"; position: absolute; left: 0; color: var(--ok); }
+  #checks li.warn { color: var(--warn); } #checks li.warn::before { content: "△"; color: var(--warn); }
+  #checks button { min-height: 0; padding: 0 4px; border: 0; background: none; color: inherit; text-decoration: underline; font-size: 13px; }
+  textarea { width: 100%; min-height: 64px; font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+  summary { cursor: pointer; min-height: 32px; } #clock { font-variant-numeric: tabular-nums; min-width: 5em; white-space: nowrap; color: var(--muted); font-size: 13px; }
+  #status { flex: 1 1 200px; color: var(--muted); font-size: 13px; }
+  .spacer { flex: 1 1 0; } [hidden] { display: none !important; }
+  .settings .row { gap: 4px 14px; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr); padding: 0 0 40px; gap: 8px; } header { padding: 6px 12px; }
+    .stage { gap: 0; } .viewbox { border-radius: 0; } .stage section:not(.viewbox) { border-radius: 0; border-width: 0 0 1px; } .panel { padding: 0 10px; }
+    select, input[type=number], input[type=text] { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>フリエディタ</h1>
+  <span id="links"><a href="index.html">譜面工房</a> ・ <a href="editor.html">譜面エディタ</a></span>
+  <span id="status" role="status">画面を押すと、今の拍にノーツが入ります。</span>
+</header>
+<main>
+  <div class="stage">
+    <section class="viewbox"><canvas id="view" aria-label="正面から見た画面。押してノーツを置く"></canvas></section>
+    <section>
+      <div class="row">
+        <button id="play" class="primary" style="min-width:84px">再生</button>
+        <button id="prev" aria-label="前の拍へ">◀</button><button id="next" aria-label="次の拍へ">▶</button>
+        <span id="clock"></span>
+        <span class="spacer"></span>
+        <button id="undo" aria-label="元に戻す" title="元に戻す（Ctrl+Z）">↶</button><button id="redo" aria-label="やり直す" title="やり直す（Ctrl+Y）">↷</button>
+      </div>
+      <canvas id="tl" style="margin-top:8px" aria-label="拍の並び。右手・左手・両手・壁"></canvas>
+    </section>
+    <section>
+      <div class="row">
+        <div class="seg hands" id="hands"><button class="R" data-hand="R">右手</button><button class="L" data-hand="L">左手</button><button class="B" data-hand="B">両手</button></div>
+        <label class="f" title="反対の手にも、左右を裏返した同じものを入れます"><input type="checkbox" id="sym">左右対称</label>
+      </div>
+      <div class="row"><div class="seg" id="tools"><button data-tool="select">選ぶ</button><button data-tool="note">ノーツ</button><button data-tool="line">直線</button><button data-tool="arc">弧</button><button data-tool="circle">円</button><button data-tool="free">なぞる</button><button data-tool="wall">壁</button></div></div>
+      <div class="row" id="toolOpts">
+        <label class="f" data-for="line arc circle free">長さ <select id="len"><option value="0.5">半拍</option><option value="1" selected>1拍</option><option value="1.5">1拍半</option><option value="2">2拍</option><option value="3">3拍</option><option value="4">4拍</option></select></label>
+        <label class="f" data-for="circle">まわる量 <select id="turns"><option value="0.5">半周</option><option value="0.75">4分の3</option><option value="1" selected>1周</option><option value="2">2周</option></select></label>
+        <label class="f" data-for="circle">向き <select id="dir"><option value="-1">外回り</option><option value="1">内回り</option></select></label>
+        <span class="hint" id="toolHint" style="margin:0"></span>
+      </div>
+      <div class="walls" id="walls" data-for="wall"></div>
+    </section>
+    <section>
+      <div class="row">
+        <label class="f">全体 <select id="beats"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option><option>16</option></select> 拍</label>
+        <label class="f">刻み <select id="step"><option value="1">1拍</option><option value="0.5">半拍</option><option value="0.25">4分の1</option></select></label>
+        <label class="f">BPM <input type="number" id="bpm" min="50" max="240" step="1"></label>
+        <label class="f"><input type="checkbox" id="click">クリック音</label>
+        <label class="f" title="同じ動きを、続けて左右逆でも再生します"><input type="checkbox" id="answer">左右逆も続けて見る</label>
+      </div>
+    </section>
+  </div>
+  <div class="panel">
+    <section id="selBox"><h2>選んだもの</h2><div id="sel"></div></section>
+    <section><h2>チェック</h2><ul id="checks"></ul>
+      <div class="row"><label class="f">届く広さ <select id="diff"><option>Easy</option><option>Normal</option><option>Hard</option></select></label>
+        <label class="f"><input type="checkbox" id="guide" checked>次の候補</label><label class="f"><input type="checkbox" id="man" checked>マネキン</label></div>
+      <p class="hint">緑の点線の中が、手が間に合う範囲です（出ていなければ、どこでも間に合います）。白い点線の丸は次に置きやすい場所で、近くを押すとそこに吸い付きます。</p></section>
+    <section><h2>まとめて変える</h2>
+      <div class="row"><button data-op="mirrorTo">反対の手を鏡にする</button><button data-op="canon">1拍遅れでまねる</button><button data-op="reverse">逆回し</button><button data-op="flip">左右を逆に</button><button data-op="clear">全部消す</button></div>
+      <p class="hint">「鏡」と「まねる」は、上で選んでいる手の動きを反対の手に写します。</p></section>
+    <section><h2>保存と取り出し</h2>
+      <div class="row"><input type="text" id="name" aria-label="フリの名前" placeholder="フリの名前"><button id="save" class="primary">保存</button></div>
+      <div class="row"><select id="saved" aria-label="保存したフリ"></select><button id="del">消す</button></div>
+      <div class="row"><select id="dict" aria-label="辞書の動きから始める"></select></div>
+      <div class="row"><button id="synth">Questで試す .synth</button><button id="copyDict">辞書の形でコピー</button><button id="copyData">データをコピー</button></div>
+      <details><summary>データを貼り付けて開く</summary><textarea id="paste" aria-label="データ"></textarea><div class="row"><button id="load">開く</button></div></details>
+      <p class="hint">保存先はこのブラウザの中です。別の端末へ移すときは「データをコピー」を使います。</p></section>
+  </div>
+</main>
+<script src="dictionary/dance-dictionary.js"></script>
+<script src="src/synth-writer.js"></script>
+<script src="src/layout.js"></script>
+<script src="src/cover-art.js"></script>
+<script src="src/mannequin.js"></script>
+<script src="src/wall-view.js"></script>
+<script src="src/front-view.js"></script>
+<script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
+<script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
+<script src="src/ogg-encode.js"></script>
+<script src="src/move-editor.js"></script>
+</body>
+</html>

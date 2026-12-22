@@ -106,7 +106,9 @@
   /*
    * o: { px, py: grid -> canvas, U: canvas px per grid unit, shoulder: { x, y, r } (right),
    *      eye: eye height, hands: { R: [x, y] | null, L: ... } (null: the arm hangs down),
-   *      colors: { body, R, L, warn }, alpha: { body, arms } (optional) }
+   *      colors: { body, R, L, warn }, alpha: { body, arms } (optional),
+   *      lean: { x, y } (optional): the shoulders off their standing place, as they are when the
+   *      body gets past a wall (DanceWallView.bodyAt); the feet stay }
    * Returns { R: over, L: over }: how far each hand was asked to go beyond reach (grid units).
    */
   function draw(g, o) {
@@ -119,24 +121,33 @@
     // body: legs, torso, neck, head
     let lg = layerFor(g);
     lg.strokeStyle = lg.fillStyle = o.colors.body;
-    const sx = sh.x, sy = sh.y, hipY = sy - cm(52);
-    for (const k of [1, -1]) line(lg, [sx * 0.45 * k, hipY], [sx * 0.5 * k, sy - cm(140)], 15);
-    const torso = [[1, cm(2)], [0.75, -cm(30)], [0.7, -cm(45)], [0.8, -cm(55)]];
+    const lx = o.lean ? o.lean.x : 0, ly = o.lean ? o.lean.y : 0;
+    const sx = sh.x, sy = sh.y, foot = sy - cm(140), hx = lx * 0.3, hipY = sy - cm(52) + ly * 0.85;
+    // the legs bend by what the hips go down: the knees go out
+    for (const k of [1, -1]) {
+      const hip = [sx * 0.45 * k + hx, hipY], ft = [sx * 0.5 * k, foot];
+      if (ly > -cm(2)) { line(lg, hip, ft, 15); continue; }
+      const knee = [(hip[0] + ft[0]) / 2 + k * Math.sqrt(-ly) * cm(26), (hipY + foot) / 2];
+      line(lg, hip, knee, 15); line(lg, knee, ft, 14);
+    }
+    // [width, height from the shoulders, how much of the lean]
+    const torso = [[1, cm(2), 1], [0.75, -cm(30), 0.6], [0.7, -cm(45), 0.4], [0.8, -cm(55), 0.3]];
+    const ty = (dy, f) => sy + dy + ly * (0.85 + 0.15 * f);
     lg.beginPath();
-    torso.forEach(([fx, dy], i) => (i ? lg.lineTo(px(sx * fx), py(sy + dy)) : lg.moveTo(px(sx * fx), py(sy + dy))));
-    for (let i = torso.length - 1; i >= 0; i--) lg.lineTo(px(-sx * torso[i][0]), py(sy + torso[i][1]));
+    torso.forEach(([fx, dy, f], i) => (i ? lg.lineTo(px(sx * fx + lx * f), py(ty(dy, f))) : lg.moveTo(px(sx * fx + lx * f), py(ty(dy, f)))));
+    for (let i = torso.length - 1; i >= 0; i--) { const [fx, dy, f] = torso[i]; lg.lineTo(px(-sx * fx + lx * f), py(ty(dy, f))); }
     lg.closePath(); lg.fill();
-    for (const k of [1, -1]) dotAt(lg, [sx * k, sy], 6);
-    const headY = Math.max(o.eye + cm(2), sy + cm(22));
-    line(lg, [0, sy], [0, headY - cm(8)], 11);
-    lg.beginPath(); lg.ellipse(px(0), py(headY), w(8.5), w(11.5), 0, 0, Math.PI * 2); lg.fill();
+    for (const k of [1, -1]) dotAt(lg, [sx * k + lx, sy + ly], 6);
+    const headY = Math.max(o.eye + cm(2), sy + cm(22)) + ly, headX = lx * 1.25;
+    line(lg, [lx, sy + ly], [headX, headY - cm(8)], 11);
+    lg.beginPath(); lg.ellipse(px(headX), py(headY), w(8.5), w(11.5), 0, 0, Math.PI * 2); lg.fill();
     lay(g, al.body);
 
     // arms
     lg = layerFor(g);
     const over = { R: 0, L: 0 }, misses = [];
     for (const [h, k] of [['R', 1], ['L', -1]]) {
-      const s = [sx * k, sy], want = o.hands[h] || [sx * k * 1.05, sy - 0.97 * sh.r];
+      const s = [sx * k + lx, sy + ly], want = o.hands[h] || [sx * k * 1.05 + lx, sy + ly - 0.97 * sh.r];
       const a = arm(s, want, sh.r, k);
       lg.strokeStyle = lg.fillStyle = o.colors[h];
       line(lg, s, a.elbow, 10); line(lg, a.elbow, a.hand, 8);

@@ -62,11 +62,11 @@
     const def = C.DEFAULTS[d], tr = document.createElement('tr');
     tr.dataset.row = d;
     tr.innerHTML = `<td><label class="chip"><input type="checkbox" data-diff="${d}"${DIFF_ON[d] ? ' checked' : ''}>${d}</label></td>` +
-      `<td><select data-k="countStep">${opt('auto', '自動', def.countStep)}${opt(1, '1拍', def.countStep)}${opt('quiet2', '静かな所だけ2拍', def.countStep)}${opt('loud1', '盛り上がりだけ1拍', def.countStep)}${opt(2, '2拍', def.countStep)}${opt('loudHalf', '盛り上がりは半拍', def.countStep)}</select> <span class="hint" data-auto></span></td>` +
-      `<td><select data-k="phraseRest">${opt(0, 'なし', def.phraseRest)}${opt(1, '1カウント', def.phraseRest)}${opt(2, '2カウント', def.phraseRest)}${opt(4, '4カウント', def.phraseRest)}</select></td>` +
-      `<td><select data-k="maxHandSpeed">${[2, 3, 4, 5, 6].map((v) => opt(v, v + ' m/秒', def.maxHandSpeed)).join('')}</select></td>` +
-      `<td><select data-k="maxLevel">${[1, 2, 3, 4].map((v) => opt(v, `レベル${v}まで`, C.LEVEL_CAP[d])).join('')}</select></td>` +
-      `<td class="num" data-nps>—</td>`;
+      `<td data-l="動きの間隔"><select data-k="countStep">${opt('auto', '自動', def.countStep)}${opt(1, '1拍', def.countStep)}${opt('quiet2', '静かな所だけ2拍', def.countStep)}${opt('loud1', '盛り上がりだけ1拍', def.countStep)}${opt(2, '2拍', def.countStep)}${opt('loudHalf', '盛り上がりは半拍', def.countStep)}</select> <span class="hint" data-auto></span></td>` +
+      `<td data-l="最後に構え"><select data-k="phraseRest">${opt(0, 'なし', def.phraseRest)}${opt(1, '1カウント', def.phraseRest)}${opt(2, '2カウント', def.phraseRest)}${opt(4, '4カウント', def.phraseRest)}</select></td>` +
+      `<td data-l="手の速さの上限"><select data-k="maxHandSpeed">${[2, 3, 4, 5, 6].map((v) => opt(v, v + ' m/秒', def.maxHandSpeed)).join('')}</select></td>` +
+      `<td data-l="動きの難しさ"><select data-k="maxLevel">${[1, 2, 3, 4].map((v) => opt(v, `レベル${v}まで`, C.LEVEL_CAP[d])).join('')}</select></td>` +
+      `<td class="num" data-l="ノーツ／秒" data-nps>—</td>`;
     $('#diffRows').appendChild(tr);
     tr.querySelectorAll('select').forEach((el) => el.addEventListener('change', schedule));
   }
@@ -216,19 +216,110 @@
   $('#shoulderFit').addEventListener('change', schedule);
   for (const id of ['heads', 'steady']) $('#' + id).addEventListener('change', schedule);
   $('#quietAbs').addEventListener('change', () => { $('#quietDb').disabled = !$('#quietAbs').checked; schedule(); });
-  $('#btnSeed').addEventListener('click', () => { state.seed++; state.edits = {}; $('#seedOut').textContent = state.seed; schedule(); });
+  // Another pattern, and back: the parts swapped by hand are kept with the pattern they were made in.
+  const bank = new Map();
+  function setSeed(n) {
+    bank.set(state.seed, state.edits);
+    state.seed = n; state.edits = bank.get(n) || {}; state.open = null;
+    $('#seedOut').textContent = n; $('#btnSeedBack').disabled = n <= 1; schedule();
+  }
+  $('#btnSeed').addEventListener('click', () => setSeed(state.seed + 1));
+  $('#btnSeedBack').addEventListener('click', () => setSeed(Math.max(1, state.seed - 1)));
+  $('#btnSeedBack').disabled = true;
+
+  // ---- settings kept for the next visit ------------------------------------------------------
+  // Everything in the settings pane, the genre, the difficulty shown and the map's author; not
+  // what belongs to one song (tempo, phrase starts, title). Kept in this browser only.
+  const KEEP = 'dance-workshop-settings';
+  const own = () => [...document.querySelectorAll('#settingsSec input[id]')].filter((el) => el.type === 'range' || el.type === 'checkbox');
+  const snapshot = () => {
+    const values = {}, diffs = {};
+    for (const el of own()) values[el.id] = el.type === 'checkbox' ? el.checked : +el.value;
+    for (const d of C.DIFFICULTIES) {
+      const tr = document.querySelector(`[data-row="${d}"]`);
+      diffs[d] = { on: tr.querySelector('[data-diff]').checked };
+      tr.querySelectorAll('[data-k]').forEach((el) => { diffs[d][el.dataset.k] = el.value; });
+    }
+    return { genre: $('#genre').value, values, diffs, off: [...state.off].sort() };
+  };
+  const FIRST = snapshot();
+  function applySettings(v) {
+    if (C.GENRES[v.genre]) { $('#genre').value = v.genre; showGenre(); }
+    for (const el of own()) {
+      const x = (v.values || {})[el.id];
+      if (el.type === 'checkbox' ? typeof x !== 'boolean' : typeof x !== 'number') continue;
+      if (el.type === 'checkbox') el.checked = x; else el.value = x;
+      el.dispatchEvent(new Event(el.type === 'checkbox' ? 'change' : 'input', { bubbles: true }));
+    }
+    for (const d of C.DIFFICULTIES) {
+      const tr = document.querySelector(`[data-row="${d}"]`), x = (v.diffs || {})[d]; if (!x) continue;
+      if (typeof x.on === 'boolean') tr.querySelector('[data-diff]').checked = x.on;
+      tr.querySelectorAll('[data-k]').forEach((el) => { if ([...el.options].some((o) => o.value === String(x[el.dataset.k]))) el.value = x[el.dataset.k]; });
+    }
+    markRows();
+    state.off = new Set((Array.isArray(v.off) ? v.off : []).filter((id) => D.moveIndex[id])); renderMoveList();
+  }
+  // how many settings differ from the first values, on the pane's tab
+  function countChanged(now) {
+    let n = now.genre !== FIRST.genre ? 1 : 0;
+    for (const k in FIRST.values) if (now.values[k] !== FIRST.values[k]) n++;
+    for (const d in FIRST.diffs) for (const k in FIRST.diffs[d]) if (now.diffs[d][k] !== FIRST.diffs[d][k]) n++;
+    n += now.off.length;
+    $('#changed').textContent = n || ''; $('#btnReset').disabled = !n;
+  }
+  let restoring = true;
+  function keepSettings() {
+    const now = snapshot(); countChanged(now);
+    if (restoring) return;
+    try { localStorage.setItem(KEEP, JSON.stringify(Object.assign(now, { tab: state.tab, mapper: $('#mapper').value }))); } catch (e) { /* no storage: only this visit */ }
+  }
+  function restoreSettings() {
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(KEEP)); } catch (e) { /* none */ }
+    if (v && v.values) { applySettings(v); if (C.DIFFICULTIES.includes(v.tab)) state.tab = v.tab; if (typeof v.mapper === 'string') $('#mapper').value = v.mapper; }
+    restoring = false; keepSettings();
+  }
+  $('#btnReset').addEventListener('click', () => { applySettings(FIRST); schedule(); setStatus('調整を初めの値に戻しました。'); });
+  $('#mapper').addEventListener('change', keepSettings);
 
   // ---- loading -----------------------------------------------------------------------
   const setStatus = (text, p) => {
-    $('#status').textContent = text; $('#dockStatus').textContent = text;
-    if (p != null) $('#prog').style.width = `${(p * 100).toFixed(1)}%`;
+    $('#status').textContent = text;
+    if (p != null) $('#prog').style.width = p >= 1 ? '0' : `${(p * 100).toFixed(1)}%`;
   };
-  // the bar at the bottom: the state of the map and the main actions, wherever the page is scrolled
-  $('#dockResult').addEventListener('click', () => $('#resultSec').scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  $('#dockExport').addEventListener('click', () => $('#btnExport').click());
-  $('#dockEditor').addEventListener('click', () => $('#btnEditor').click());
+  // ---- the parts of the screen ------------------------------------------------------------
+  // the map on the left stays in view; on the right one pane at a time
+  function showPane(id) {
+    document.querySelectorAll('[data-pane]').forEach((b) => {
+      const on = b.dataset.pane === id;
+      b.classList.toggle('on', on); b.setAttribute('aria-selected', on); $('#' + b.dataset.pane).hidden = !on;
+    });
+    if (id === 'exportSec') state.sawExport = true;
+  }
+  document.querySelectorAll('[data-pane]').forEach((b) => b.addEventListener('click', () => {
+    showPane(b.dataset.pane);
+    // on a phone: the pane to the top of the screen; else back up from far down a long pane
+    const bar = document.querySelector('.panes');
+    if (window.matchMedia('(max-width: 900px)').matches) bar.parentElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else { const top = bar.parentElement.getBoundingClientRect().top; if (top < 0) window.scrollBy(0, top - 60); }
+  }));
+  showPane('resultSec');
+  // the main action from anywhere; a title the game cannot show is pointed out once first
+  $('#topExport').addEventListener('click', () => {
+    if (!$('#asciiWarn').hidden && !state.sawExport) { showPane('exportSec'); setStatus('曲名などに、ゲームで表示できない文字があります。直すか、そのままでよければもう一度「書き出す」を押してください。'); return; }
+    $('#btnExport').click();
+  });
+  $('#btnFile').addEventListener('click', () => $('#file').click());
+  $('#btnFile').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#file').click(); } });
+  // a song dropped anywhere on the page
+  for (const t of ['dragover', 'dragleave', 'drop']) document.addEventListener(t, (e) => {
+    if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault(); document.body.classList.toggle('dragging', t === 'dragover');
+    if (t === 'drop' && e.dataTransfer.files[0]) { const f = e.dataTransfer.files[0]; f.arrayBuffer().then((b) => load(b, f.name)); }
+  });
   $('#file').addEventListener('change', async (e) => {
     const f = e.target.files[0];
+    e.target.value = '';                    // so the same file can be chosen again
     if (f) await load(await f.arrayBuffer(), f.name);
   });
 
@@ -236,7 +327,9 @@
     stopPlay();
     const ext = (name.match(/\.([a-z0-9]+)$/i) || [, 'ogg'])[1].toLowerCase();
     state.file = { name, bytes, ext };
-    state.sections = { levels: [], repeats: [] }; state.openSec = null;
+    state.sections = { levels: [], repeats: [] }; state.openSec = null; state.open = null;
+    state.edits = {}; bank.clear(); state.sawExport = false;      // parts swapped by hand belong to the last song
+    P.cursor = 0; setLoop(false);
     $('#title').value = name.replace(/\.[^.]+$/, '');
     checkAscii();
     state.cover = { song: window.CoverArt.fromAudio(new Uint8Array(bytes)), pick: null, use: 'song' };
@@ -257,9 +350,9 @@
     state.tempo = { bpm: c.bpm, phase: c.phase, nudge: 0, db: 'auto' };
     $('#bpm').value = c.bpm; $('#nudge').value = 0; $('#nudgeOut').textContent = '+0 ms'; $('#downbeat').value = 'auto'; $('#heads').value = 'auto';
     renderCandidates();
-    $('#tempoSec').hidden = $('#settingsSec').hidden = $('#resultSec').hidden = $('#exportSec').hidden = $('#dock').hidden = false;
-    document.body.classList.add('docked');
+    $('#start').hidden = true; $('#bench').hidden = $('#actions').hidden = false;
     setStatus('解析しました。', 1);
+    showClock();
     onTempoChange();
   }
 
@@ -328,7 +421,7 @@
 
   // ---- building ----------------------------------------------------------------------
   let timer = null, version = 0;
-  function schedule() { clearTimeout(timer); timer = setTimeout(build, 150); }
+  function schedule() { clearTimeout(timer); timer = setTimeout(build, 150); keepSettings(); }
 
   async function build() {
     if (!state.grid) return;
@@ -476,13 +569,15 @@
     const box = $('#tabs'); box.innerHTML = '';
     for (const d of Object.keys(state.results)) {
       const b = document.createElement('button');
-      b.textContent = d; b.className = d === state.tab ? 'on' : '';
-      b.addEventListener('click', () => { state.tab = d; renderTabs(); renderResult(); });
+      b.innerHTML = `${d}<small>${notesPerSecond(state.results[d]).toFixed(1)}/秒</small>`; b.className = d === state.tab ? 'on' : '';
+      b.title = `${d}：1秒あたり ${notesPerSecond(state.results[d]).toFixed(1)} ノーツ`;
+      b.addEventListener('click', () => { state.tab = d; keepSettings(); renderTabs(); renderResult(); });
       box.appendChild(b);
     }
     $('#btnExport').disabled = !Object.keys(state.results).length;
     $('#btnEditor').disabled = !Object.keys(state.results).length;
-    $('#dockExport').disabled = $('#btnExport').disabled; $('#dockEditor').disabled = $('#btnEditor').disabled;
+    $('#topExport').disabled = $('#btnExport').disabled;
+    $('#exportInfo').textContent = `${Object.keys(state.results).join('・')} を1つのファイルに入れます。いらない難易度は「調整」でチェックを外します。`;
   }
 
   const secOfBeat = (b) => state.grid.offset + b * 60 / state.grid.bpm;
@@ -562,9 +657,10 @@
     $('#stats').textContent = `ノーツ ${notes.length}（うちレール ${rails}）・1秒あたり ${notesPerSecond(r).toFixed(1)}・壁 ${walls}・BPM ${state.grid.bpm}` +
       (k > 1 ? '（2拍で1カウント）' : k < 1 ? '（盛り上がりは半拍で1カウント）' : '') +
       `・届く範囲 横${Math.round(r.scale.x * 13.65)}cm×縦${Math.round(r.scale.y * 13.65)}cm`;
-    const msgs = $('#msgs'); msgs.innerHTML = '';
-    const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; msgs.appendChild(li); };
-    for (const n of r.notes) add(n, 'warn');
+    // what needs a look goes above the table, the rest is folded away below it
+    const msgs = $('#msgs'), warns = $('#warns'); msgs.innerHTML = warns.innerHTML = '';
+    const add = (text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; (cls ? warns : msgs).appendChild(li); };
+    for (const n of r.notes) add(n);            // done for the player already, nothing to act on
     if (r.comp.stats.edges) add(`曲がはっきり変わる所 ${r.comp.stats.edges} か所のうち ${r.comp.stats.edgeHeads} か所が、フレーズの頭になっています` + (r.comp.stats.links ? `（合わせるための短いつなぎ ${r.comp.stats.links} か所）。` : '。'));
     if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
     if (r.comp.stats.lean) add(`ポーズやフレーズの終わりで横へ大きく出る所 ${r.comp.stats.lean} か所に、反対側から壁を入れました（体ごと傾けるので、そこのノーツは上限より ${L.LEAN_CM}cm 外まで届きます）。`);
@@ -577,14 +673,14 @@
     for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
     if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
-    if (!msgs.querySelector('.warn')) add('チェック（頭の前・目の高さ・両手の間隔・速さ・壁のルール）はすべて通りました。');
+    if (!warns.querySelector('.warn')) add('チェック（頭の前・目の高さ・両手の間隔・速さ・壁のルール）はすべて通りました。', 'ok');
     const nl = state.sections.levels.length, nr = state.sections.repeats.length;
     if (nl || nr) {
       const li = document.createElement('li');
       li.textContent = `手で変えた区間：${[nl ? `強さ ${nl} か所` : '', nr ? `くり返し ${nr} か所` : ''].filter(Boolean).join('・')}（すべての難易度に効きます） `;
       const b = document.createElement('button'); b.textContent = '自動に戻す';
       b.addEventListener('click', () => { state.sections = { levels: [], repeats: [] }; state.openSec = null; build(); });
-      li.appendChild(b); msgs.appendChild(li);
+      li.className = 'note'; li.appendChild(b); warns.appendChild(li);
     }
     const edits = (state.edits[state.tab] || []).length;
     if (edits) {
@@ -592,7 +688,7 @@
       li.textContent = `手で入れ替えた動き：${edits} か所 `;
       const b = document.createElement('button'); b.textContent = '元に戻す';
       b.addEventListener('click', () => { state.edits[state.tab] = []; state.open = null; build(); });
-      li.appendChild(b); msgs.appendChild(li);
+      li.className = 'note'; li.appendChild(b); warns.appendChild(li);
     }
     renderCounts(r);
     prepareView(r);
@@ -603,7 +699,7 @@
   const strip = $('#strip'), view = $('#view');
   function drawStrip() {
     const r = state.results[state.tab]; if (!r || !state.an) return;
-    const dpr = window.devicePixelRatio || 1, w = strip.clientWidth, h = 54;
+    const dpr = window.devicePixelRatio || 1, w = strip.clientWidth, h = 46;
     strip.width = w * dpr; strip.height = h * dpr;
     const g = strip.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
     const dur = state.an.buffer.duration, x = (s) => s / dur * w, k = r.comp.danceStep;
@@ -619,15 +715,18 @@
     if (state.an.snd.end < dur) g.fillRect(x(state.an.snd.end), h - 8, w - x(state.an.snd.end), 6);
     g.fillStyle = cssVar('--ink');
     for (const o of r.objects) if (o.wall) g.fillRect(x(o.tick / 64 * 60 / state.grid.bpm) - 0.5, 2, 1.5, 6);
+    if (P.loop) { g.strokeStyle = cssVar('--accent'); g.lineWidth = 2; g.strokeRect(x(P.loop.from), 5, Math.max(3, x(P.loop.to) - x(P.loop.from)), h - 10); }
     const t = songTime();
     g.fillStyle = cssVar('--accent'); g.fillRect(x(t) - 1, 0, 2, h);
   }
   $('#mannequin').addEventListener('change', () => drawView());
-  strip.addEventListener('click', (e) => {
-    if (!state.an) return;
+  // press or drag along the strip to move through the song
+  const stripSeek = (e) => {
     const rect = strip.getBoundingClientRect();
-    seek((e.clientX - rect.left) / rect.width * state.an.buffer.duration);
-  });
+    seek(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) * state.an.buffer.duration);
+  };
+  strip.addEventListener('pointerdown', (e) => { if (!state.an) return; strip.setPointerCapture(e.pointerId); stripSeek(e); });
+  strip.addEventListener('pointermove', (e) => { if (state.an && strip.hasPointerCapture(e.pointerId)) stripSeek(e); });
 
   // the front view (src/front-view.js)
   let viewData = null;
@@ -641,7 +740,7 @@
   }
 
   // ---- playback -----------------------------------------------------------------------
-  const P = { ac: null, src: null, t0: 0, cursor: 0, raf: 0 };
+  const P = { ac: null, src: null, t0: 0, cursor: 0, raf: 0, loop: null };   // loop: { from, to } (s), a part played over and over
   const ensureAC = () => {
     if (!P.ac) { P.ac = new (window.AudioContext || window.webkitAudioContext)(); P.song = P.ac.createGain(); P.song.connect(P.ac.destination); }
     return P.ac;
@@ -666,13 +765,31 @@
     stopClicks();
     $('#btnPlay').textContent = '再生';
   }
-  function seek(t) { P.cursor = Math.max(0, t); if (P.src) play(P.cursor); else { drawStrip(); drawView(); highlight(); } }
+  function seek(t) {
+    P.cursor = Math.max(0, t);
+    if (P.loop && (t < P.loop.from || t >= P.loop.to)) P.loop = partAt(t);      // the loop goes along
+    if (P.src) play(P.cursor); else { showClock(); drawStrip(); drawView(); highlight(); }
+  }
+  const showClock = () => { $('#clockNow').textContent = mmss(songTime()); $('#clockEnd').textContent = state.an ? ` / ${mmss(state.an.buffer.duration)}` : ''; };
+  // the parts (phrases) of the map shown, in seconds; the one at time t
+  const parts = () => { const r = state.results[state.tab]; return r ? r.comp.phrases.map((ph) => ({ from: secOfBeat(ph.start), to: secOfBeat(ph.start + ph.beats * r.comp.danceStep) })) : []; };
+  const partAt = (t) => { const ps = parts(); return ps.find((q) => t >= q.from - 0.01 && t < q.to - 0.01) || ps.find((q) => q.from > t) || ps[ps.length - 1] || null; };
+  function setLoop(on) { P.loop = on ? partAt(songTime()) : null; $('#btnLoop').setAttribute('aria-pressed', !!P.loop); drawStrip(); }
+  $('#btnLoop').addEventListener('click', () => { setLoop(!P.loop); if (P.loop && P.src && songTime() < P.loop.from) seek(P.loop.from); });
+  // a part back (to the start of this one first, unless it has only just begun) or on
+  function goPart(d) {
+    const t = songTime(), ps = parts(); if (!ps.length) return;
+    const to = d > 0 ? ps.find((q) => q.from > t + 0.05) : ps.slice().reverse().find((q) => q.from < t - (P.src ? 0.8 : 0.05));
+    seek(to ? to.from : d > 0 ? ps[ps.length - 1].from : ps[0].from);
+  }
+  $('#btnPrev').addEventListener('click', () => goPart(-1)); $('#btnNext').addEventListener('click', () => goPart(1));
   $('#btnPlay').addEventListener('click', () => (P.src ? stopPlay() : play()));
   function loop() {
     cancelAnimationFrame(P.raf);
     const step = () => {
       const t = songTime();
-      $('#clock').textContent = mmss(t);
+      if (P.loop && P.src && t >= P.loop.to) { play(P.loop.from); return; }
+      showClock();
       drawStrip(); drawView(); highlight();
       if (P.src) P.raf = requestAnimationFrame(step);
     };
@@ -733,11 +850,28 @@
       clickNodes.push(o);
     }
   }
-  $('#btnClick').addEventListener('click', () => {
-    clickOn = !clickOn;
-    $('#btnClick').textContent = clickOn ? 'クリック音を止める' : 'クリック音で確かめる';
+  // On or off, next to the play button; it stays as it is set while the song starts and stops.
+  function setClick(on) {
+    clickOn = on;
+    $('#btnClickP').setAttribute('aria-pressed', on); $('#clickState').textContent = on ? 'ON' : 'OFF';
+    $('#btnClick').textContent = on ? 'クリック音を止める' : 'クリック音で確かめる';
     songLevel();
-    if (clickOn) { if (!P.src) play(); else startClicks(); } else stopClicks();
+    if (on) startClicks(); else stopClicks();
+  }
+  $('#btnClickP').addEventListener('click', () => setClick(!clickOn));
+  // in the tempo pane: on, and playing at once
+  $('#btnClick').addEventListener('click', () => { setClick(!clickOn); if (clickOn && !P.src) play(); });
+
+  // keys, unless something is being typed or chosen. A button just clicked gives the keys back.
+  document.addEventListener('click', (e) => { const b = e.detail > 0 && e.target.closest('button'); if (b) b.blur(); });
+  document.addEventListener('keydown', (e) => {
+    const el = e.target, k = e.key.toLowerCase();
+    if (!state.an || $('#bench').hidden || e.ctrlKey || e.metaKey || e.altKey || /^(SELECT|TEXTAREA|SUMMARY|A)$/.test(el.tagName) || (el.tagName === 'INPUT' && /text|number/.test(el.type))) return;
+    const arrow = k === 'arrowleft' || k === 'arrowright';
+    if (arrow && el.type === 'range') return;
+    if (k === ' ') { if (el.tagName === 'BUTTON' || el.type === 'checkbox') return; $('#btnPlay').click(); }
+    else if (k === 'c') setClick(!clickOn); else if (k === 'l') $('#btnLoop').click(); else if (arrow) goPart(k === 'arrowleft' ? -1 : 1); else return;
+    e.preventDefault();
   });
 
   // ---- export -------------------------------------------------------------------------
@@ -878,6 +1012,7 @@
 
   window.addEventListener('resize', () => { drawStrip(); });
 
+  restoreSettings();
   window.DanceWorkshopState = state;   // for checking from the browser console
   window.DanceWorkshopBuildZip = buildZip;
 

@@ -12,11 +12,44 @@
     --right: #d14b6b; --left: #2f6fd6; --both: #d4a017;
   }
   * { box-sizing: border-box; }
+  html { scroll-padding-top: 110px; }
   body { margin: 0; font: 15px/1.6 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--ink); background: var(--bg); }
-  header { padding: 20px 24px 8px; max-width: 1100px; margin: 0 auto; }
-  header h1 { margin: 0; font-size: 22px; }
-  header p { margin: 4px 0 0; color: var(--muted); }
-  main { max-width: 1100px; margin: 0 auto; padding: 8px 24px 48px; display: grid; gap: 16px; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* the bar at the top: what is loaded, the state of the map, the main actions */
+  header.top { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; min-height: 56px; padding: 7px 18px; background: rgba(246,245,242,.97); border-bottom: 1px solid var(--line); }
+  header.top h1 { margin: 0; font-size: 18px; }
+  header.top nav { display: flex; gap: 12px; font-size: 13px; }
+  #status { flex: 1 1 180px; min-width: 0; }
+  header.top .bar { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 0; background: none; }
+  /* before a song is chosen */
+  #start { max-width: 720px; margin: 7vh auto 40px; padding: 0 20px; text-align: center; }
+  #start h2 { font-size: 26px; line-height: 1.35; margin: 0 0 6px; }
+  .drop { display: grid; gap: 6px; place-items: center; margin: 22px 0; padding: 44px 20px; border: 2px dashed #c9c3b7; border-radius: 14px; background: var(--panel); cursor: pointer; }
+  .drop:hover, body.dragging .drop { border-color: var(--accent); background: #fff8f3; }
+  .drop b { padding: 10px 26px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 16px; }
+  .file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  /* the workbench: the map on the left stays in view, the work on the right */
+  .bench { display: grid; grid-template-columns: minmax(300px, 490px) minmax(0, 1fr); gap: 16px; align-items: start; max-width: 1360px; margin: 0 auto; padding: 12px 18px 40px; }
+  .stage { position: sticky; top: 69px; display: grid; gap: 8px; }
+  .side { display: grid; gap: 10px; }
+  .panes { position: sticky; top: 57px; z-index: 4; display: flex; gap: 4px; padding: 6px 0 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .panes button { border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; padding: 7px 16px; color: var(--muted); }
+  .panes button:hover { color: var(--accent); }
+  .panes button.on { background: var(--panel); border-color: var(--line); color: var(--accent); font-weight: 600; margin-bottom: -1px; }
+  .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 11px; line-height: 18px; text-align: center; }
+  .badge:empty { display: none; }
+  .viewbox { position: relative; background: #191b22; border-radius: 10px; overflow: hidden; }
+  .viewkey { position: absolute; left: 12px; right: 12px; bottom: 6px; display: flex; gap: 10px; align-items: center; color: #cfd3dd; font-size: 12px; pointer-events: none; }
+  .viewkey label { margin-left: auto; pointer-events: auto; cursor: pointer; display: flex; gap: 4px; align-items: center; }
+  .player { display: flex; gap: 6px; align-items: center; }
+  .player button { min-height: 40px; padding: 4px 11px; white-space: nowrap; }
+  .player #btnPlay { min-width: 76px; }
+  .player svg { display: block; width: 18px; height: 18px; fill: currentColor; }
+  .toggle[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  #clock { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .keys { font-size: 12px; color: var(--muted); margin: 0; } kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; background: #fff; }
+  [hidden] { display: none !important; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }   /* wide tables scroll inside, not the page */
   section h2 { margin: 0 0 10px; font-size: 16px; }
   section h2 .n { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; margin-right: 6px; }
@@ -35,16 +68,18 @@
   .chip input { accent-color: var(--accent); }
   .bar { height: 6px; background: var(--rest); border-radius: 3px; overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+  .tabs button { padding: 3px 2px; line-height: 1.25; font-size: 14px; } .tabs small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
   .tabs button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
   canvas { display: block; width: 100%; border-radius: 8px; }
-  #strip { height: 54px; background: #faf9f6; border: 1px solid var(--line); cursor: pointer; }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  #strip { height: 46px; background: #faf9f6; border: 1px solid var(--line); cursor: pointer; touch-action: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 12px; color: var(--muted); }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-  .result { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
-  #view { aspect-ratio: 1 / 1; background: #191b22; }
+  /* the empty top of the square view is cut off */
+  #view { aspect-ratio: 1 / 1; max-width: max(300px, calc((100vh - 338px) / .86)); margin: -14% auto 0; border-radius: 0; }
   #coverImg { width: 96px; height: 96px; border-radius: 6px; background: var(--rest); object-fit: cover; }
-  .table { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  #resultSec .table { max-height: max(300px, calc(100vh - 262px)); }
+  .table { overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { position: sticky; top: 0; background: #faf9f6; font-weight: 600; }
@@ -67,6 +102,10 @@
   .swap .opts button { font: inherit; font-size: 13px; margin: 1px 3px 1px 0; padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
   .swap .opts button:hover { border-color: var(--accent); }
   .msgs { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+  #warns { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+  #warns li { padding: 4px 10px; border-radius: 6px; background: #eef6f0; color: var(--ok); }
+  #warns li.warn { background: #fdf3e4; color: var(--warn); } #warns li.note { background: #f3f1ec; color: var(--ink); }
+  #warns button { padding: 1px 10px; font-size: 13px; margin-left: 6px; }
   .msgs li.warn { color: var(--warn); }
   .stats { font-size: 13px; color: var(--muted); }
   h3.sub { margin: 14px 0 6px; font-size: 14px; }
@@ -93,111 +132,115 @@
   details.help > summary { cursor: pointer; color: var(--muted); font-size: 12px; width: max-content; }
   details.help > summary:hover { color: var(--accent); }
   details.help p { margin: 4px 0; }
-  #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; padding: 8px max(16px, calc((100% - 1100px) / 2 + 24px)); background: rgba(255,255,255,.96); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px rgba(0,0,0,.05); }
-  #dock[hidden] { display: none; }
-  #dockStatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  body.docked main { padding-bottom: 80px; }
-  @media (max-width: 820px) { .result { grid-template-columns: 1fr; } #view { max-width: 360px; } #dock button#dockResult { display: none; } }
+  .diffs [data-auto] { display: block; font-size: 11px; min-height: 1.4em; }
+  @media (hover: none) { .drop .mouse { display: none; } }
+  @media (max-width: 900px) {
+    html { scroll-padding-top: 0; }
+    header.top { position: relative; padding: 7px 10px; } header.top nav { margin-left: auto; }
+    header.top #status { flex-basis: 100%; } #status:empty { display: none; }
+    #actions { width: 100%; flex-wrap: nowrap; } #actions > * { flex: 1 1 auto; justify-content: center; padding: 6px 6px; font-size: 13px; min-height: 40px; white-space: nowrap; border-radius: 7px; }
+    #start { margin-top: 3vh; } #start h2 { font-size: 22px; }
+    .bench { grid-template-columns: minmax(0, 1fr); padding: 8px 10px 90px; gap: 10px; }
+    .stage { position: static; } #view { max-width: 100%; } .keys, #clockEnd { display: none; }
+    .side section { padding: 12px; } .panes { top: 0; overflow-x: auto; } .panes button { flex: 1 0 auto; padding: 9px 10px; }
+    #resultSec .table { max-height: 60vh; }
+    /* the player stays at the thumb */
+    .player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; padding: 8px 10px max(8px, env(safe-area-inset-bottom)); background: rgba(255,255,255,.97); border-top: 1px solid var(--line); }
+    .player { gap: 5px; } .player button { min-height: 44px; padding: 4px 8px; } .player #btnPlay { min-width: 66px; }
+    /* one block per difficulty in place of a wide table */
+    .diffs { overflow: visible; border: 0; } .diffs thead { display: none; }
+    .diffs tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .diffs td { border: 0; padding: 0; display: grid; font-size: 12px; } .diffs td::before { content: attr(data-l); color: var(--muted); }
+    .diffs td:first-child::before { content: none; } .diffs td:first-child { align-content: center; justify-items: start; } .diffs td.num { text-align: left; align-content: center; } .diffs td.num::before { display: inline; }
+    .diffs select { width: 100%; min-height: 36px; } select, input[type=number], input[type=text] { font-size: 16px; }
+  }
+  select { font: inherit; font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; max-width: 100%; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Synth Riders ダンス譜面工房</h1>
-  <p>手持ちの曲から、パラパラやチアの動きを組み合わせた Synth Riders の譜面（.synth）を作ります。ファイルはこのブラウザの中だけで処理され、どこにも送られません。</p>
+<header class="top">
+  <h1>ダンス譜面工房</h1>
+  <nav><a href="moves.html">フリエディタ</a><a href="editor.html">譜面エディタ</a></nav>
+  <span id="status" class="hint" role="status"></span>
+  <span class="row" id="actions" style="gap:6px" hidden>
+    <label class="chip" title="別の曲を選びます。曲のファイルを画面に落としても変えられます" tabindex="0" id="btnFile">曲を変える</label>
+    <button id="btnEditor" title="今の譜面を、パーツのまとまりのままエディタ（別のタブ）で開きます">エディタで開く</button>
+    <button id="topExport" class="primary">.synth を書き出す</button>
+  </span>
+  <div class="bar"><i id="prog"></i></div>
 </header>
-<main>
-  <section>
-    <h2><span class="n">1</span>曲を選ぶ</h2>
-    <div class="row">
-      <input type="file" id="file" accept=".ogg,.mp3,.wav,audio/*">
-      <span id="fileInfo" class="hint">OGG・MP3・WAV など、ブラウザで再生できる形式なら読み込めます。OGG 以外は、書き出すときに OGG に変換します（Quest で音が鳴ることを確かめたのは OGG だけです）。</span>
-    </div>
-    <div class="bar" style="margin-top:10px"><i id="prog"></i></div>
-    <div id="status" class="hint" style="margin-top:4px"></div>
-  </section>
+<input type="file" id="file" class="file" accept=".ogg,.mp3,.wav,audio/*" aria-label="曲のファイル">
 
-  <section id="tempoSec" hidden>
-    <h2><span class="n">2</span>テンポを確かめる</h2>
-    <div class="row">
-      <label class="field" style="width:120px"><span class="top">BPM</span><input type="number" id="bpm" step="0.01" min="40" max="300"></label>
-      <div id="cands" class="row"></div>
-    </div>
-    <div class="grid" style="margin-top:10px">
-      <label class="field"><span class="top">拍のずれ <output id="nudgeOut"></output></span><input type="range" id="nudge" min="-150" max="150" step="5" value="0"></label>
-      <label class="field"><span class="top">1拍目の位置</span>
-        <select id="downbeat"><option value="auto">自動</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
-      <label class="field" title="8カウントのフレーズを、曲のどの小節から始めるか"><span class="top">フレーズの頭</span>
-        <select id="heads"><option value="auto">自動（曲の区切りに合わせる）</option><option value="1">4小節ごとの1小節目</option><option value="2">4小節ごとの2小節目</option><option value="3">4小節ごとの3小節目</option><option value="4">4小節ごとの4小節目</option><option value="off">合わせない（前の決め方）</option></select></label>
-      <label class="field"><span class="top">無音とみなす音量 <output id="silenceOut"></output></span><input type="range" id="silence" min="-48" max="-16" step="2" value="-32"></label>
-    </div>
-    <p class="hint" style="margin:6px 0 0"><span id="soundSpan"></span> 無音の所（できた譜面の帯の灰色）には振りを入れません。曲の終わりの静かな所まで振りが入るときは、右に動かします。</p>
-    <details class="help"><summary>「フレーズの頭」の説明</summary><p class="hint">振りは8カウントのフレーズで組みます。「自動」は、音色・和音・音の大きさがはっきり変わる小節（サビの入りなど）がフレーズの頭になるように決めます。曲に半端な小節があるときは、短い「つなぎ」のフレーズを入れて、次の部分の頭に合わせ直します。サビの入りと振りの頭がずれて聞こえるときは、1〜4小節目を選んで直します（この場合、途中で合わせ直しはしません）。「合わせない」は、曲の始まりから2秒後の小節から数える前の決め方です。</p></details>
-    <div class="row" style="margin-top:10px">
-      <button id="btnClick">クリック音で確かめる</button>
-      <span class="hint">曲に合わせてクリック音が鳴ります（聞き取りやすいよう、その間は曲の音を小さくします）。ずれていたら「拍のずれ」で合わせてください。</span>
-    </div>
-  </section>
+<main id="start">
+  <h2>手持ちの曲から、踊る譜面を作る</h2>
+  <p class="hint">パラパラやチアの動きを組み合わせて、Synth Riders の譜面（.synth）を作ります。</p>
+  <label class="drop" for="file"><b>曲を選ぶ</b><span class="mouse">ここに曲のファイルを落としても始められます</span><span class="hint">OGG・MP3・WAV など。OGG 以外は、書き出すときに OGG に変換します</span></label>
+  <p class="hint">曲を選ぶと、テンポを測って5つの難易度の譜面ができます。聴いて確かめ、気になる所だけ直して書き出します。<br>ファイルはこのブラウザの中だけで処理され、どこにも送られません。</p>
+</main>
 
-  <section id="resultSec" hidden>
-    <h2><span class="n">3</span>できた譜面</h2>
+<main id="bench" class="bench" hidden>
+  <div class="stage">
     <div class="tabs" id="tabs"></div>
-    <canvas id="strip" height="54"></canvas>
+    <div class="viewbox">
+      <canvas id="view" width="640" height="640" aria-label="正面から見た譜面"></canvas>
+      <div class="viewkey"><span><span style="color:var(--right)">●</span> 右手</span><span><span style="color:#6aa5ff">●</span> 左手</span><span><span style="color:var(--both)">●</span> 両手</span><label title="腕が届かない所は赤い点線になります"><input type="checkbox" id="mannequin" checked>マネキン</label></div>
+    </div>
+    <div class="player">
+      <button id="btnPlay" class="primary" title="Space">再生</button>
+      <button id="btnClickP" class="toggle" aria-pressed="false" title="C：拍に合わせてクリック音を重ねます。その間、曲の音は小さくなります">クリック音 <span id="clickState">OFF</span></button>
+      <button id="btnPrev" aria-label="前の区間へ" title="←：前の区間へ"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
+      <button id="btnNext" aria-label="次の区間へ" title="→：次の区間へ"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg></button>
+      <button id="btnLoop" class="toggle" aria-pressed="false" aria-label="この区間をくり返す" title="L：この区間（8カウント）をくり返し再生します"><svg viewBox="0 0 24 24"><path d="M7 7h9v3l5-4-5-4v3H5v7h2zM17 17H8v-3l-5 4 5 4v-3h11v-7h-2z"/></svg></button>
+      <span id="clock" class="hint"><span id="clockNow">0:00</span><span id="clockEnd"></span></span>
+    </div>
+    <canvas id="strip" height="46" aria-label="曲全体の区間。押すとそこへ移ります"></canvas>
     <div class="legend">
       <span><i style="background:var(--quiet)"></i>静か</span><span><i style="background:var(--normal)"></i>普通</span>
-      <span><i style="background:var(--loud)"></i>盛り上がり</span><span><i style="background:var(--copy)"></i>くり返し（前と同じ振り）</span>
-      <span><i style="background:var(--wall)"></i>壁</span><span><i style="background:var(--rest)"></i>休み</span><span><i style="background:rgba(120,120,120,.55);height:5px"></i>無音（振りを入れない）</span>
+      <span><i style="background:var(--loud)"></i>盛り上がり</span><span><i style="background:var(--copy)"></i>くり返し</span>
+      <span><i style="background:var(--wall)"></i>壁</span><span><i style="background:var(--rest)"></i>休み</span><span><i style="background:rgba(120,120,120,.55);height:5px"></i>無音</span>
     </div>
-    <div class="row" style="margin:12px 0">
-      <button id="btnPlay">再生</button>
-      <span id="clock" class="hint">0:00</span>
-      <span id="stats" class="stats"></span>
-      <span class="spacer"></span>
-      <span class="hint">パターン <b id="seedOut">1</b></span>
-      <button id="btnSeed" title="同じ設定で、動きの選び方だけを変えます">別のパターンにする</button>
-    </div>
-    <div class="result">
-      <div>
-        <div class="table"><table><thead><tr><th>時刻</th><th>区間</th><th>動き（押すと入れ替え）</th></tr></thead><tbody id="rows"></tbody></table></div>
-        <ul id="msgs" class="msgs"></ul>
-      </div>
-      <div>
-        <canvas id="view" width="640" height="640"></canvas>
-        <div class="hint" style="margin-top:4px">正面から見たノーツ。<span style="color:var(--right)">●右手</span> <span style="color:var(--left)">●左手</span> <span style="color:var(--both)">●両手</span>、点線の円は頭の位置。
-          <label><input type="checkbox" id="mannequin" checked> マネキン</label>（腕が届かない所は赤い点線）</div>
-      </div>
-    </div>
-  </section>
+    <p class="keys"><kbd>Space</kbd> 再生　<kbd>C</kbd> クリック音　<kbd>←</kbd> <kbd>→</kbd> 区間　<kbd>L</kbd> くり返す</p>
+  </div>
 
-  <section id="exportSec" hidden>
-    <h2><span class="n">4</span>書き出す</h2>
-    <div class="grid">
-      <label class="field"><span class="top">曲名</span><input type="text" id="title"></label>
-      <label class="field"><span class="top">アーティスト</span><input type="text" id="artist"></label>
-      <label class="field"><span class="top">譜面作者</span><input type="text" id="mapper" value="SynthRiders Dance Workshop"></label>
+  <div class="side">
+    <div class="panes" role="tablist">
+      <button role="tab" data-pane="resultSec">動き</button><button role="tab" data-pane="tempoSec">曲とテンポ</button><button role="tab" data-pane="settingsSec">調整 <span class="badge" id="changed" title="初めの値から変えた所の数"></span></button><button role="tab" data-pane="exportSec">書き出す</button>
     </div>
-    <div class="row" style="margin-top:12px">
-      <img id="coverImg" alt="ジャケット">
-      <div style="display:grid; gap:6px; flex:1 1 220px; min-width:0">
-        <span class="hint" id="coverInfo"></span>
-        <div class="row" style="gap:8px">
-          <label class="chip">別の画像にする <input type="file" id="coverFile" accept="image/*" style="display:none"></label>
-          <button id="btnCoverSong" hidden>曲のジャケットに戻す</button>
-          <button id="btnCoverDrawn">曲名の画像にする</button>
-        </div>
-      </div>
-    </div>
-    <p class="hint" id="asciiWarn" style="color:#b3261e" hidden>Synth Riders は日本語をほとんど表示できず、【】などの記号は文字化けします。曲名・アーティスト・譜面作者は英語（半角の英数字）にしてください。</p>
-    <div class="row" style="margin-top:14px">
-      <button id="btnExport" class="primary">.synth を書き出す</button>
-      <span class="hint">チェックした難易度をすべて1つのファイルに入れます。</span>
-      <button id="btnEditor" title="今の譜面を、パーツのまとまりのままエディタ（別のタブ）で開きます">エディタで開く</button>
-      <span class="hint">パーツを1つずつ入れ替えたり、ノーツを直したりできます。</span>
-    </div>
-  </section>
 
-  <section id="settingsSec" hidden>
-    <h2><span class="n">5</span>譜面を調整する</h2>
-    <p class="hint" style="margin:-4px 0 8px">変えるとすぐに作り直します。結果は上の「できた譜面」と、下のバーで確かめられます。</p>
+    <section id="resultSec" role="tabpanel">
+      <div class="row" style="margin-bottom:10px">
+        <label>曲のジャンル <select id="genre"></select></label>
+        <span class="row" style="gap:4px" title="同じ設定のまま、動きの選び方だけを変えます"><button id="btnSeedBack" aria-label="前のパターンに戻す">◀</button><span>パターン <b id="seedOut">1</b></span><button id="btnSeed">別のパターンにする</button></span>
+      </div>
+      <p class="hint" id="genreHint" style="margin:-4px 0 8px"></p>
+      <ul id="warns"></ul>
+      <div class="table"><table><thead><tr><th>時刻</th><th title="押すと、強さとくり返しを変えられます">区間</th><th>動き（押すと入れ替え）</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <p id="stats" class="stats" style="margin:8px 0 0"></p>
+      <details class="help"><summary>この譜面について</summary><ul id="msgs" class="msgs"></ul></details>
+    </section>
+
+    <section id="tempoSec" role="tabpanel" hidden>
+      <div class="row" style="align-items:flex-end">
+        <label class="field" style="width:120px"><span class="top">BPM</span><input type="number" id="bpm" step="0.01" min="40" max="300"></label>
+        <div id="cands" class="row" style="gap:6px"></div>
+        <button id="btnClick">クリック音で確かめる</button>
+      </div>
+      <p class="hint" style="margin:6px 0 12px">クリック音が曲の拍と合っているか聴いて、ずれていたら「拍のずれ」で合わせます。鳴っている間は、曲の音を小さくします。</p>
+      <div class="grid">
+        <label class="field"><span class="top">拍のずれ <output id="nudgeOut"></output></span><input type="range" id="nudge" min="-150" max="150" step="5" value="0"></label>
+        <label class="field"><span class="top">1拍目の位置</span>
+          <select id="downbeat"><option value="auto">自動</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+        <label class="field" title="8カウントのフレーズを、曲のどの小節から始めるか"><span class="top">フレーズの頭</span>
+          <select id="heads"><option value="auto">自動（曲の区切りに合わせる）</option><option value="1">4小節ごとの1小節目</option><option value="2">4小節ごとの2小節目</option><option value="3">4小節ごとの3小節目</option><option value="4">4小節ごとの4小節目</option><option value="off">合わせない（前の決め方）</option></select></label>
+        <label class="field"><span class="top">無音とみなす音量 <output id="silenceOut"></output></span><input type="range" id="silence" min="-48" max="-16" step="2" value="-32"></label>
+      </div>
+    <details class="help"><summary>「フレーズの頭」の説明</summary><p class="hint">振りは8カウントのフレーズで組みます。「自動」は、音色・和音・音の大きさがはっきり変わる小節（サビの入りなど）がフレーズの頭になるように決めます。曲に半端な小節があるときは、短い「つなぎ」のフレーズを入れて、次の部分の頭に合わせ直します。サビの入りと振りの頭がずれて聞こえるときは、1〜4小節目を選んで直します（この場合、途中で合わせ直しはしません）。「合わせない」は、曲の始まりから2秒後の小節から数える前の決め方です。</p></details>
+      <p class="hint" style="margin:6px 0 0"><span id="soundSpan"></span> 無音の所（帯の灰色）には振りを入れません。曲の終わりの静かな所まで振りが入るときは、「無音とみなす音量」を右に動かします。</p>
+      <p class="hint" id="fileInfo" style="margin:6px 0 0"></p>
+    </section>
+
+    <section id="settingsSec" role="tabpanel" hidden>
+      <div class="row" style="margin-bottom:6px"><span class="hint" style="flex:1 1 240px">変えるとすぐに作り直します。ここの設定は、次に開いたときも残ります。</span><button id="btnReset">初めの値に戻す</button></div>
     <details class="grp" open>
       <summary>難易度ごとの量と速さ</summary>
     <div class="table diffs">
@@ -220,8 +263,7 @@
     </details>
     <details class="grp" open>
       <summary>使う動き</summary>
-    <div class="row" style="margin-bottom:6px"><label>曲のジャンル <select id="genre"></select></label> <span class="hint" id="genreHint"></span></div>
-<details class="help"><summary>説明</summary><p class="hint">曲のジャンルを選ぶと、動きの質（鋭い・滑らか・揺れる・宙に留まる・沈む・震える）と、動きの元になったダンス（ロッキング・ポッピングなど）の選ばれやすさが変わります。下のつまみも、そのジャンルの初期値になります（あとから自由に動かせます）。決めのポーズの出やすさと、前のフレーズの前半をくり返す割合も、ジャンルで少し変わります。「指定なし」は今までどおりです。重みは仮の値です。</p></details>
+<details class="help"><summary>説明</summary><p class="hint">「動き」の欄で曲のジャンルを選ぶと、動きの質（鋭い・滑らか・揺れる・宙に留まる・沈む・震える）と、動きの元になったダンス（ロッキング・ポッピングなど）の選ばれやすさが変わります。下のつまみも、そのジャンルの初期値になります（あとから自由に動かせます）。決めのポーズの出やすさと、前のフレーズの前半をくり返す割合も、ジャンルで少し変わります。「指定なし」は今までどおりです。重みは仮の値です。</p></details>
     <div class="grid">
       <label class="field"><span class="top">突き出す系 <output id="f_hitOut"></output></span><input type="range" id="f_hit" min="0" max="10" step="1" value="5"></label>
       <label class="field"><span class="top">回す系 <output id="f_circleOut"></output></span><input type="range" id="f_circle" min="0" max="10" step="1" value="5"></label>
@@ -295,15 +337,33 @@
       <label class="field"><span class="top">つなぎの速さ（最高） <output id="maxSpeedOut"></output></span><input type="range" id="maxSpeed" min="2" max="6" step="0.5" value="4"></label>
     </div>
     </details>
-  </section>
+    </section>
+
+    <section id="exportSec" role="tabpanel" hidden>
+      <div class="grid">
+        <label class="field"><span class="top">曲名</span><input type="text" id="title"></label>
+        <label class="field"><span class="top">アーティスト</span><input type="text" id="artist"></label>
+        <label class="field"><span class="top">譜面作者</span><input type="text" id="mapper" value="SynthRiders Dance Workshop"></label>
+      </div>
+      <p class="hint" id="asciiWarn" style="color:#b3261e" hidden>Synth Riders は日本語をほとんど表示できず、【】などの記号は文字化けします。曲名・アーティスト・譜面作者は英語（半角の英数字）にしてください。</p>
+      <div class="row" style="margin-top:12px">
+        <img id="coverImg" alt="ジャケット">
+        <div style="display:grid; gap:6px; flex:1 1 220px; min-width:0">
+          <span class="hint" id="coverInfo"></span>
+          <div class="row" style="gap:8px">
+            <label class="chip">別の画像にする <input type="file" id="coverFile" accept="image/*" style="display:none"></label>
+            <button id="btnCoverSong" hidden>曲のジャケットに戻す</button>
+            <button id="btnCoverDrawn">曲名の画像にする</button>
+          </div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button id="btnExport" class="primary">.synth を書き出す</button>
+        <span class="hint" id="exportInfo"></span>
+      </div>
+    </section>
+  </div>
 </main>
-<div id="dock" hidden>
-  <span id="dockStatus" class="hint"></span>
-  <span class="spacer"></span>
-  <button id="dockResult">できた譜面を見る</button>
-  <button id="dockEditor">エディタで開く</button>
-  <button id="dockExport" class="primary">.synth を書き出す</button>
-</div>
 
 <script src="dictionary/dance-dictionary.js"></script>
 <script src="src/synth-writer.js"></script>
@@ -313,6 +373,7 @@
 <script src="src/audio-analysis.js"></script>
 <script src="src/cover-art.js"></script>
 <script src="src/mannequin.js"></script>
+<script src="src/wall-view.js"></script>
 <script src="src/front-view.js"></script>
 <script src="src/project-store.js"></script>
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
