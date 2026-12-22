@@ -136,6 +136,14 @@
   const GROOVE_PULL = 5;
   const GROOVE_AGAIN = 0.3;              // x the weight of the rhythm of the part before
   const GROOVE_MOVES = 4;                // a main rhythm needs this many moves that have it
+  // How much more the loud parts are danced (docs/dance-system.md, F2): the hands moved about as
+  // fast in a chorus as anywhere else. With opts.contrast a move is weighed by how far the hands
+  // travel in it, (travel / TRAVEL_MID) ^ (CONTRAST_TRAVEL[level] * contrast / 5), a far jump into
+  // it counts as flowing better or worse (CONTRAST_JUMP), and the calmer parts are danced smaller
+  // (CONTRAST_SIZE). The speed limits stay as they are.
+  const CONTRAST_TRAVEL = [-1, -1, 3];
+  const CONTRAST_JUMP = [-0.5, -0.5, 2];
+  const CONTRAST_SIZE = [0.05, 0.08, 0];
   // The chorus hook (the first loud phrase, repeated where loud parts start) is picked to be
   // easy to remember: hits more often and always a set at the end (K-pop's point choreography).
   const HOOK_HIT = 1.5;
@@ -288,6 +296,8 @@
    *     (from - of) beats earlier, the same way; of = null: never a repeat, not even the
    *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag)),
    *   groove (0..10, default 5, 0 = off): how strongly each part keeps to one rhythm (GROOVE_PULL),
+   *   contrast (0..10, default 5, 0 = off): how much more the hands move in loud parts than in the
+   *     others (CONTRAST_TRAVEL),
    *   heads ('auto' (default): phrases start where the song changes; 1..4: at this bar of every
    *     four; 'off': from the first bar after leadIn on), steady (bool, default true: one
    *     strength per part of the song). Both need song.edges, except heads 1..4
@@ -314,6 +324,9 @@
     const kimeK = (opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1) * genre.kime;
     const pairChance = PAIR_CHANCE.map((c) => Math.min(0.95, c * genre.pair));
     const finaleOn = opts.finale !== false;
+    const contrastK = Math.max(0, Math.min(10, opts.contrast != null ? +opts.contrast : 5)) / 5;
+    const sizeOf = (level) => { const lv = Math.max(0, level); return Math.round(((genre.size || SIZE_BY_LEVEL)[lv] - CONTRAST_SIZE[lv] * contrastK) * 100) / 100; };
+    const travelFit = (m, level) => (contrastK ? Math.min(4, Math.max(0.25, Math.pow(shapeOf(m).travel / TRAVEL_MID, CONTRAST_TRAVEL[level] * contrastK))) : 1);
     const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, opts.groove != null ? +opts.groove : 5)) / 5;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
     const handTarget = HAND_TARGET.map((t) => {
@@ -601,15 +614,16 @@
 
     // genre.jump: a far jump into the next move counts as flowing better (rock: big, slashing
     // moves), by jump x the mean distance of the hands' jumps over the width of the body
-    function jumpBonus(prev, ends) {
-      if (!genre.jump) return 0;
+    function jumpBonus(prev, ends, level) {
+      const jump = (genre.jump || 0) + CONTRAST_JUMP[level] * contrastK;
+      if (!jump) return 0;
       let sum = 0, n = 0;
       for (const h of ['R', 'L']) {
         const a = prev && prev[h], b = ends.first[h];
         if (!a || !b) continue;
         sum += Math.hypot(b.x - a.x, b.y - a.y); n++;
       }
-      return n ? genre.jump * sum / n / scale.x : 0;
+      return n ? jump * sum / n / scale.x : 0;
     }
 
     // how the hands get from where they are (prev) to the start of a move placed at count `at`
@@ -729,7 +743,7 @@
     //         rhythm: the part's main rhythm (see pickRhythm) }
     function buildPhrase(level, at0, prev, tail, prefix = [], presized = false, role = {}) {
       const len = role.len || LEN, link = len < LEN;
-      const S = stretchOf(level), Z = (genre.size || SIZE_BY_LEVEL)[Math.max(0, level)], ppool = S === 1 ? pool : poolSlow;
+      const S = stretchOf(level), Z = sizeOf(level), ppool = S === 1 ? pool : poolSlow;
       if (!presized) prefix = prefix.map((st) => sized(st, S, Z));
       const steps = prefix.slice();
       for (const st of prefix) tail = extend(tail, st);
@@ -802,7 +816,7 @@
         const good = [];
         const boundary = pos === 0;
         const lv = Math.max(0, level);
-        const base = (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * (role.hook && c.group === 'hit' ? HOOK_HIT : 1) * freqOf(c) * (SET_WEIGHT[c.set] || 1) * genreWeight(genre, c);
+        const base = (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * (role.hook && c.group === 'hit' ? HOOK_HIT : 1) * freqOf(c) * (SET_WEIGHT[c.set] || 1) * genreWeight(genre, c) * travelFit(c, lv);
         const norm = kindNorm(choices, base, lv);
         const inRhythm = (c) => (role.rhythm ? grooveFit(role.rhythm, moveBeats(c.id, S), Math.round(pos * k * 4)) : 1);
         for (let tries = 0; tries < 14 && good.length < FLOW_CANDIDATES; tries++) {
@@ -815,7 +829,7 @@
             const tr = check(prev, tail, sized({ move: m.id, mirror }, S, Z), it.ends, at0 + pos);
             const cand = { m, mirror, score: tr.score, ok: tr.ok, fast: tr.fast };
             if (tr.ok) {
-              if (!good.some((g) => g.m === m && g.mirror === mirror)) good.push(Object.assign(cand, { flow: flow(prev, it.ends, boundary) + jumpBonus(prev, it.ends) }));
+              if (!good.some((g) => g.m === m && g.mirror === mirror)) good.push(Object.assign(cand, { flow: flow(prev, it.ends, boundary) + jumpBonus(prev, it.ends, lv) }));
               break;
             }
             if (!best || tr.score > best.score + 1e-9) best = cand;
@@ -917,7 +931,7 @@
     const comboFit = new Map();
     function pickCombo(level, at0, prev, tail, rhythm) {
       if (phraseRest || freq.combo <= 0 || rng() >= Math.min(0.9, COMBO_CHANCE[level] * freq.combo / 5)) return null;
-      const S = stretchOf(level), Z = (genre.size || SIZE_BY_LEVEL)[level];
+      const S = stretchOf(level), Z = sizeOf(level);
       const wallsIn = opts.walls && wallsK > 0 && canStep && difficulty !== 'Easy';
       const usable = (c) => c.level <= cap && c.steps.every((st) => {
         if (st.body || st.lean) { if (!wallsIn) return false; }
@@ -952,7 +966,7 @@
       }
       const g = wpick(rng, good, ({ c, flow: f }) => {
         const ms = c.steps.filter((st) => st.move).map((st) => D.moveIndex[st.move]);
-        const w = ms.reduce((n, m) => n + freqOf(m) * genreWeight(genre, m), 0) / ms.length;
+        const w = ms.reduce((n, m) => n + freqOf(m) * genreWeight(genre, m) * travelFit(m, level), 0) / ms.length;
         return (ENERGY_FIT[level][c.energy] || 1) * w * Math.exp(0.5 * f) * (rhythm ? grooveFit(rhythm, beatsHit(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), 0) : 1) / (1 + 2 * (comboUsed[c.id] || 0));
       });
       if (!g) return null;
