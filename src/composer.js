@@ -130,7 +130,7 @@
   const COMBO_CHANCE = [0.25, 0.3, 0.3];
   // The rhythm of a part (docs/dance-system.md, F1): dances keep one rhythm going, but here it
   // was whatever the moves happened to have ("a note every beat" and "every other beat" mixed
-  // inside a phrase). With opts.groove each part of the song gets a main rhythm (which quarter
+  // inside a phrase). With opts.groove (5 felt best on Quest, against 0 and 10) each part of the song gets a main rhythm (which quarter
   // beats of a bar have a note), and a move is weighed by exp(-GROOVE_PULL * groove / 5 * misfit).
   // All loud parts share theirs; another part rather takes one its neighbour does not have.
   const GROOVE_PULL = 5;
@@ -287,7 +287,7 @@
    *   repeats ([{ from, to, of }]: phrases starting inside from..to dance the phrase starting
    *     (from - of) beats earlier, the same way; of = null: never a repeat, not even the
    *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag)),
-   *   groove (0..10, default 0 = off): how strongly each part keeps to one rhythm (GROOVE_PULL),
+   *   groove (0..10, default 5, 0 = off): how strongly each part keeps to one rhythm (GROOVE_PULL),
    *   heads ('auto' (default): phrases start where the song changes; 1..4: at this bar of every
    *     four; 'off': from the first bar after leadIn on), steady (bool, default true: one
    *     strength per part of the song). Both need song.edges, except heads 1..4
@@ -314,7 +314,7 @@
     const kimeK = (opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1) * genre.kime;
     const pairChance = PAIR_CHANCE.map((c) => Math.min(0.95, c * genre.pair));
     const finaleOn = opts.finale !== false;
-    const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, +opts.groove || 0)) / 5;
+    const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, opts.groove != null ? +opts.groove : 5)) / 5;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
     const handTarget = HAND_TARGET.map((t) => {
       const one = Math.min(0.85, t.one * oneK), rest = (1 - t.one) || 1, out = { one };
