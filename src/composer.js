@@ -144,6 +144,44 @@
   const CONTRAST_TRAVEL = [-1, -1, 3];
   const CONTRAST_JUMP = [-0.5, -0.5, 2];
   const CONTRAST_SIZE = [0.05, 0.08, 0];
+  // The sounds that stand out (docs/dance-system.md, O2): not every kick and snare, but the few a
+  // phrase that are stronger than what is around them (2 beats to each side) and than the same
+  // place in the bars around. With opts.accents a move with a note on such a sound is weighed up
+  // and one that lets it pass is weighed down, exp(+-ACCENT_PULL * accents / 5), more so when a
+  // hand comes down into a low sound, or comes from far into a high one (ACCENT_SHAPE).
+  const ACCENT_MIN = 0.6, ACCENT_OUT = 0.4;       // how strong, and how far it stands out (0..1)
+  const ACCENT_APART = 4;                         // half beats between two of them
+  const ACCENT_PULL = 2;
+  const ACCENT_SHAPE = 0.7;
+  // Nearly all moves hit on their counts, so choosing them does not reach a sound between two
+  // counts. There a phrase gets three poses over four counts, the middle one on the sound and
+  // held over the next count (1, 2-and, 4: the 3-3-2 of so much dance music), once a phrase at
+  // most and this often (times accents / 5).
+  const OFFBEAT_CHANCE = 0.85;
+  // Not where a beat held over sounds this strongly itself (the first beat of a bar, any other):
+  // on Quest, going past a loud first beat right after the sound felt off.
+  const HELD_MAX = [0.5, 0.8];
+  // [{ at (half beat of the song), low (else high), out }] of the half beats from..to: one more
+  // than there are 8 beats, at most
+  function standouts(song, from, to) {
+    const found = [];
+    for (const kind of ['low', 'hi']) {
+      const v = song[kind];
+      if (!v) continue;
+      const over = (i, ds) => { let n = 0, sum = 0; for (const d of ds) if (i + d >= 0 && i + d < v.length) { sum += v[i + d]; n++; } return n ? v[i] - sum / n : 0; };
+      for (let i = Math.max(0, from); i < Math.min(to, v.length); i++) {
+        if (v[i] < ACCENT_MIN) continue;
+        const out = (over(i, [-4, -3, -2, -1, 1, 2, 3, 4]) + over(i, [-16, -8, 8, 16])) / 2;
+        if (out >= ACCENT_OUT) found.push({ at: i, low: kind === 'low', out });
+      }
+    }
+    const best = [];
+    for (const a of found.sort((x, y) => y.out - x.out || x.at - y.at)) {
+      if (best.length > Math.floor((to - from) / 16)) break;
+      if (best.every((b) => Math.abs(b.at - a.at) >= ACCENT_APART)) best.push(a);
+    }
+    return best.sort((x, y) => x.at - y.at);
+  }
   // The chorus hook (the first loud phrase, repeated where loud parts start) is picked to be
   // easy to remember: hits more often and always a set at the end (K-pop's point choreography).
   const HOOK_HIT = 1.5;
@@ -298,6 +336,8 @@
    *   groove (0..10, default 5, 0 = off): how strongly each part keeps to one rhythm (GROOVE_PULL),
    *   contrast (0..10, default 5, 0 = off): how much more the hands move in loud parts than in the
    *     others (CONTRAST_TRAVEL),
+   *   accents (0..10, default 5, 0 = off): how much the moves are chosen to hit the sounds that
+   *     stand out (see ACCENT_PULL; needs song.low / song.hi),
    *   heads ('auto' (default): phrases start where the song changes; 1..4: at this bar of every
    *     four; 'off': from the first bar after leadIn on), steady (bool, default true: one
    *     strength per part of the song). Both need song.edges, except heads 1..4
@@ -327,6 +367,7 @@
     const contrastK = Math.max(0, Math.min(10, opts.contrast != null ? +opts.contrast : 5)) / 5;
     const sizeOf = (level) => { const lv = Math.max(0, level); return Math.round(((genre.size || SIZE_BY_LEVEL)[lv] - CONTRAST_SIZE[lv] * contrastK) * 100) / 100; };
     const travelFit = (m, level) => (contrastK ? Math.min(4, Math.max(0.25, Math.pow(shapeOf(m).travel / TRAVEL_MID, CONTRAST_TRAVEL[level] * contrastK))) : 1);
+    const accentPull = ACCENT_PULL * Math.max(0, Math.min(10, opts.accents != null ? +opts.accents : 5)) / 5;
     const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, opts.groove != null ? +opts.groove : 5)) / 5;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
     const handTarget = HAND_TARGET.map((t) => {
@@ -736,11 +777,78 @@
       return g ? g.key : null;
     }
 
+    // ---- the sounds that stand out (see ACCENT_PULL) -------------------------------
+    // the notes of some steps: half beat of the music from their start -> { drop, dist }, how far
+    // a hand comes down into the note, and comes at all (body units; 0 for a hand's first note)
+    const noteCache = new Map();
+    function notesOf(steps, key) {
+      if (!noteCache.has(key)) {
+        const ex = D.expandPhrase({ steps }), out = new Map(), end = ex.beats * k * 2;
+        for (const h of ['R', 'L']) {
+          let last = null;
+          for (const tr of ex[h].concat(ex.B).sort((a, b) => a.points[0][0] - b.points[0][0])) {
+            const [t, x, y] = tr.points[0], i = Math.round(t * k * 2);
+            if (Math.abs(t * k * 2 - i) < 0.01 && i < end) {
+              const e = out.get(i) || { drop: 0, dist: 0 };
+              if (last) { e.drop = Math.max(e.drop, last[2] - y); e.dist = Math.max(e.dist, Math.hypot(x - last[1], y - last[2])); }
+              out.set(i, e);
+            }
+            last = tr.points[tr.points.length - 1];
+          }
+        }
+        noteCache.set(key, { notes: out, len: end });
+      }
+      return noteCache.get(key);
+    }
+    // the weight of notes starting at half beat `at` of the song. join: the first note's
+    // { drop, dist } from where the hands are, if known
+    function accentFit(accents, { notes, len }, at, join) {
+      if (!accentPull || !accents || !accents.length) return 1;
+      let sum = 0;
+      for (const a of accents) {
+        if (a.at < at || a.at >= at + len) continue;
+        const e = notes.get(a.at - at);
+        if (!e) { sum -= 1; continue; }
+        const g = join && a.at === at ? join : e;
+        sum += 1 + ACCENT_SHAPE * Math.max(0, Math.min(1, a.low ? g.drop : g.dist));
+      }
+      return Math.exp(accentPull * sum);
+    }
+    // is there a strong beat between these half beats of the song (see HELD_MAX)
+    function holdsOver(from, to) {
+      for (let i = from + 1; i < to; i++) {
+        if (i % 2 === 0 && Math.max((song.low && song.low[i]) || 0, (song.hi && song.hi[i]) || 0) >= HELD_MAX[i % 8 ? 1 : 0]) return true;
+      }
+      return false;
+    }
+    // where the three poses go: { from (count of the phrase), beats: [3 lengths], on (which one is
+    // on the sound), low } for the sound that stands out most between two counts of from..to
+    function offbeatPlace(accents, at0, from, to, S) {
+      if (rng() >= OFFBEAT_CHANCE * accentPull / ACCENT_PULL) return null;
+      for (const a of (accents || []).slice().sort((x, y) => y.out - x.out)) {
+        const u = a.at / (2 * k) - at0, n = Math.floor(u + 1e-6), f = u - n;
+        if (f < 0.01 || holdsOver(a.at, a.at + Math.round((2 - f) * 2 * k))) continue;
+        for (const [first, beats, on] of [[n - 1, [1 + f, 2 - f, 1], 1], [n - 2, [1, 1 + f, 2 - f], 2]]) {
+          if (first >= from && (first - from) % (2 * S) === 0 && first + 4 <= to) return { from: first, beats, on, low: a.low };
+        }
+      }
+      return null;
+    }
+    function joinOf(prev, ends) {
+      const g = { drop: 0, dist: 0 };
+      for (const h of ['R', 'L']) {
+        const a = prev && prev[h], b = ends.first[h];
+        if (!a || !b || b.t > 1e-6) continue;
+        g.drop = Math.max(g.drop, (a.y - b.y) / scale.y); g.dist = Math.max(g.dist, Math.hypot((b.x - a.x) / scale.x, (b.y - a.y) / scale.y));
+      }
+      return g;
+    }
+
     // prefix: steps the phrase starts with (presized: already at this phrase's stretch, as the
     // first half of the phrase before)
     // role: { kime: chance of the set (else the level's), build: build up to a loud part,
     //         hook: the chorus hook (see HOOK_HIT), len: units, for a link (else a whole phrase),
-    //         rhythm: the part's main rhythm (see pickRhythm) }
+    //         rhythm: the part's main rhythm (see pickRhythm), accents: standouts() of the phrase }
     function buildPhrase(level, at0, prev, tail, prefix = [], presized = false, role = {}) {
       const len = role.len || LEN, link = len < LEN;
       const S = stretchOf(level), Z = sizeOf(level), ppool = S === 1 ? pool : poolSlow;
@@ -780,6 +888,7 @@
       const frag = build || (kime && rng() < (FRAG_CHANCE[Math.max(0, level)] || 0));
       const fragAt = end - (kimePrep ? 2 : 3) * kimeLen;
       let fragged = !frag;
+      let onBetween = accentPull && !link && !build && !role.hook && stepAt < 0 && difficulty !== 'Easy' ? offbeatPlace(role.accents, at0, pos, frag ? fragAt : end, S) : null;
       while (pos < end && guard++ < 30) {
         const rem = end - pos;
         if (!fragged && pos >= fragAt) {
@@ -787,7 +896,13 @@
           const n = fragment(Math.min(3, Math.floor(rem / kimeLen)));
           if (n) { stats.frag++; if (build) stats.build++; continue; }
         }
-        const limit = fragged ? rem : fragAt - pos;     // room for moves
+        if (onBetween && pos >= onBetween.from) {
+          const o = onBetween;
+          onBetween = null;
+          if (pos === o.from && offbeat(o)) continue;
+        }
+        const room = onBetween ? onBetween.from : fragged ? end : fragAt;
+        const limit = room - pos;                       // room for moves
         if (stepAt >= 0 && !stepped && pos >= stepAt && rem >= 4 * S) {
           stepped = true;
           const unit = STEP_UNITS[Math.floor(rng() * STEP_UNITS.length)].map((st) => sized(st, S));
@@ -819,8 +934,9 @@
         const base = (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * (role.hook && c.group === 'hit' ? HOOK_HIT : 1) * freqOf(c) * (SET_WEIGHT[c.set] || 1) * genreWeight(genre, c) * travelFit(c, lv);
         const norm = kindNorm(choices, base, lv);
         const inRhythm = (c) => (role.rhythm ? grooveFit(role.rhythm, moveBeats(c.id, S), Math.round(pos * k * 4)) : 1);
+        const onAccent = (c, join) => accentFit(role.accents, notesOf([sized({ move: c.id }, S)], `${c.id}/${S}`), Math.round((at0 + pos) * k * 2), join);
         for (let tries = 0; tries < 14 && good.length < FLOW_CANDIDATES; tries++) {
-          const m = wpick(rng, choices, (c) => base(c) * handBias(c.id, lv, norm) * fresh(c.id) * inRhythm(c));
+          const m = wpick(rng, choices, (c) => base(c) * handBias(c.id, lv, norm) * fresh(c.id) * inRhythm(c) * onAccent(c));
           if (!m) break;
           const first = rng() < 0.5;
           for (const mirror of [first, !first]) {
@@ -829,13 +945,13 @@
             const tr = check(prev, tail, sized({ move: m.id, mirror }, S, Z), it.ends, at0 + pos);
             const cand = { m, mirror, score: tr.score, ok: tr.ok, fast: tr.fast };
             if (tr.ok) {
-              if (!good.some((g) => g.m === m && g.mirror === mirror)) good.push(Object.assign(cand, { flow: flow(prev, it.ends, boundary) + jumpBonus(prev, it.ends, lv) }));
+              if (!good.some((g) => g.m === m && g.mirror === mirror)) good.push(Object.assign(cand, { flow: flow(prev, it.ends, boundary) + jumpBonus(prev, it.ends, lv), join: accentPull ? joinOf(prev, it.ends) : null }));
               break;
             }
             if (!best || tr.score > best.score + 1e-9) best = cand;
           }
         }
-        if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow) * inRhythm(g.m));
+        if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow) * inRhythm(g.m) * onAccent(g.m, g.join));
         if (best && best.ok) stats.flow += best.flow;
         // nothing fits before the poses: wait for them
         if (!best && limit < rem) { steps.push({ rest: limit }); pos += limit; tail = []; lastId = null; continue; }
@@ -849,12 +965,42 @@
         // "then the same on the other side": a lopsided move is answered by its mirror as
         // set (answerP); of the others a 2-count move always, a 4-count move sometimes
         const lop = lopsided(info(best.m.id, best.mirror, S, Z).hands);
-        const again = (fragged ? end : fragAt) - pos >= best.m.beats * S && (lop ? wantAnswer : best.m.beats <= 2 || rng() < ANSWER_4);
+        const again = room - pos >= best.m.beats * S && (lop ? wantAnswer : best.m.beats <= 2 || rng() < ANSWER_4);
         if (lop) stats.lopsided++;
         if (again) {
           const it = info(best.m.id, !best.mirror, S, Z);
           if (it.ok && check(prev, tail, sized({ move: best.m.id, mirror: !best.mirror }, S, Z), it.ends, at0 + pos).ok) { place(best.m, !best.mirror); lastId = best.m.id; if (lop) stats.answered++; }
         }
+      }
+      // the three poses around a sound between two counts (see OFFBEAT_CHANCE), from here: the
+      // middle one lower than the hands before it for a low sound, far from them for a high one
+      function offbeat(o) {
+        const names = FRAG_POSES[1].concat(level >= 1 ? FRAG_POSES[2] : []).filter((id) => D.poseIndex[id].level <= cap && kimeOk(id));
+        const all = names.flatMap((id) => (poseSym(id) ? [{ pose: id }] : [{ pose: id }, { pose: id, mirror: true }]));
+        let found = null;
+        for (let tries = 0; tries < 6 && !found; tries++) {
+          let p = prev, tl = tail, at = at0 + pos;
+          const put = [];
+          for (let i = 0; i < 3; i++) {
+            const good = [];
+            for (const a of all) {
+              if (put.some((x) => x.pose === a.pose)) continue;
+              const st = Object.assign({ beats: o.beats[i], accent: true }, a), e = trimmedEnds(D.expandPhrase({ steps: [st] }));
+              if (!check(p, tl, st, e, at).ok) continue;
+              const j = joinOf(p, e);
+              good.push({ st, e, w: Math.exp(FLOW_SHARPNESS * flow(p, e, false) + (i === o.on ? 2 * Math.max(-1, Math.min(1.5, o.low ? j.drop : j.dist)) : 0)) });
+            }
+            const g = wpick(rng, good, (x) => x.w);
+            if (!g) break;
+            put.push(g.st); tl = extend(tl, g.st);
+            p = asHit(mergeLast(p, lastOf(g.e, at))); at += o.beats[i];
+          }
+          if (put.length === 3) found = { put, p, tl };
+        }
+        if (!found) return false;
+        for (const st of found.put) { steps.push(st); handUse[level][poseSym(st.pose) ? 'sym' : 'asym'] += st.beats; }
+        prev = found.p; tail = found.tl; pos += 4; lastId = null; stats.offbeat++;
+        return true;
       }
       // n one-count poses from here (each a count long at this stretch), none twice; for a
       // build-up each higher than the last, starting at the chest or below. Returns how many
@@ -929,7 +1075,7 @@
     const LEAN_FLIP = { right: 'left', left: 'right' };
     const flipCombo = (steps) => steps.map((st) => (st.rest ? st : Object.assign({}, st, { mirror: !st.mirror }, st.lean ? { lean: LEAN_FLIP[st.lean] } : {})));
     const comboFit = new Map();
-    function pickCombo(level, at0, prev, tail, rhythm) {
+    function pickCombo(level, at0, prev, tail, rhythm, accents) {
       if (phraseRest || freq.combo <= 0 || rng() >= Math.min(0.9, COMBO_CHANCE[level] * freq.combo / 5)) return null;
       const S = stretchOf(level), Z = sizeOf(level);
       const wallsIn = opts.walls && wallsK > 0 && canStep && difficulty !== 'Easy';
@@ -967,7 +1113,7 @@
       const g = wpick(rng, good, ({ c, flow: f }) => {
         const ms = c.steps.filter((st) => st.move).map((st) => D.moveIndex[st.move]);
         const w = ms.reduce((n, m) => n + freqOf(m) * genreWeight(genre, m) * travelFit(m, level), 0) / ms.length;
-        return (ENERGY_FIT[level][c.energy] || 1) * w * Math.exp(0.5 * f) * (rhythm ? grooveFit(rhythm, beatsHit(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), 0) : 1) / (1 + 2 * (comboUsed[c.id] || 0));
+        return (ENERGY_FIT[level][c.energy] || 1) * w * Math.exp(0.5 * f) * (rhythm ? grooveFit(rhythm, beatsHit(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), 0) : 1) * accentFit(accents, notesOf(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), Math.round(at0 * k * 2)) / (1 + 2 * (comboUsed[c.id] || 0));
       });
       if (!g) return null;
       comboUsed[g.c.id] = (comboUsed[g.c.id] || 0) + 1; stats.combos++;
@@ -1029,7 +1175,7 @@
     // frag: phrases whose second half is one-count poses; build: build-ups before a loud part
     // combos: phrases danced as a combination
     // silenced: steps that fell on silence and became rests (see silenceCut)
-    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0, lopsided: 0, answered: 0, combos: 0 };
+    const stats = { moves: 0, compromise: 0, flow: 0, kime: 0, kimePrep: 0, pairs: 0, hooks: 0, frag: 0, build: 0, silenced: 0, lopsided: 0, answered: 0, combos: 0, offbeat: 0 };
     let prev = null, tail = [], sinceWall = 99, started = false, danced = 0;   // no walls in the first two phrases
     let canStep = false;                          // a step unit may go in the next phrase
     const wallsK = freq.walls / 5;
@@ -1084,7 +1230,7 @@
       const out = [];
       let n = 0;
       for (const st of steps) { if (n >= LEN / 2) break; out.push(st); n += beatsOf(st); }
-      return n === LEN / 2 && !out.some((st) => st.body || st.rest) ? out : null;
+      return n === LEN / 2 && !out.some((st) => st.body || st.rest || st.accent) ? out : null;
     }
     // where each phrase is in its four (see PAIR_CHANCE): counted from the start of the song or
     // where the level or the part of the song changes (a rest or a link starts over)
@@ -1095,7 +1241,8 @@
       const units = slot.len / k;
       groupPos = was && !was.short && !slot.part && was.level === slot.level && slot.level >= 0 ? groupPos + 1 : 0;
       if (!groupPos && !slot.short && slot.level >= 0) rhythm = pickRhythm(slot.level, rhythm);
-      const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level };
+      const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level,
+        accents: slot.level >= 0 ? standouts(song, slot.start * 2, (slot.start + slot.len) * 2) : [] };
       if (slot.level < 0) {
         ph.kind = 'rest'; ph.steps = [{ rest: units }]; prev = null; tail = [];
       } else {
@@ -1134,8 +1281,9 @@
           // a link: moves only (or the build-up), no set at its end
           if (slot.short) { role.len = units; role.kime = 0; role.hook = false; }
           if (rhythm) { role.rhythm = rhythm; ph.rhythm = rhythm; }
+          role.accents = ph.accents;
           canStep = danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
-          const combo = started && !slot.short && ph.pairOf == null && !role.build && !role.hook ? pickCombo(slot.level, at0, prev, tail, rhythm) : null;
+          const combo = started && !slot.short && ph.pairOf == null && !role.build && !role.hook ? pickCombo(slot.level, at0, prev, tail, rhythm, ph.accents) : null;
           if (combo) {
             prefix = combo.steps; ph.combo = combo.id; ph.comboName = combo.name;
             for (const st of prefix) if (st.move) used[st.move] = (used[st.move] || 0) + 1;
