@@ -1,6 +1,6 @@
 # 続きの作業のためのレポート
 
-2026-12-23 時点（途中でテンポが変わる曲への対応を main に入れたところ）。次に作業する人（または新しいセッション）が、ここだけ読めば始められるようにまとめたものです。作業が進んだら、この文書を書き直します。
+2026-12-23 時点（「パラパラ度」と「パラパラの割合を優先」を試作として入れ、説明書とパーツ辞典をリポジトリに移したところ）。次に作業する人（または新しいセッション）が、ここだけ読めば始められるようにまとめたものです。作業が進んだら、この文書を書き直します。
 
 ## 1. 今どこか
 
@@ -47,9 +47,9 @@
 | O3：音が抜けたら止める設定（初めからオン） | `src/audio-analysis.js`（`soundStops`）、`src/composer.js`（`stopPlaces`・`holdStill`）、`index.html`、`src/app.js` | 音が抜ける所のある曲だけ**変わる** |
 | 途中でテンポが変わる曲：拍を1つずつ追いかける（合わない曲だけ自動で働く。「曲とテンポ」のチェックで切り替え） | `src/audio-analysis.js`（`trackBeats`・`keepSide`・`pickFollowed`・`thinBeats`・`tempoMisfit`）、`src/tempo-map.js`、`src/composer.js`（`song.times`）、`src/dance-measure.js`、`src/app.js`、`src/editor.js`、`tools/tempo-warp.js` | テンポが変わる曲だけ**変わる** |
 | 画面の直し：テンポを追いかけている曲では、使っている拍に合った注意だけを出す。✋ を片手だけの動きすべてに付ける。「振り付けの雰囲気」の説明に F1・F2・O2・O3 を足す | `src/app.js`（`tempoDoubts`）、`dictionary/dance-dictionary.js`（`oneHand`）、`src/editor.js`、`index.html` | 変わらない |
-| 文書 | [dance-system.md](dance-system.md)、[task-tempo.md](task-tempo.md)、この文書 | — |
+| 文書 | [manual.md](manual.md)、[parts.md](parts.md)、[dance-system.md](dance-system.md)、[movement-theory.md](movement-theory.md)、[task-tempo.md](task-tempo.md)、この文書 | — |
 
-使い方の説明は README、動きの一覧は [dictionary.md](dictionary.md) にあります。
+使い方の説明は README、仕組み全体のまとめは [manual.md](manual.md)（説明書）、パーツ1つずつの動きは [parts.md](parts.md)（パーツ辞典）、動きの由来と決まりは [dictionary.md](dictionary.md) にあります。組み立て・設定の名前・辞書を変えたら、説明書とパーツ辞典も直します。
 
 ## 3. 次の作業の始め方
 
@@ -77,6 +77,7 @@
 
 - 「フリの候補」の一番上にあるコンビ6個とポーズ1個を採用するか（[中身](dictionary.md)）。
 - 「パラパラ度」の初めの値。Quest で0・5・10を比べてから決める（[数字](dance-system.md)）。
+- 「パラパラの割合を優先」を初めから入れておくか。Quest で入・切を比べてから決める（[数字](movement-theory.md)の理論7）。
 - Beat This! の小さいモデル（約10MB）と実行用の部品をダウンロードして試してよいか。
 
 **耳や Quest で確かめてもらうこと**
