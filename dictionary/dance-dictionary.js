@@ -1173,6 +1173,38 @@
     return oneHandCache.get(id);
   }
 
+  // ---- variants: a move danced another way ----------------------------------
+  // For repeats that are not quite the same (compose's opts.vary; docs/dance-system.md, V1). Each
+  // changes one thing and keeps the rhythm: the hits and the starts of the rails stay on the same
+  // beats. A variant is in moveIndex only (id: the move's id + '~' + kind, of: the move's id), so
+  // it is never picked by itself. variants: move id -> { kind: variant id }.
+  // Moves that draw or stand for something lose it upside down (a heart, a letter, a famous pose).
+  const ONE_WAY_UP = ['draw_z', 'draw_triangle', 'draw_heart', 'side_triangle', 'guts', 'conduct_2', 'conduct_4', 'rosario', 'romance', 'ppph', 'hitch_hike', 'jd_cactus', 's_switch', 'l_switch', 'bow_switch', 'hand_wave', 'throw_diag'];
+  const VARIANTS = { both: '両手で', flip: '上下を逆に', retro: '逆回し' };
+  const variants = {};
+  {
+    const map = (tracks, f, pivot) => tracks.map((t) => ({ ...t, points: t.points.map(f), ...(t.pivot && pivot ? { pivot: pivot(t.pivot) } : {}) }));
+    const down = (p) => [p[0], p[1], -p[2]];
+    const starts = (ex) => JSON.stringify([...new Set(['R', 'L', 'B'].flatMap((h) => ex[h].filter((t) => !t.endHit).flatMap((t) => (t.kind === 'rail' ? [t.points[0][0]] : t.points.map((p) => p[0])))))].map((t) => Math.round(t * 48)).sort((a, b) => a - b));
+    const shape = (m, mirror) => { const r = resolveMove(m, mirror); return JSON.stringify(['R', 'L', 'B'].map((h) => r[h].map((t) => t.points.map((p) => p.map((v) => Math.round(v * 50) + 0))).sort((a, b) => a[0][0] - b[0][0]))); };
+    for (const m of moves) {
+      if (m.walls) continue;
+      const r = resolveMove(m), ex = expandPhrase({ steps: [{ move: m.id }] }), made = {};
+      const pts = ['R', 'L', 'B'].flatMap((h) => r[h].flatMap((t) => t.points)), T = Math.max(...pts.map((p) => p[0]));
+      const back = (tracks) => map(tracks, (p) => [r3(T - p[0]), p[1], p[2]], (v) => v.slice()).map((t) => ({ ...t, points: t.points.reverse() }));
+      if (oneHand(m.id)) made.both = { R: r.R.concat(mirrorList(r.L)), L: r.L.concat(mirrorList(r.R)), B: [] };
+      // the other way up only where it looks different
+      if (!ONE_WAY_UP.includes(m.id) && pts.reduce((n, p) => n + Math.abs(p[2]), 0) / pts.length >= 0.3) made.flip = Object.fromEntries(['R', 'L', 'B'].map((h) => [h, map(r[h], down, (v) => [v[0], -v[1]])]));
+      made.retro = { R: back(r.R), L: back(r.L), B: back(r.B) };
+      for (const [kind, hands] of Object.entries(made)) {
+        const v = { ...m, ...hands, id: `${m.id}~${kind}`, of: m.id, variant: kind, name: `${m.name}（${VARIANTS[kind]}）` };
+        moveIndex[v.id] = v;
+        if (starts(expandPhrase({ steps: [{ move: v.id }] })) !== starts(ex) || [false, true].some((x) => shape(v, false) === shape(m, x))) { delete moveIndex[v.id]; continue; }
+        (variants[m.id] = variants[m.id] || {})[kind] = v.id;
+      }
+    }
+  }
+
   // ---- tags: what a move or pose looks like ---------------------------------
   // For asking for more or less of something, in the whole song or in one kind of part (compose's
   // opts.prefer: "banzai often in the chorus"). A move can have several tags. The ones about where
@@ -1221,7 +1253,7 @@
     tagCache.set(key, out);
     if (isPose && x.id === 'neutral') return out;
     const ex = expandPhrase({ steps: [isPose ? { pose: x.id } : { move: x.id }] }), E = 1e-6;
-    for (const [tag, ids] of Object.entries(TAG_LISTS)) if (ids.includes(key)) out.add(tag);
+    for (const [tag, ids] of Object.entries(TAG_LISTS)) if (ids.includes(x.of || key) && !(x.of && x.variant !== 'both' && tag === 'slash')) out.add(tag);
     for (const k of stylesOf(x)) out.add('style:' + k);
     if (x.group === 'circle') out.add('circle');
     if (ex.B.length) out.add('joined');
@@ -1272,6 +1304,6 @@
     poses, moves, groups, body, bodyIndex, phrases, combos,
     poseIndex, moveIndex,
     resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid, gridY, gridX, SHOULDER_LINE, SHOULDER_X,
-    DEFAULT_SCALE, previewOnly, comboOnly, tooAlike, oneHand, QUALITIES, STYLES, stylesOf, styleUsed, TAGS, tagsOf,
+    DEFAULT_SCALE, previewOnly, comboOnly, tooAlike, oneHand, QUALITIES, STYLES, stylesOf, styleUsed, TAGS, tagsOf, VARIANTS, variants,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

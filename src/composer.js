@@ -96,6 +96,11 @@
   // in by the reach limits standing up; never closer than LEAN_GAP counts to another wall.
   const LEAN_CHANCE = { Easy: 0, Normal: 0.5, Hard: 0.6, Expert: 0.65, Master: 0.7 };
   const LEAN_GAP = 8;
+  // ---- repeats danced a little differently (docs/dance-system.md, V1 and V2) ----
+  // How often each change is taken where several fit, and how small the first of two phrases is
+  // when the second is to look bigger ('grow'). Guesses, from trial 17 (0.6-0.8 was readable).
+  const VARY_WEIGHT = { grow: 3, both: 3, flip: 1, retro: 1 };
+  const VARY_SMALL = 0.7;
   const PHRASE = 8;                // dance counts per phrase
   // ---- where the phrases start (docs/choreography-theory.md, chapter 8) ----
   // Phrases used to start at the first bar 2 s into the file and go on from there. In a song
@@ -428,6 +433,11 @@
    *   phrasing (0..10, default 0 = off, until it is compared on Quest): how much the moves
    *     follow each other as in real dances: finer first, slower at the end; no quick hits after
    *     a line (PHRASING_SHAPE). It costs some of what groove wins,
+   *   vary (0..10, default 0 = off, until it is compared on Quest): the share of the repeats (a
+   *     part of the song that comes again, the second of two phrases) danced a little differently,
+   *     in tenths: one move with both hands, upside down or backwards, or the first of two small
+   *     and the second full size (varyRepeats). One change a phrase, the rhythm stays. The chorus
+   *     hook and repeats set by hand stay as they are,
    *   stops (default on, false = off): where the music drops out for a moment (song.stops), hit a
    *     big pose on the last beat before it, hold still, and hit again when it comes back,
    *   heads ('auto' (default): phrases start where the song changes; 1..4: at this bar of every
@@ -462,6 +472,7 @@
     const travelFit = (m, level) => (contrastK ? Math.min(4, Math.max(0.25, Math.pow(shapeOf(m).travel / TRAVEL_MID, CONTRAST_TRAVEL[level] * contrastK))) : 1);
     const accentPull = ACCENT_PULL * Math.max(0, Math.min(10, opts.accents != null ? +opts.accents : 5)) / 5;
     const phrasingK = Math.max(0, Math.min(10, +opts.phrasing || 0)) / 5;
+    const varyK = Math.max(0, Math.min(10, +opts.vary || 0)) / 10;
     const stopsOn = opts.stops !== false && !!song.stops;
     const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, opts.groove != null ? +opts.groove : 5)) / 5;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
@@ -1792,6 +1803,99 @@
       }
       return { side, pulled };
     }
+    // Repeats danced a little differently (opts.vary). Done when all phrases stand, with draws of
+    // its own, so the rest of the map is the same with and without it.
+    function varyRepeats() {
+      stats.repeats = 0; stats.varied = 0;
+      if (!varyK) return;
+      const vrng = mulberry32((opts.seed || 1) * 15485863 + DIFFICULTIES.indexOf(difficulty) * 53 + 11);
+      const endsOf = (st) => trimmedEnds(D.expandPhrase({ steps: [st] }));
+      const stepOk = (st) => {
+        if (st.move) return info(st.move, !!st.mirror, st.stretch || 1, st.size || 1).ok;
+        const m = L.measure(D.expandPhrase({ steps: [st] }), scale, danceBpm);
+        return !m.head && !m.gap && !m.eye;
+      };
+      // do the steps `changed` (a Set) and the ones after them, up to the next one of each hand,
+      // join what comes before?
+      function joins(changed) {
+        const { out } = flatten();
+        let p = null, tl = [], after = '';               // after: the hands not used again yet
+        for (const e of out) {
+          const st = e.st;
+          if (st.rest) { if (st.rest >= LEN) { p = null; tl = []; after = ''; } else tl = extend(tl, st); continue; }
+          const ends = endsOf(st), mine = changed.has(st);
+          if ((mine || after) && p) {
+            const tr = check(p, tl, st, ends, e.at);
+            if (mine && st.move ? !tr.ok : tr.fast || tr.sameSpot) return false;
+          }
+          p = mergeLast(p, lastOf(ends, e.at));
+          if (st.pose) p = asHit(p);
+          tl = extend(tl, st);
+          after = mine ? 'RL' : [...after].filter((h) => !ends.first[h]).join('');
+        }
+        return true;
+      }
+      // the phrases take these steps if all of it can be danced; else they keep theirs
+      function take(changes, changed) {
+        const old = changes.map(([ph]) => ph.steps);
+        changes.forEach(([ph, steps]) => { ph.steps = steps; });
+        if (joins(changed)) return true;
+        changes.forEach(([ph], i) => { ph.steps = old[i]; });
+        return false;
+      }
+      phrases.forEach((ph, pi) => {
+        const pair = ph.kind === 'move' && ph.pairOf != null;
+        const copy = ph.kind === 'copy' && !ph.hook && ph.repeatSet !== 'copy' && !(hook && ph.copyOf === hook.start);
+        if (ph.short || !(pair || copy)) return;
+        stats.repeats++;
+        if (vrng() >= varyK) return;
+        const options = [];
+        // the first half of the phrase before, small, so that this one looks bigger
+        const first = pair && ph.level < 2 ? phrases[pi - 1] : null;
+        if (first && first.start === ph.pairOf && !first.vary && first !== hook) {
+          let n = 0;
+          const steps = first.steps.map((st) => {
+            const here = n < LEN / 2;
+            n += beatsOf(st);
+            return here && !st.rest && !st.body && !st.lean && (st.size || 1) >= 0.9 ? Object.assign({}, st, { size: Math.round((st.size || 1) * VARY_SMALL * 100) / 100 }) : st;
+          });
+          const changed = steps.filter((st, i) => st !== first.steps[i]);
+          if (changed.length && changed.every(stepOk)) options.push({ kind: 'grow', steps, changed, w: VARY_WEIGHT.grow });
+        }
+        // one move, with the answer of the other hand if it has one
+        let at = 0;
+        ph.steps.forEach((st, i) => {
+          const from = at, next = ph.steps[i + 1], was = ph.steps[i - 1];
+          at += beatsOf(st);
+          if (!st.move || st.lean || !D.variants[st.move] || (pair && from >= LEN / 2)) return;
+          const answers = (a, b) => a && b && a.move === b.move && !!a.mirror !== !!b.mirror;
+          for (const [kind, id] of Object.entries(D.variants[st.move])) {
+            // one side then both hands; the other changes for both sides alike
+            if (kind === 'both' ? answers(st, next) : answers(was, st)) continue;
+            const n = kind !== 'both' && answers(st, next) ? 2 : 1;
+            if (n === 2 && next.lean) continue;
+            const steps = ph.steps.slice(), changed = steps.slice(i, i + n).map((x) => Object.assign({}, x, { move: id }));
+            steps.splice(i, n, ...changed);
+            const w = VARY_WEIGHT[kind] * wantOf(D.moveIndex[id], ph.level);
+            if (w > 0 && changed.every(stepOk)) options.push({ kind, steps, changed, w });
+          }
+        });
+        while (options.length) {
+          // the kind first: most moves can go backwards, few can be danced with both hands
+          const o = wpick(vrng, options, (x) => x.w / options.filter((y) => y.kind === x.kind).length);
+          options.splice(options.indexOf(o), 1);
+          if (o.kind === 'grow') {
+            const old = first.steps;
+            if (!take([[first, o.steps]], new Set(o.changed))) continue;
+            first.vary = 'small';
+            // danced the same way where that part of the song comes again
+            for (const x of phrases) if (x.steps === old && take([[x, o.steps]], new Set(o.changed))) x.vary = 'small';
+          } else if (!take([[ph, o.steps]], new Set(o.changed))) continue;
+          ph.vary = o.kind; stats.varied++;
+          break;
+        }
+      });
+    }
     function leanWalls() {
       stats.lean = 0;
       const chance = (LEAN_CHANCE[difficulty] || 0) * (freq.walls / 5);
@@ -1858,7 +1962,7 @@
       result.steps = steps;
       // how many times each move is used (a move answered by its mirror counts twice)
       result.counts = {};
-      for (const st of steps) if (st.move) result.counts[st.move] = (result.counts[st.move] || 0) + 1;
+      for (const st of steps) if (st.move) { const id = D.moveIndex[st.move].of || st.move; result.counts[id] = (result.counts[id] || 0) + 1; }
       result.item = { startBeat: phrases.length ? phrases[0].start : start, ex, walls: ex.walls, beatScale: k, bpm: song.bpm };
       for (const ph of phrases) {
         ph.label = ph.kind === 'rest' ? '休み'
@@ -1868,6 +1972,7 @@
         ph.moves = ph.steps.filter((st) => st.move || st.body || st.pose).map(stepName);
       }
     }
+    varyRepeats();
     leanWalls();
     assemble(true);
     stats.usable = pool.length; stats.available = pool0.length; stats.levelCap = cap;

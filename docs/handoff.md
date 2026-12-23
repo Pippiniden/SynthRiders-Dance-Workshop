@@ -4,7 +4,7 @@
 
 ## 1. 今どこか
 
-- **次にやること**：テンポの測り方を、設定を決めるのに使っていない新しい18曲（`out/songs2/`）で試す。そのあと変奏（V1・V2）。
+- **次にやること**：テンポの測り方を、設定を決めるのに使っていない新しい18曲（`out/songs2/`）で試す。変奏度を Quest で比べてもらう。
 - [テンポと半拍のずれ](task-tempo.md)は本体に入れた。テンポが一定の11曲は、耳で確かめた答えと合う。途中でテンポが変わる7曲は、拍を追いかけるようにした（Quest でも OK との感想）。
 - 目標は「出来るだけリアルなダンスに近づける」こと。理論を6つの層に分けた [dance-system.md](dance-system.md) を地図にして、弱い所（ノリ・音との対応・変奏）を順に埋めている。残りは変奏。
 
@@ -18,7 +18,7 @@
 | 5 | F2：盛り上がりの差 | 済み。Quest で比べて、初めの値を5にした（試した人の好みは10） |
 | 5 | O2：目立つ音に合わせて打つ | 済み。Quest の感想で直して、初めの値を5にした |
 | 5 | O3：音が抜けたら止める | 済み。Quest の感想で、初めからオンにした |
-| 6 | V1・V2：変奏 | 未着手。試作17は「まあOK」だったので、進められる |
+| 6 | V1・V2：変奏 | 「変奏度」のつまみとして入れた（初めは0）。Quest で比べてから初めの値を決める |
 
 ## 2. 12月22〜23日に入れたもの
 
@@ -33,6 +33,7 @@
 | 「こだわり指定」：曲の場所ごとに、分類の付いた動きを増減する（初めは切） | `dictionary/dance-dictionary.js`（`TAGS`・`tagsOf`）、`src/composer.js`（`PREFER`・`preferTable`）、`index.html`、`src/app.js` | 切っていれば変わらない |
 | 「パラパラの割合を優先」のボタン（試作。初めは切） | `src/composer.js`（`PARA_SHARE`・`paraPick`・`paraCombo`）、`index.html`、`src/app.js` | 切っていれば変わらない |
 | 「パラパラ度」のつまみ（試作。初めは0） | `src/composer.js`（`PHRASING_SHAPE`・`PHRASING_IDLE`・`phrasingFit`）、`index.html`、`src/app.js` | 0のままなら変わらない |
+| 「変奏度」のつまみ（V1・V2。試作。初めは0） | `dictionary/dance-dictionary.js`（`VARIANTS`・`variants`）、`src/composer.js`（`varyRepeats`）、`index.html`、`src/app.js`、`src/help.js` | 0のままなら変わらない |
 | つまみの名前を分かりやすくし、説明を「i」マークから出すようにした | `src/help.js`（説明の文 `TEXT` と部品）、`index.html`、ほかの画面（`data-help`） | 変わらない |
 | 1拍の休みをはさんだ移動でも、手の速さを確かめる | `src/composer.js`（`extend`） | 速すぎた所だけ**変わる**（初めの設定で、Master の32譜面中1、ほかの難易度は0） |
 | 候補を見比べて採用を決めるページ | `ideas.html`、`src/ideas.js`、`src/idea-check.js`、`dictionary/ideas.js`、`tools/check-ideas.js` | 変わらない |
@@ -69,7 +70,7 @@
 
 曲の mp3 はリポジトリに入れません（`out/songs/` に18曲、`out/songs2/` に次に試す18曲）。別のパソコンでは、ユーザーに頼んで置いてもらいます。1曲だけなら、サーバーを立てて `index.html?src=out/songs/曲名.mp3` を開くと、そのまま読み込みます。
 
-試作17（逆回しと、小 → 大のくり返し）は「まあOK」との感想なので、変奏（V1・V2）に進めます。
+変奏（V1・V2）は「変奏度」として入れました。Quest での感想待ちです。
 
 ## 4. ユーザーに決めてもらうこと・頼むこと
 
@@ -77,6 +78,7 @@
 
 - 「フリの候補」の一番上にあるコンビ6個とポーズ1個を採用するか（[中身](dictionary.md)）。
 - 「パラパラ度」の初めの値。Quest で0・5・10を比べてから決める（[数字](dance-system.md)）。
+- 「変奏度」の初めの値。Quest で0・5を比べてから決める。
 - 「パラパラの割合を優先」を初めから入れておくか。Quest で入・切を比べてから決める（[数字](movement-theory.md)の理論7）。
 - Beat This! の小さいモデル（約10MB）と実行用の部品をダウンロードして試してよいか。
 
