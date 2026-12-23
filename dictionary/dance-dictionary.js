@@ -75,6 +75,8 @@
     const [x, y] = f(i / steps); return [r3(beats * i / steps), r3(cx + x), r3(cy + y)];
   }), [cx, cy]);
   const TURN = 2 * Math.PI, DIAG = Math.SQRT1_2;
+  // romance: point up and out on each of these counts, back to the chest half a count later (k: side)
+  const pointAndPull = (hits, k) => hits.flatMap((t) => [[t, 0.8 * k, 0.85], [t + 0.5, 0.3 * k, 0.1]]);
   // a path with sharp corners, as one straight rail per side: every corner is a new
   // rail head, so the player sees where to turn (one long linear rail was hard to read)
   const corners = (points, pivot) => points.slice(1).map((p, i) => shape([points[i], p], pivot, 'linear'));
@@ -84,6 +86,25 @@
     return times.slice(1).map((t1, i) => shape(circle({ cx, cy, r, beats: t1 - times[i], turns: 0.25,
       start: start + dir * 90 * i, dir, t0: times[i], stepsPerTurn: 16 }), [cx, cy]));
   }
+
+  // ---- kinds of dance ----------------------------------------------------
+  // source: the kind of dance a pose or move was taken from. also: other kinds it was seen in
+  // too (docs/dictionary.md, "ダンスの種類"). A kind can be left out of the maps made by the main
+  // tool (compose's offStyles): a pose or move goes when every kind it belongs to is left out.
+  const STYLES = {
+    parapara: 'パラパラ', cheer: 'チア', wotagei: 'ヲタ芸', dancegame: 'ダンスゲーム', simai: '音ゲー（simai）',
+    popping: 'ポッピング', locking: 'ロッキング', waacking: 'ワッキング',
+    tutting: 'タッティング', poi: 'ポイ', conducting: '指揮', theory: 'タイミング',
+  };
+  // the kinds of a pose or move; of a combination or phrase, those its moves were taken from
+  function stylesOf(x) {
+    if (!x.steps) return x.source ? [x.source].concat(x.also || []) : [];
+    const own = x.steps.filter((st) => st.move).map((st) => moveIndex[st.move]);
+    const parts = own.length ? own : x.steps.filter((st) => st.pose && st.pose !== 'neutral').map((st) => poseIndex[st.pose]);
+    return Object.keys(STYLES).filter((k) => parts.some((p) => p.source === k));
+  }
+  // the ready pose belongs to every kind
+  const styleUsed = (x, offStyles) => !offStyles.size || x.id === 'neutral' || !x.source || stylesOf(x).some((k) => !offStyles.has(k));
 
   // ---- poses (cheer motions) ---------------------------------------------
   // A pose is hit with both hands on one count. Right-lead versions only for
@@ -96,48 +117,65 @@
     { id: 'neutral', name: '構え', source: 'cheer', level: 1,
       desc: '両手を体の前、腰より少し上に。フレーズの始まりや休みに使う。',
       R: [0.3, -0.35], L: 'mirror' },
-    { id: 'high_v', name: 'ハイV', source: 'cheer', level: 1,
+    { id: 'high_v', name: 'ハイV', source: 'cheer', also: ['parapara'], level: 1,
       desc: '両腕を斜め上に伸ばしてV字。',
       R: [0.7, 0.9], L: 'mirror', prep: { R: [0.2, 0.0], L: 'mirror' } },
-    { id: 'low_v', name: 'ローV', source: 'cheer', level: 1,
+    { id: 'low_v', name: 'ローV', source: 'cheer', also: ['parapara'], level: 1,
       desc: '両腕を斜め下に伸ばして逆V字。',
       R: [0.7, -0.8], L: 'mirror', prep: { R: [0.25, 0.45], L: 'mirror' } },
-    { id: 't', name: 'T', source: 'cheer', level: 1,
+    { id: 't', name: 'T', source: 'cheer', also: ['parapara'], level: 1,
       desc: '両腕を真横に伸ばす。',
       R: [1.0, 0.25], L: 'mirror', prep: { R: [0.2, 0.0], L: 'mirror' } },
-    { id: 'broken_t', name: 'ブロークンT', source: 'cheer', level: 1,
+    { id: 'broken_t', name: 'ブロークンT', source: 'cheer', also: ['parapara'], level: 1,
       desc: '肘を曲げ、拳を肩の前に。Tの腕を半分に畳んだ形。',
       R: [0.4, 0.25], L: 'mirror', prep: { R: [0.35, -0.5], L: 'mirror' } },
-    { id: 'touchdown', name: 'タッチダウン', source: 'cheer', level: 1,
+    { id: 'touchdown', name: 'タッチダウン', source: 'cheer', also: ['parapara'], level: 1,
       desc: '両腕を真上に。頭の真上は避け、肩幅より少し外にしている。',
       R: [0.3, 1.0], L: 'mirror', prep: { R: [0.25, 0.05], L: 'mirror' } },
     { id: 'low_touchdown', name: 'ロータッチダウン', source: 'cheer', level: 1,
       desc: '両腕を真下に伸ばす。',
       R: [0.25, -1.0], L: 'mirror', prep: { R: [0.25, 0.45], L: 'mirror' } },
     { id: 'daggers', name: 'ダガー', source: 'cheer', level: 1,
-      desc: '拳を胸の前に引きつける。',
-      R: [0.15, 0.2], L: 'mirror', prep: { R: [0.8, 0.25], L: 'mirror' } },
-    { id: 'hips', name: '腰に手', source: 'cheer', level: 1,
+      desc: '肘を曲げて下に向け、両方の拳を肩の前、あごの高さに構える。',
+      R: [0.25, 0.4], L: 'mirror', prep: { R: [0.8, 0.25], L: 'mirror' } },
+    { id: 'hips', name: '腰に手', source: 'cheer', also: ['parapara'], level: 1,
       desc: '両手を腰に。',
       R: [0.45, -0.6], L: 'mirror', prep: { R: [0.2, 0.05], L: 'mirror' } },
-    { id: 'clap', name: '手拍子', source: 'cheer', level: 1,
+    { id: 'clap', name: '手拍子', source: 'cheer', also: ['parapara'], level: 1,
       desc: '胸の前で両手を合わせる。両手ノーツ1つで表す。続けて使うときは間に別の位置をはさむ。',
       B: [0, 0.0], prep: { R: [0.65, 0.15], L: 'mirror' } },
-    { id: 'diagonal', name: 'ダイアゴナル', source: 'cheer', level: 2,
+    { id: 'diagonal', name: 'ダイアゴナル', source: 'cheer', also: ['parapara'], level: 2,
       desc: '右腕は右斜め上、左腕は左斜め下。両腕で斜めの一直線。',
       R: [0.75, 0.85], L: [-0.75, -0.75], prep: { R: [0.2, 0.0], L: 'mirror' } },
-    { id: 'punch', name: 'パンチ', source: 'cheer', level: 2,
+    { id: 'punch', name: 'パンチ', source: 'cheer', also: ['parapara'], level: 2,
       desc: '右腕を真上に突き上げ、左手は腰。',
       R: [0.3, 1.0], L: [-0.45, -0.6], prep: { R: [0.3, 0.3], L: [-0.2, 0.0] } },
     { id: 'k', name: 'K', source: 'cheer', level: 2,
       desc: '右腕は斜め上、左腕は体の前を横切って右斜め下。アルファベットのKの形。',
       R: [0.7, 0.9], L: [0.4, -0.7], prep: { R: [0.2, 0.0], L: 'mirror' } },
-    { id: 'l', name: 'L', source: 'cheer', level: 2,
+    { id: 'l', name: 'L', source: 'cheer', also: ['parapara'], level: 2,
       desc: '右腕を真横、左腕を真上。',
       R: [1.0, 0.25], L: [-0.3, 1.0], prep: { R: [0.2, 0.0], L: 'mirror' } },
-    { id: 'bow', name: '弓矢', source: 'cheer', level: 2,
-      desc: '右腕を真横に伸ばし、左の拳を右肩の前に。弓を引く形。',
-      R: [1.0, 0.25], L: [0.3, 0.25], prep: { R: [0.2, 0.0], L: [-0.2, 0.0] } },
+    { id: 'bow', name: '弓矢', source: 'cheer', also: ['parapara'], level: 2,
+      desc: '右腕を真横に伸ばし、左の拳は左胸の前、肘は肩の高さで横に張る。両手を右に寄せた起点から、左手を引いて弓を引く。',
+      R: [1.0, 0.25], L: [-0.16, 0.22], prep: { R: [0.65, 0.25], L: [0.3, 0.25] } },
+    // set 'web': single figures seen in para para videos (sources: docs/dictionary.md), chosen on
+    // the ideas page on 2026-12-23. Not played on Quest yet.
+    { id: 'diag_bow', set: 'web', name: '斜めの弓', source: 'parapara', level: 2,
+      desc: '片腕を斜め上へ伸ばし切り、反対の前腕は胸の前でたたむ。',
+      R: [0.8, 0.9], L: [0.12, 0.15], prep: { R: [-0.2, -0.1], L: [0.15, -0.4] } },
+    { id: 'side_pair', set: 'web', name: '両腕そろえて真横', source: 'parapara', level: 2,
+      desc: '両腕を同じ側の真横へ、平行に伸ばす。体ごと横へ行く。',
+      R: [1.0, 0.25], L: [0.5, 0.15], prep: { R: [-0.05, 0.1], L: [-0.45, 0.1] } },
+    { id: 'up_pair', set: 'web', name: '両腕そろえて斜め上', source: 'parapara', level: 2,
+      desc: '反対側の低い所から振り上げ、両腕を平行に斜め上へ伸ばす。',
+      R: [0.85, 0.85], L: [0.3, 0.9], prep: { R: [0.1, -0.5], L: [-0.35, -0.6] } },
+    { id: 'over_front', set: 'web', name: '頭の上と胸の前', source: 'parapara', level: 1,
+      desc: '片方の前腕を頭の上、もう片方を胸の前で、どちらも水平に。',
+      R: [0.08, 0.92], L: [0.12, -0.1], prep: { R: [0.65, 0.25], L: [-0.6, -0.1] } },
+    { id: 'elbow_up', set: 'web', name: '肘を支えて前腕を立てる', source: 'parapara', level: 1,
+      desc: '片方の前腕を顔の横に立て、反対の手をその肘に添える。',
+      R: [0.45, 0.6], L: [0.15, -0.02], prep: { R: [0.5, -0.3], L: [-0.45, 0.1] } },
   ];
 
   // ---- moves --------------------------------------------------------------
@@ -540,7 +578,7 @@
       R: rail([[0, 0.15, 0.0], [0.5, 0.75, 0.85]], 'linear'), L: 'mirror' },
     { id: 'jd_overhead', group: 'trace', set: 'jdc', name: '外回りで突き上げる（反対の手は下）', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
       desc: '右手を腰の前から外を回って頭の上まで上げる。左手は下に1つだけノーツ（始点）。試作では左右交互に答える。',
-      R: rail([[0, 0.35, -0.6], [0.5, 0.8, 0.1], [1, 0.4, 0.95]]), L: notes([[0, -0.35, -0.6]]) },
+      R: rail([[0, 0.35, -0.6], [0.5, 0.8, 0.1], [1, 0.4, 0.95]]), L: notes([[0, -0.6, -0.4]]) },
     { id: 'jd_scoop_hip', group: 'trace', set: 'jdc', name: '片手ですくい上げる（反対の手は腰）', source: 'dancegame', beats: 2, level: 1, energy: 'low',
       desc: '右手を体の下から胸の右へすくい上げる。左手は腰に1つだけノーツ。試作では左右交互に答える。',
       R: rail([[0, 0.1, -0.6], [0.5, 0.45, -0.3], [1, 0.45, 0.3]]), L: notes([[0, -0.45, -0.6]]) },
@@ -636,10 +674,62 @@
       desc: '両手で縦長の8の字を3拍で1回描く。上の輪、下の輪の順。4拍目は止める。',
       R: loop(0.6, 0.0, 3, 16, (u) => { const a = TURN * u; return [0.55 * Math.sin(a) * Math.cos(a), 0.45 * Math.sin(a)]; }),
       L: 'mirror' },
-    // set 'combo': only danced inside a combination (see combos), not picked on its own
-    { id: 'growing_pendulum', set: 'combo', group: 'trace', name: '大きくなる振り子', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+    { id: 'l_switch', set: 'angle', group: 'hit', name: 'Lを左右で入れ替える', source: 'cheer', beats: 4, level: 2, energy: 'high',
+      desc: '片手は真横、反対の手は真上。1拍ごとに入れ替える。両腕がいつも直角になる。',
+      R: notes([[0, 0.95, 0.2], [1, 0.32, 0.98], [2, 0.95, 0.2], [3, 0.32, 0.98]]),
+      L: notes([[0, -0.32, 0.98], [1, -0.95, 0.2], [2, -0.32, 0.98], [3, -0.95, 0.2]]) },
+    { id: 'rising_wave', set: 'angle', group: 'trace', name: '斜め上へのウェーブ', source: 'popping', beats: 4, level: 2, energy: 'mid',
+      desc: '両手を腰の前から斜め上へ、3拍かけて1回波打たせながら運ぶ。4拍目は止める。',
+      R: rail(Array.from({ length: 9 }, (_, i) => { const u = i / 8, w = 0.17 * Math.sin(TURN * u); return [r3(3 * u), r3(0.15 + 0.62 * u + w), r3(-0.65 + 1.45 * u - w)]; })),
+      L: 'mirror' },
+    { id: 'growing_pendulum', set: 'angle', group: 'trace', name: '大きくなる振り子', source: 'parapara', beats: 4, level: 2, energy: 'mid',
       desc: '両手を合わせたまま、低く小さく右へ振り、戻りは大きく左上まで振り上げる（黄色のレール）。',
       B: [rail([[0, -0.4, -0.4], [0.5, 0, -0.62], [1, 0.4, -0.4]]), rail([[1, 0.4, -0.4], [2, -0.1, -0.68], [3, -0.85, 0.4]])] },
+
+    // set 'web': single parts read about on the web (sources: docs/dictionary.md), put into body
+    // coordinates here and chosen on the ideas page. Not played on Quest yet.
+    { id: 'bow_switch', set: 'web', group: 'hit', name: '弓を左右に引く', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+      desc: '弓矢の形（右）→ ダガー → 弓矢の形（左）→ ダガー。',
+      R: notes([[0, 1, 0.25], [1, 0.25, 0.4], [2, 0.16, 0.22], [3, 0.25, 0.4]]),
+      L: notes([[0, -0.16, 0.22], [1, -0.25, 0.4], [2, -1, 0.25], [3, -0.25, 0.4]]) },
+    { id: 's_switch', set: 'web', group: 'hit', name: 'シェー', source: 'parapara', beats: 2, level: 2, energy: 'mid',
+      desc: '片手は頭の真上、反対の手はおへその上。腕がSの形になり、次の拍で左右を入れ替える。',
+      R: notes([[0, 0.1, 1], [1, 0.12, -0.3]]), L: notes([[0, -0.12, -0.3], [1, -0.1, 1]]) },
+    { id: 'rosario', set: 'web', group: 'circle', name: 'ロザリオ', source: 'wotagei', beats: 4, level: 3, energy: 'high',
+      desc: '高く上げた手を1周回し、そのまま一気に下へ振り下ろす。4拍目は止める。',
+      R: rail([...Array.from({ length: 9 }, (_, i) => [i / 4, r3(0.65 + 0.22 * Math.sin(TURN * i / 8)), r3(0.68 + 0.22 * Math.cos(TURN * i / 8))]), [2.5, 0.6, 0.25], [3, 0.45, -0.6]]) },
+    { id: 'ppph', set: 'web', group: 'hit', name: 'パン・パパン・ヒュー', source: 'wotagei', beats: 4, level: 2, energy: 'high',
+      desc: '左の胸の下で1回、右の胸の下で2回手を叩き、4拍目に片手を真上へ突き上げる。',
+      B: notes([[0, -0.4, -0.2], [1, 0.25, -0.35], [1.5, 0.5, -0.1]]), R: notes([[3, 0.3, 1]]), L: notes([[3, -0.45, -0.6]]) },
+    { id: 'romance', set: 'web', group: 'hit', name: 'ロマンス', source: 'wotagei', beats: 8, level: 3, energy: 'high',
+      desc: '斜め上を指して胸へ引く、を1拍に1回。順番は 左左右右左右左左。',
+      R: notes(pointAndPull([2, 3, 5], 1)), L: notes(pointAndPull([0, 1, 4, 6, 7], -1)) },
+    { id: 'waack_lines', set: 'web', group: 'hit', name: '腕の線（下・横・上・横）', source: 'waacking', beats: 4, level: 2, energy: 'mid',
+      desc: '伸ばした両腕で、下 → 真横 → 真上 → 真横と1拍ずつ線を作る。',
+      R: notes([[0, 0.3, -0.95], [1, 1, 0.25], [2, 0.3, 1], [3, 1, 0.25]]), L: 'mirror' },
+    { id: 'hitch_hike', set: 'web', group: 'hit', name: 'ヒッチハイク', source: 'locking', beats: 4, level: 1, energy: 'mid',
+      desc: '親指を外へ向け、片手を3回に分けて外へ出していく。4拍目は止める。次は反対の手。',
+      R: notes([[0, 0.35, -0.1], [1, 0.65, 0.1], [2, 0.98, 0.3]]) },
+    // after single figures of para para videos, chosen on the ideas page (round 4)
+    { id: 'stack_slash', set: 'web', group: 'hit', name: '重ねて、片腕を払う', source: 'parapara', beats: 4, level: 2, energy: 'high',
+      desc: '胸の前で前腕を重ね、右腕を斜め上へ伸ばし切る。もう一度重ねて、次は左腕。',
+      R: notes([[0, -0.15, 0.1], [1, 0.8, 0.9], [2, -0.15, -0.2]]), L: notes([[0, 0.15, -0.2], [2, 0.15, 0.1], [3, -0.8, 0.9]]) },
+    { id: 'slash_up_down', set: 'web', group: 'hit', name: '重ねて、上へ下へ払う', source: 'parapara', beats: 4, level: 2, energy: 'high',
+      desc: '前腕を重ねて片腕を斜め上へ、もう一度重ねて同じ腕を斜め下へ。体が片側へ大きく伸びる。',
+      R: notes([[0, -0.15, 0.1], [1, 0.8, 0.9], [2, -0.15, -0.15], [3, 0.8, -0.7]]), L: notes([[0, 0.15, -0.2], [2, 0, -0.4]]) },
+    { id: 'prayer_up', set: 'web', group: 'hit', name: '合掌を頭の上へ', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+      desc: '胸の前で合わせた手をそのまま頭の上へ突き上げ、開いて、下ろす。',
+      R: notes([[2, 0.75, 0.85], [3, 0.7, -0.55]]), L: 'mirror', B: notes([[0, 0, -0.05], [1, 0, 0.98]]) },
+    { id: 'scoop_over', set: 'web', group: 'trace', name: 'すくって、反対の斜め上へ', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+      desc: '合わせた両手で斜め下からすくい、体の前を低く通って反対の斜め上まで振り上げる。',
+      B: rail([[0, -0.65, -0.45], [0.75, 0, -0.75], [1.5, 0.6, -0.1], [2.25, 0.6, 0.85]]) },
+    { id: 'claw_pull', set: 'web', group: 'trace', name: '爪でかき下ろす', source: 'parapara', beats: 4, level: 2, energy: 'high',
+      desc: '両手を同じ側の頭の上に構え、1拍でかき下ろす。右、左の順。',
+      R: [rail([[0, 0.8, 0.9], [1, 0.65, -0.05]]), rail([[2, -0.3, 0.95], [3, -0.2, -0.15]])],
+      L: [rail([[0, 0.3, 0.95], [1, 0.2, -0.15]]), rail([[2, -0.8, 0.9], [3, -0.65, -0.05]])] },
+    { id: 'elbow_fan', set: 'web', group: 'trace', name: '肘を支えて扇を開く', source: 'parapara', beats: 4, level: 1, energy: 'low',
+      desc: '片手で反対の肘を支え、支えられた前腕を胸の前から外へゆっくり開く。',
+      R: rail([[0, -0.2, -0.3], [0.75, 0.2, -0.05], [1.5, 0.55, 0.1], [2.5, 0.85, 0.4]]), L: notes([[0, 0.2, -0.5]]) },
   ];
 
   // ---- movement qualities ---------------------------------------------------
@@ -694,16 +784,26 @@
     side_start_circle: ['swinging'],
     tall_eight: ['sustained', 'swinging'],
     growing_pendulum: ['swinging'],
+    l_switch: ['percussive'], rising_wave: ['sustained'],
+    bow_switch: ['percussive'], s_switch: ['percussive'], rosario: ['swinging', 'collapse'], ppph: ['percussive'],
+    romance: ['percussive'], waack_lines: ['percussive'], hitch_hike: ['percussive'],
+    stack_slash: ['percussive'], slash_up_down: ['percussive'], prayer_up: ['percussive', 'suspended'],
+    scoop_over: ['swinging', 'sustained'], claw_pull: ['percussive', 'collapse'], elbow_fan: ['sustained'],
   };
   for (const m of moves) m.quality = QUALITY[m.id] || [];
 
-  // sets the composer never picks on their own (preview and trial maps only; 'combo': inside a
-  // combination only).
-  // 'jdc' = not implemented yet: the parts of trial 14 (see docs/dictionary.md)
-  const PREVIEW_ONLY_SETS = new Set(['candidate', 'jdc', 'combo']);
-  const NOT_IMPLEMENTED_SETS = new Set(['jdc']);
-  const notImplemented = (m) => NOT_IMPLEMENTED_SETS.has(m.set);
-  const previewOnly = (m) => PREVIEW_ONLY_SETS.has(m.set);
+  // What the composer never picks on its own: the set 'candidate' (preview and trial maps only) and
+  // the two lists below. The parts of trial 14 (set 'jdc') were adopted on the ideas page on
+  // 2026-12-23, but for those whose hands stay within about 25 cm of a move that is here already:
+  //  - at another timing: danced inside a combination only (see combos)
+  //  - at the same timing: not used (cactus is diag_punch, robot the first half of low_punch)
+  // romance fills a whole phrase, so it is danced as a combination too
+  const PREVIEW_ONLY_SETS = new Set(['candidate']);
+  const COMBO_ONLY = new Set(['jd_hip_rise', 'jd_big_drop', 'jd_tarzan', 'jd_double_punch_both', 'jd_flat_round', 'romance']);
+  const TOO_ALIKE = new Set(['jd_cactus', 'jd_robot']);
+  const comboOnly = (m) => COMBO_ONLY.has(m.id);
+  const tooAlike = (m) => TOO_ALIKE.has(m.id);
+  const previewOnly = (m) => PREVIEW_ONLY_SETS.has(m.set) || comboOnly(m) || tooAlike(m);
 
   // ---- body moves (walls) -------------------------------------------------
   // wall: the wall that makes the move (synth-writer kinds). A 'right' wall makes the
@@ -780,6 +880,56 @@
     { id: 'lean_reach', name: '傾いて遠くへ', level: 2, energy: 'high',
       desc: '反対側から斜め上へ振り上げながら体を右、左へ傾け（壁）、斜めの一直線で締める。',
       steps: [{ move: 'cross_rise', lean: 'right' }, { move: 'cross_rise', mirror: true, lean: 'left' }, { move: 'diag_open' }] },
+    // adopted on the ideas page, 2026-12-23
+    { id: 'slash_open', name: '切って、交差から開く', level: 2, energy: 'high',
+      desc: '片手で振り下ろした先がそのまま交差の形になり、一気にVへ開く。最後は斜めの決め。',
+      steps: [{ move: 'chop_down' }, { move: 'cross_low_v' }, { move: 'punch_down' }, { pose: 'diagonal', prep: true, beats: 2 }] },
+    { id: 'straight_lines', name: '一直線と直角', level: 2, energy: 'mid',
+      desc: '両腕の一直線を回すプロペラから、直角のL、下のVへ。腕の角度だけで見せる。',
+      steps: [{ move: 'propeller' }, { pose: 'l', prep: true, beats: 2 }, { pose: 'low_v', prep: true, beats: 2 }] },
+    { id: 'circle_hit', name: '倒した円から真上の決め', level: 2, energy: 'mid',
+      desc: '斜めの円を2回まわして勢いをつけ、1拍溜めてから真上で決める。',
+      steps: [{ move: 'tilt_circle' }, { move: 'tilt_circle' }, { rest: 1 }, { pose: 'touchdown', prep: true, beats: 2 }, { rest: 1 }] },
+    { id: 'romance_eight', name: 'ロマンス', level: 3, energy: 'high',
+      desc: '斜め上を指して胸へ引く、を8回。順番は 左左右右左右左左。ヲタ芸の代表技。',
+      steps: [{ move: 'romance' }] },
+    // moves that seldom fit between others, danced right and left as a whole phrase
+    { id: 'ppph_twice', name: 'パン・パパン・ヒュー（右、左）', level: 2, energy: 'high',
+      desc: '手拍子3回から片手の突き上げを、右、左と続ける。',
+      steps: [{ move: 'ppph' }, { move: 'ppph', mirror: true }] },
+    { id: 'circles_turn', name: '大きな円を下回り、上回り（右、左）', level: 2, energy: 'mid',
+      desc: '片手の大きな円を下回り、上回りと続け、反対の手でくり返す。',
+      steps: [{ move: 'jd_circle_down_up' }, { move: 'jd_circle_down_up', mirror: true }] },
+    // built from the parts that are like another move but at another timing (COMBO_ONLY). No part
+    // starts where the one before ended: the composer takes that for hitting a spot twice
+    { id: 'punch_rush', name: '片手、片手、両手で連打', level: 2, energy: 'high',
+      desc: '半拍の2連続の突き上げを右、左、両手。最後は下のVで決める。',
+      steps: [{ move: 'jd_double_punch' }, { move: 'jd_double_punch', mirror: true }, { move: 'jd_double_punch_both' }, { pose: 'low_v', prep: true, beats: 2 }] },
+    { id: 'arc_drop', name: '頭上の弧から大きく下ろす', level: 2, energy: 'mid',
+      desc: '頭の上で右手、左手と順に弧を描き、両手で外側を大きく回して3拍かけて下ろす。',
+      steps: [{ move: 'jd_wipe_over' }, { move: 'jd_wipe_over', mirror: true }, { move: 'jd_big_drop' }] },
+    { id: 'cross_burst', name: '低く交差して弾ける', level: 2, energy: 'high',
+      desc: '右、左と横へ短く突き、腰の前で交差して、斜め上へ一気に弾ける。',
+      steps: [{ move: 'jd_elbow_jab' }, { move: 'jd_elbow_jab', mirror: true }, { move: 'jd_low_cross' }, { move: 'jd_tarzan' }] },
+    { id: 'round_rise', name: '両手で横切って振り上げる', level: 2, energy: 'mid',
+      desc: '両手を合わせて胸の下を横切り、外側を通って頭の上まで振り上げ、Tで決める。',
+      steps: [{ move: 'jd_flat_round' }, { move: 'jd_side_arc_up' }, { pose: 't', prep: true, beats: 2 }] },
+    { id: 'lift_drop', name: '引き上げて片手ずつ落とす', level: 1, energy: 'mid',
+      desc: '両手を腰から肩まで引き上げ、右、左と真下へ落とし、真上で決める。',
+      steps: [{ move: 'jd_hip_rise' }, { move: 'jd_drop_turns' }, { pose: 'touchdown', prep: true, beats: 2 }] },
+    // round 4: with the figures of the para para videos (put together here, no routine is copied)
+    { id: 'k_diag_bow', name: 'K と斜めの弓で伸ばし切る', level: 2, energy: 'high',
+      desc: 'K を右、左、斜めの弓を右、左。どれも体が片側へ傾くので、腕を伸ばし切れる。',
+      steps: [{ pose: 'k', prep: true, beats: 2 }, { pose: 'k', prep: true, beats: 2, mirror: true }, { pose: 'diag_bow', prep: true, beats: 2 }, { pose: 'diag_bow', prep: true, beats: 2, mirror: true }] },
+    { id: 'slash_pair', name: '払って、両腕をそろえる', level: 2, energy: 'high',
+      desc: '重ねた腕を右、左と払い、両腕をそろえて真横へ、反対の斜め上へ。',
+      steps: [{ move: 'stack_slash' }, { pose: 'side_pair', prep: true, beats: 2 }, { pose: 'up_pair', prep: true, beats: 2, mirror: true }] },
+    { id: 'prayer_claw', name: '合掌から爪', level: 2, energy: 'high',
+      desc: '合掌を突き上げて開いて下ろし、頭の上から右、左とかき下ろす。',
+      steps: [{ move: 'prayer_up' }, { move: 'claw_pull' }] },
+    { id: 'scoop_punch', name: 'すくって、高く決める', level: 2, energy: 'mid',
+      desc: '両手ですくい上げ、反対の斜め上へ両腕を振り、最後は片腕を真上に、反対の手は腰。',
+      steps: [{ move: 'scoop_over' }, { pose: 'up_pair', prep: true, beats: 2, mirror: true }, { pose: 'punch', prep: true, beats: 2 }] },
   ];
 
   // ---- expansion ----------------------------------------------------------
@@ -1028,6 +1178,6 @@
     poses, moves, groups, body, bodyIndex, phrases, combos,
     poseIndex, moveIndex,
     resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid, gridY, gridX, SHOULDER_LINE, SHOULDER_X,
-    DEFAULT_SCALE, previewOnly, notImplemented, oneHand, QUALITIES,
+    DEFAULT_SCALE, previewOnly, comboOnly, tooAlike, oneHand, QUALITIES, STYLES, stylesOf, styleUsed,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

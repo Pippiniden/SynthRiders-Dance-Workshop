@@ -72,9 +72,10 @@
   <div class="stage">
     <section>
       <h2 id="name"></h2>
-      <p id="desc" style="margin:2px 0 8px"></p>
+      <p id="desc" style="margin:2px 0 0"></p>
+      <p id="style" class="hint" style="margin:0 0 8px"></p>
       <div class="views" id="views">
-        <figure id="oldFig"><figcaption>元の動き：<b id="oldName"></b></figcaption><canvas id="old" aria-label="元の動き"></canvas></figure>
+        <figure id="oldFig"><figcaption><span id="oldLabel">元の動き：</span><b id="oldName"></b></figcaption><canvas id="old" aria-label="元の動き"></canvas></figure>
         <figure><figcaption id="newCap"></figcaption><canvas id="new" aria-label="候補の動き"></canvas></figure>
       </div>
       <ol id="steps" style="margin-top:10px"></ol>
@@ -82,9 +83,9 @@
         <button id="play" class="primary" style="min-width:84px">停止</button>
         <label>BPM <input type="number" id="bpm" min="50" max="240" value="120"></label>
         <label><input type="checkbox" id="click">クリック音</label>
-        <label><input type="checkbox" id="answer" checked>左右逆も続ける</label>
+        <span class="with-info"><label data-help="mvAnswer"><input type="checkbox" id="answer" checked>左右逆も続ける</label></span>
         <label><input type="checkbox" id="man" checked>マネキン</label>
-        <label title="拍ごとに体がはずみ、4拍で左右にゆれます。手の位置は変わりません"><input type="checkbox" id="groove" checked>ノリ</label>
+        <span class="with-info"><label data-help="groove"><input type="checkbox" id="groove" checked>ノリ</label></span>
       </div>
       <p class="hint" id="check"></p>
     </section>
@@ -114,6 +115,7 @@
 <script src="src/mannequin.js"></script>
 <script src="src/wall-view.js"></script>
 <script src="src/front-view.js"></script>
+<script src="src/help.js"></script>
 <script src="src/ideas.js"></script>
 </body>
 </html>

@@ -176,7 +176,7 @@ function trialGroups(opts = {}) {
 
   // 1. poses: from the ready pose to the pose
   add(1, 'poses', 'ポーズ', '「構え」→ ポーズ',
-    D.poses.filter((p) => p.id !== 'neutral').map((p) => setOfSteps(p.name, [{ pose: 'neutral', beats: 2 }, { pose: p.id, beats: 2 }])));
+    D.poses.filter((p) => p.id !== 'neutral' && !p.set).map((p) => setOfSteps(p.name, [{ pose: 'neutral', beats: 2 }, { pose: p.id, beats: 2 }])));
   // 2-4. the moves, group by group (sets added later get their own trial)
   D.groups.forEach((g, i) => add(i + 2, g.id, g.name, g.desc,
     D.moves.filter((m) => m.group === g.id && !m.set).map((m) => setOf(m, groupName))));
@@ -236,8 +236,7 @@ function trialGroups(opts = {}) {
     D.moves.filter((m) => m.set === 'simai').map((m) => setOf(m, groupName)));
   // 13. what is hard to see at eye height
   groups.push(...eyeFiles(N + 10, opts.eye == null ? EYE_DEFAULT_CM : opts.eye, opts.bpm || 120));
-  // 14. parts read from a dance game's pictograms (set 'jdc', not implemented in the main
-  // tool yet). A part that is not the same on both sides is answered by its mirror in the
+  // 14. parts read from a dance game's pictograms (set 'jdc'). A part that is not the same on both sides is answered by its mirror in the
   // same play (right, then left), the way the game dances them in pairs.
   // the both-hands double punch is tried inside the flows (trial 15). Trial 18 tried fixes for
   // two parts that were hard to read (up and out, side snap); none felt right and both are gone
@@ -250,11 +249,11 @@ function trialGroups(opts = {}) {
     const ex = D.expandPhrase({ steps: [{ move: 'jd_getdown' }, { move: 'jd_getdown', mirror: true }] });
     return setOfEx('しゃがみながら片手を落とす（しゃがむ壁つき）　[なぞる系]', ex, { walls: [{ beat: 1, wall: 'crouch' }, { beat: 3, wall: 'crouch' }] });
   };
-  add(N + 11, 'dance-game', 'ダンスゲームのパーツ（未実装）',
+  add(N + 11, 'dance-game', 'ダンスゲームのパーツ',
     'ダンスゲームのピクトグラムから読み取り、このゲームで表せると選んだ動き。左右で形が違うものは、右 → 左の順に1回ずつ',
     jd.map((m) => (m.id === 'jd_getdown' ? getdown() : pair(m))));
   // 15. flows: types of order seen there (never a song's order), built from the parts above
-  add(N + 12, 'dance-game-flows', 'ダンスゲームの流れの型（未実装）',
+  add(N + 12, 'dance-game-flows', 'ダンスゲームの流れの型',
     'パーツを前後でつなぐ型。弧・弧・決め／片手でやって両手でもう一度、決め／往復を重ねて大きく締める／ペアを続けて別のペアへ', [
       setOfSteps('弧・弧・決め（頭上の弧を右、左 → サボテン）',
         [{ move: 'jd_wipe_over' }, { move: 'jd_wipe_over', mirror: true }, { move: 'jd_cactus' }]),
@@ -393,7 +392,7 @@ function reachGroup(number) {
   return {
     number, key: 'reach', file: `trial-${number}-reach`, title: '届く距離の測定', absolute: true,
     note: '両手を構えの位置から外へ出し、戻ってから少し遠くへ。1方向に6段階で、ノーツは2拍ごと（構え → 1番目 → 構え → 2番目 …）。' +
-      '「何番目まで楽に届いたか」を方向ごとに数えてください。距離は体の中心からで、ツールの「横・上・下の上限」と同じ測り方です。難易度による違いはありません。',
+      '「何番目まで楽に届いたか」を方向ごとに数えてください。距離は体の中心からで、ツールの「届く距離」と同じ測り方です。難易度による違いはありません。',
     items,
   };
 }
@@ -548,7 +547,7 @@ function main() {
     `- 広げ方（--spread）：${args.spread}`,
     measured
       ? '- 遊ぶ人の測定の結果（体の中心から）：' + Object.entries(args.measured).map(([k, v]) => `${{ shoulderY: '肩の高さ', side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }[k]} ${v}cm`).join('、') +
-        `。本体の「この結果で合わせる」と同じく、広さ ${fitted.adjust.spread}%・縦の広さ ${fitted.adjust.height}%・高さ ${fitted.adjust.lift > 0 ? '+' : ''}${fitted.adjust.lift}cm にしています` +
+        `。本体の「この結果で合わせる」と同じく、振りの大きさ ${fitted.adjust.spread}%・縦の大きさ ${fitted.adjust.height}%・全体の高さ ${fitted.adjust.lift > 0 ? '+' : ''}${fitted.adjust.lift}cm にしています` +
         (fitted.notes.length ? `（${fitted.notes.join('。')}）` : '')
       : '- 遊ぶ人の測定の結果：なし（最初に測った人の値）',
     '- 届く範囲の上限（体の中心から）：' + Object.entries({ side: '横', top: '上', bottom: '下', diagUp: '斜め上', diagDown: '斜め下' }).map(([k, name]) => `${name} ${limits[k]}cm`).join('、') +
@@ -582,7 +581,7 @@ function main() {
     const difficulties = {};
     for (const [d, scale] of Object.entries(SCALES)) {
       // absolute: positions are already grid units, the same for every difficulty
-      difficulties[d] = toObjects(items, group.absolute ? { x: 1, y: 1, dy: 0 } : scale, phaseTick);
+      difficulties[d] = toObjects(items, group.absolute ? { x: 1, y: 1, dy: 0 } : scale, phaseTick, { bpm });
       checkWalls(difficulties[d], `${group.title} ${d}`);
     }
     const meta = {

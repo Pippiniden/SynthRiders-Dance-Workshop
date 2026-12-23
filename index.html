@@ -41,7 +41,8 @@
   .badge:empty { display: none; }
   .viewbox { position: relative; background: #191b22; border-radius: 10px; overflow: hidden; }
   .viewkey { position: absolute; left: 12px; right: 12px; bottom: 6px; display: flex; gap: 10px; align-items: center; color: #cfd3dd; font-size: 12px; pointer-events: none; }
-  .viewkey label { margin-left: auto; pointer-events: auto; cursor: pointer; display: flex; gap: 4px; align-items: center; }
+  .viewkey .opts { margin-left: auto; display: flex; gap: 12px; pointer-events: auto; }
+  .viewkey label { cursor: pointer; display: flex; gap: 4px; align-items: center; }
   .player { display: flex; gap: 6px; align-items: center; }
   .player button { min-height: 40px; padding: 4px 11px; white-space: nowrap; }
   .player #btnPlay { min-width: 76px; }
@@ -55,10 +56,10 @@
   section h2 .n { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; margin-right: 6px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
   .hint { color: var(--muted); font-size: 13px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 22px; }
-  label.field { display: grid; gap: 2px; font-size: 14px; }
-  label.field .top { display: flex; justify-content: space-between; }
-  label.field output { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 22px; align-items: start; }
+  .field { display: grid; gap: 2px; font-size: 14px; }
+  .field .top { display: flex; align-items: center; }
+  .field output { margin-left: auto; padding-left: 8px; text-align: right; font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   input[type=number], input[type=text] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
   button { font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
@@ -138,10 +139,11 @@
   details.help > summary { cursor: pointer; color: var(--muted); font-size: 12px; width: max-content; }
   details.help > summary:hover { color: var(--accent); }
   details.help p { margin: 4px 0; }
+  .diff-keys { display: none; }
   .diffs [data-auto] { display: block; font-size: 11px; min-height: 1.4em; }
   @media (hover: none) { .drop .mouse { display: none; } }
   @media (max-width: 900px) {
-    html { scroll-padding-top: 0; }
+    html { scroll-padding: 0 0 84px; }
     header.top { position: relative; padding: 7px 10px; } header.top nav { margin-left: auto; }
     header.top #status { flex-basis: 100%; } #status:empty { display: none; }
     #actions { width: 100%; flex-wrap: nowrap; } #actions > * { flex: 1 1 auto; justify-content: center; padding: 6px 6px; font-size: 13px; min-height: 40px; white-space: nowrap; border-radius: 7px; }
@@ -154,6 +156,7 @@
     .player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; padding: 8px 10px max(8px, env(safe-area-inset-bottom)); background: rgba(255,255,255,.97); border-top: 1px solid var(--line); }
     .player { gap: 5px; } .player button { min-height: 44px; padding: 4px 8px; } .player #btnPlay { min-width: 66px; }
     /* one block per difficulty in place of a wide table */
+    .diff-keys { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--muted); }
     .diffs { overflow: visible; border: 0; } .diffs thead { display: none; }
     .diffs tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
     .diffs td { border: 0; padding: 0; display: grid; font-size: 12px; } .diffs td::before { content: attr(data-l); color: var(--muted); }
@@ -169,8 +172,8 @@
   <nav><a href="ideas.html">フリの候補</a><a href="moves.html">フリエディタ</a><a href="editor.html">譜面エディタ</a></nav>
   <span id="status" class="hint" role="status"></span>
   <span class="row" id="actions" style="gap:6px" hidden>
-    <label class="chip" title="別の曲を選びます。曲のファイルを画面に落としても変えられます" tabindex="0" id="btnFile">曲を変える</label>
-    <button id="btnEditor" title="今の譜面を、パーツのまとまりのままエディタ（別のタブ）で開きます">エディタで開く</button>
+    <label class="chip" tabindex="0" id="btnFile">曲を変える</label>
+    <button id="btnEditor">エディタで開く</button>
     <button id="topExport" class="primary">.synth を書き出す</button>
   </span>
   <div class="bar"><i id="prog"></i></div>
@@ -189,7 +192,7 @@
     <div class="tabs" id="tabs"></div>
     <div class="viewbox">
       <canvas id="view" width="640" height="640" aria-label="正面から見た譜面"></canvas>
-      <div class="viewkey"><span><span style="color:var(--right)">●</span> 右手</span><span><span style="color:#6aa5ff">●</span> 左手</span><span><span style="color:var(--both)">●</span> 両手</span><label title="腕が届かない所は赤い点線になります"><input type="checkbox" id="mannequin" checked>マネキン</label><label style="margin-left:0" title="拍ごとに体がはずみ、4拍で左右にゆれます。手の位置は変わりません"><input type="checkbox" id="groove" checked>ノリ</label></div>
+      <div class="viewkey"><span><span style="color:var(--right)">●</span> 右手</span><span><span style="color:#6aa5ff">●</span> 左手</span><span><span style="color:var(--both)">●</span> 両手</span><span class="opts"><span class="with-info"><label data-help="mannequin"><input type="checkbox" id="mannequin" checked>マネキン</label></span><span class="with-info"><label data-help="groove"><input type="checkbox" id="groove" checked>ノリ</label></span></span></div>
     </div>
     <div class="player">
       <button id="btnPlay" class="primary" title="Space">再生</button>
@@ -215,12 +218,12 @@
 
     <section id="resultSec" role="tabpanel">
       <div class="row" style="margin-bottom:10px">
-        <label>曲のジャンル <select id="genre"></select></label>
-        <span class="row" style="gap:4px" title="同じ設定のまま、動きの選び方だけを変えます"><button id="btnSeedBack" aria-label="前のパターンに戻す">◀</button><span>パターン <b id="seedOut">1</b></span><button id="btnSeed">別のパターンにする</button></span>
+        <span class="with-info" style="flex-wrap:wrap"><label for="genre" data-help="genre">曲のジャンル</label><select id="genre" style="margin-left:8px"></select></span>
+        <span class="row" style="gap:4px"><button id="btnSeedBack" aria-label="前のパターンに戻す">◀</button><span>パターン <b id="seedOut">1</b></span><span class="with-info"><button id="btnSeed" data-help="pattern">別のパターンにする</button></span></span>
       </div>
       <p class="hint" id="genreHint" style="margin:-4px 0 8px"></p>
       <ul id="warns"></ul>
-      <div class="table"><table><thead><tr><th>時刻</th><th title="押すと、強さとくり返しを変えられます">区間</th><th>動き（押すと入れ替え）</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="table"><table><thead><tr><th>時刻</th><th><span class="with-info"><span data-help="section">区間</span></span></th><th><span class="with-info"><span data-help="parts" data-help-name="動き">動き（押すと入れ替え）</span></span></th></tr></thead><tbody id="rows"></tbody></table></div>
       <p id="stats" class="stats" style="margin:8px 0 0"></p>
       <details class="help"><summary>この譜面について</summary><ul id="msgs" class="msgs"></ul></details>
       <details class="help" id="rulerBox"><summary>譜面の物差し（踊りの特徴を数字で見る）</summary>
@@ -231,95 +234,97 @@
 
     <section id="tempoSec" role="tabpanel" hidden>
       <div class="row" style="align-items:flex-end">
-        <label class="field" style="width:120px"><span class="top">BPM</span><input type="number" id="bpm" step="0.01" min="40" max="300"></label>
+        <div class="field" style="width:120px"><div class="top"><label for="bpm" data-help="bpm">BPM</label></div><input type="number" id="bpm" step="0.01" min="40" max="300"></div>
         <div id="cands" class="row" style="gap:6px"></div>
-        <button id="btnClick">クリック音で確かめる</button>
-        <button id="btnHalf" title="拍の位置を半拍ずらします。もう一度押すと元に戻ります">半拍ずらす</button>
-        <label class="chip" title="拍を1つずつ、曲の音に合わせて追いかけます。途中でテンポが変わる曲や、演奏でゆれる曲のための設定で、そう聞こえる曲では自動で入ります"><input type="checkbox" id="track">テンポの変化を追いかける</label>
+        <span class="with-info"><button id="btnClick" data-help="click" data-help-name="クリック音で確かめる">クリック音で確かめる</button></span>
+        <span class="with-info"><button id="btnHalf" data-help="half">半拍ずらす</button></span>
+        <span class="with-info"><label class="chip" data-help="track"><input type="checkbox" id="track">テンポの変化に合わせる</label></span>
       </div>
       <p id="trackNote" class="hint" style="margin:6px 0 0" hidden></p>
       <p id="misfitNote" class="hint warnText" style="margin:6px 0 0" hidden></p>
       <p id="halfNote" class="hint warnText" style="margin:6px 0 0" hidden></p>
-      <p class="hint" style="margin:6px 0 12px">クリック音が曲の拍と合っているか聴きます。クリックが拍と拍のちょうど間で鳴るときは「半拍ずらす」、少しだけずれているときは「拍のずれ」で合わせます。鳴っている間は、曲の音を小さくします。</p>
+      <p class="hint" style="margin:6px 0 12px">まず「クリック音で確かめる」を押して、曲の拍と合っているか聴いてください。ずれていたときの直し方は、横の i にあります。</p>
       <div class="grid">
-        <label class="field"><span class="top">拍のずれ <output id="nudgeOut"></output></span><input type="range" id="nudge" min="-150" max="150" step="5" value="0"></label>
-        <label class="field"><span class="top">1拍目の位置</span>
-          <select id="downbeat"><option value="auto">自動</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
-        <label class="field" title="8カウントのフレーズを、曲のどの小節から始めるか"><span class="top">フレーズの頭</span>
-          <select id="heads"><option value="auto">自動（曲の区切りに合わせる）</option><option value="1">4小節ごとの1小節目</option><option value="2">4小節ごとの2小節目</option><option value="3">4小節ごとの3小節目</option><option value="4">4小節ごとの4小節目</option><option value="off">合わせない（前の決め方）</option></select></label>
-        <label class="field"><span class="top">無音とみなす音量 <output id="silenceOut"></output></span><input type="range" id="silence" min="-48" max="-16" step="2" value="-32"></label>
+        <div class="field"><div class="top"><label for="nudge" data-help="nudge">拍の微調整</label><output id="nudgeOut" for="nudge"></output></div><input type="range" id="nudge" min="-150" max="150" step="5" value="0"></div>
+        <div class="field"><div class="top"><label for="downbeat" data-help="downbeat">1拍目の位置</label></div>
+          <select id="downbeat"><option value="auto">自動</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></div>
+        <div class="field"><div class="top"><label for="heads" data-help="heads">8カウントの始まり</label></div>
+          <select id="heads"><option value="auto">自動（曲の区切りに合わせる）</option><option value="1">4小節ごとの1小節目</option><option value="2">4小節ごとの2小節目</option><option value="3">4小節ごとの3小節目</option><option value="4">4小節ごとの4小節目</option><option value="off">合わせない</option></select></div>
+        <div class="field"><div class="top"><label for="silence" data-help="silence">無音とみなす音量</label><output id="silenceOut" for="silence"></output></div><input type="range" id="silence" min="-48" max="-16" step="2" value="-32"></div>
       </div>
-    <details class="help"><summary>「フレーズの頭」の説明</summary><p class="hint">振りは8カウントのフレーズで組みます。「自動」は、音色・和音・音の大きさがはっきり変わる小節（サビの入りなど）がフレーズの頭になるように決めます。曲に半端な小節があるときは、短い「つなぎ」のフレーズを入れて、次の部分の頭に合わせ直します。サビの入りと振りの頭がずれて聞こえるときは、1〜4小節目を選んで直します（この場合、途中で合わせ直しはしません）。「合わせない」は、曲の始まりから2秒後の小節から数える前の決め方です。</p></details>
-      <p class="hint" style="margin:6px 0 0"><span id="soundSpan"></span> 無音の所（帯の灰色）には振りを入れません。曲の終わりの静かな所まで振りが入るときは、「無音とみなす音量」を右に動かします。</p>
+      <p class="hint" style="margin:10px 0 0" id="soundSpan"></p>
       <p class="hint" id="fileInfo" style="margin:6px 0 0"></p>
     </section>
 
     <section id="settingsSec" role="tabpanel" hidden>
-      <div class="row" style="margin-bottom:6px"><span class="hint" style="flex:1 1 240px">変えるとすぐに作り直します。ここの設定は、次に開いたときも残ります。</span><button id="btnReset">初めの値に戻す</button></div>
+      <div class="row" style="margin-bottom:6px"><span class="hint" style="flex:1 1 240px">変えるとすぐに作り直し、次に開いたときも残ります。<b>i</b> にカーソルを置くか、押すと説明が出ます。</span><button id="btnReset">初めの値に戻す</button></div>
     <details class="grp" open>
-      <summary>難易度ごとの量と速さ</summary>
+      <summary>難易度ごとの忙しさ</summary>
+    <div class="diff-keys">
+      <span class="with-info"><span data-help="countStep">動きの細かさ</span></span>
+      <span class="with-info"><span data-help="phraseRest">最後の休み</span></span>
+      <span class="with-info"><span data-help="maxHandSpeed">手の速さの上限</span></span>
+      <span class="with-info"><span data-help="maxLevel">動きの難しさ</span></span>
+      <span class="with-info"><span data-help="nps">ノーツ／秒</span></span>
+    </div>
     <div class="table diffs">
       <table>
-        <thead><tr><th>難易度</th><th>動きの間隔</th><th>最後に構え</th><th>手の速さの上限</th><th>動きの難しさ</th><th class="num">ノーツ／秒</th></tr></thead>
+        <thead><tr><th>難易度</th><th><span class="with-info"><span data-help="countStep">動きの細かさ</span></span></th><th><span class="with-info"><span data-help="phraseRest">最後の休み</span></span></th><th><span class="with-info"><span data-help="maxHandSpeed">手の速さの上限</span></span></th><th><span class="with-info"><span data-help="maxLevel">動きの難しさ</span></span></th><th class="num"><span class="with-info"><span data-help="nps">ノーツ／秒</span></span></th></tr></thead>
         <tbody id="diffRows"></tbody>
       </table>
     </div>
-<details class="help"><summary>説明</summary><p class="hint">動きの間隔：「1拍」は拍ごとに次の動き、「2拍」はその半分の量です。「静かな所だけ2拍」「盛り上がりだけ1拍」はその間で、曲の場所によって変えます。「盛り上がりは半拍」は盛り上がりだけ倍の速さ（1拍に2カウント）で、ほかは1拍です。「自動」は曲の速さで決めます（Easy は 110 BPM 以上で 2拍。Normal は「静かな所だけ2拍」で、165 BPM 以上は 2拍。Hard・Expert は 1拍（230 BPM 以上は 2拍）。Master は 150 BPM まで「盛り上がりは半拍」、それより速いと 1拍）。<br>
-    最後に構え：8カウントのフレーズごとに、最後の数カウントは手を構えに戻して休みます。4カウントにすると動きは半分になります。<br>
-    手の速さの上限：これより速い動きは使わず、動きのつなぎもこの速さに収めます。<br>
-    動きの難しさ：辞書の動きのレベル（1〜4）のどこまでを使うか。初期値は Easy 1・Normal 2・Hard 3・Expert 4・Master 4 です。</p></details>
-    <div class="row" style="margin-top:8px; align-items:flex-end">
-      <label class="chip"><input type="checkbox" id="quietAbs">「静か」は音の大きさでも確かめる</label>
-      <label class="field" style="width:260px"><span class="top">盛り上がりとの差 <output id="quietDbOut"></output></span><input type="range" id="quietDb" min="3" max="12" step="1" value="6" disabled></label>
+    <div class="row" style="margin-top:10px">
+      <span class="with-info"><label class="chip" data-help="steady"><input type="checkbox" id="steady" checked>サビなどのまとまりで強さをそろえる</label></span>
     </div>
-    <div class="row" style="margin-top:8px"><label class="chip"><input type="checkbox" id="steady" checked>強さを曲の部分ごとにそろえる</label></div>
-<details class="help"><summary>説明</summary><p class="hint">強さを曲の部分ごとにそろえる：Aメロ・サビなど、曲がはっきり変わる所から次の変わる所までを1つの部分とみて、その中で静か・普通・盛り上がりが細かく入れ替わらないようにします。同じ部分の中でも、強さが大きく変わり続ける所では変えます。外すと、8カウントごとに決めます。<br>
-    「静か」は音の大きさでも確かめる：静か・普通・盛り上がりは、まず曲の中で比べて決めます（一番落ち着いた4分の1が「静か」）。そのままだと、ずっと激しい曲でも一番落ち着いた所が「静か」になり、「静かな所だけ2拍」で量が半分になります。チェックを入れると、盛り上がりの所よりこの値以上小さい所だけを「静か」にします（それ以外は「普通」）。6dB は仮の値です。</p></details>
+    <div class="row" style="margin-top:8px; align-items:flex-end">
+      <span class="with-info"><label class="chip" data-help="quietAbs"><input type="checkbox" id="quietAbs">本当に小さい音の所だけ「静か」にする</label></span>
+      <div style="width:260px"><div class="field"><div class="top"><label for="quietDb" data-help="quietDb">「静か」とみなす音量の差</label><output id="quietDbOut" for="quietDb"></output></div><input type="range" id="quietDb" min="3" max="12" step="1" value="6" disabled></div></div>
+    </div>
     </details>
     <details class="grp" open>
-      <summary>使う動き</summary>
-<details class="help"><summary>説明</summary><p class="hint">「動き」の欄で曲のジャンルを選ぶと、動きの質（鋭い・滑らか・揺れる・宙に留まる・沈む・震える）と、動きの元になったダンス（ロッキング・ポッピングなど）の選ばれやすさが変わります。下のつまみも、そのジャンルの初期値になります（あとから自由に動かせます）。決めのポーズの出やすさと、前のフレーズの前半をくり返す割合も、ジャンルで少し変わります。「指定なし」は今までどおりです。重みは仮の値です。</p></details>
+      <summary>使う動き（出やすさ）</summary>
+    <p class="hint" style="margin:0 0 8px">0 で出なくなり、5 が初めの値、10 で一番よく出ます。「動き」の欄で曲のジャンルを選ぶと、ここの値も変わります。</p>
     <div class="grid">
-      <label class="field"><span class="top">突き出す系 <output id="f_hitOut"></output></span><input type="range" id="f_hit" min="0" max="10" step="1" value="5"></label>
-      <label class="field"><span class="top">回す系 <output id="f_circleOut"></output></span><input type="range" id="f_circle" min="0" max="10" step="1" value="5"></label>
-      <label class="field"><span class="top">なぞる系 <output id="f_traceOut"></output></span><input type="range" id="f_trace" min="0" max="10" step="1" value="5"></label>
-      <label class="field"><span class="top">黄色ノーツ（両手を合わせる） <output id="f_yellowOut"></output></span><input type="range" id="f_yellow" min="0" max="10" step="1" value="5"></label>
-      <label class="field"><span class="top">ステップ（壁） <output id="f_wallsOut"></output></span><input type="range" id="f_walls" min="0" max="10" step="1" value="5"></label>
-      <label class="field" title="片手だけの動き（片手Y・肩から降ろすなど）の出やすさ"><span class="top">片手の動き <output id="f_onehandOut"></output></span><input type="range" id="f_onehand" min="0" max="10" step="1" value="5"></label>
-      <label class="field" title="組んである8カウントの振り（右、左、両手／しゃがんで立ち上がるなど）を、フレーズまるごと使う割合"><span class="top">コンビネーション <output id="f_comboOut"></output></span><input type="range" id="f_combo" min="0" max="10" step="1" value="5"></label>
+      <div class="field"><div class="top"><label for="f_hit" data-help="f_hit">突き出す動き</label><output id="f_hitOut" for="f_hit"></output></div><input type="range" id="f_hit" min="0" max="10" step="1" value="5"></div>
+      <div class="field"><div class="top"><label for="f_circle" data-help="f_circle">回す動き</label><output id="f_circleOut" for="f_circle"></output></div><input type="range" id="f_circle" min="0" max="10" step="1" value="5"></div>
+      <div class="field"><div class="top"><label for="f_trace" data-help="f_trace">線をなぞる動き</label><output id="f_traceOut" for="f_trace"></output></div><input type="range" id="f_trace" min="0" max="10" step="1" value="5"></div>
+      <div class="field"><div class="top"><label for="f_yellow" data-help="f_yellow">両手をそろえる動き（黄色）</label><output id="f_yellowOut" for="f_yellow"></output></div><input type="range" id="f_yellow" min="0" max="10" step="1" value="5"></div>
+      <div class="field"><div class="top"><label for="f_onehand" data-help="f_onehand">片手だけの動き</label><output id="f_onehandOut" for="f_onehand"></output></div><input type="range" id="f_onehand" min="0" max="10" step="1" value="5"></div>
+      <div class="field"><div class="top"><label for="f_combo" data-help="f_combo">コンビネーション</label><output id="f_comboOut" for="f_combo"></output></div><input type="range" id="f_combo" min="0" max="10" step="1" value="5"></div>
+      <div class="field"><div class="top"><label for="f_walls" data-help="f_walls">壁を避けるステップ</label><output id="f_wallsOut" for="f_walls"></output></div><input type="range" id="f_walls" min="0" max="10" step="1" value="5"></div>
     </div>
-    <p class="hint">出やすさを 0〜10 で。5 が今までどおり、0 にするとその種類は出ません。片手の動きは 10 で約2倍になります。</p>
-    <div class="row" style="margin-top:6px"><label class="chip"><input type="checkbox" id="walls" checked>壁（ステップ）を入れる（Normal 以上）</label></div>
+    <div class="row" style="margin-top:8px"><span class="with-info"><label class="chip" data-help="walls"><input type="checkbox" id="walls" checked>壁を入れる</label></span></div>
+    <div id="styleBox" style="margin-top:12px">
+      <div class="row"><span class="with-info"><b style="font-size:14px" data-help="styles">ダンスの種類</b></span><button id="btnStylesOn">全部使う</button><button id="btnStylesOff">全部外す</button></div>
+      <div class="row" id="styles" style="margin:6px 0"></div>
+      <p class="hint" id="styleNote" role="status" style="margin:0"></p>
+    </div>
     <details id="moveList" class="moves">
-      <summary>動きごとのオン・オフと使った回数（<span id="offCount">0</span> 個オフ）</summary>
-      <div class="row" style="margin:6px 0"><button id="btnAllOn">全部オン</button><span class="hint">回数は、結果で選んでいる難易度のものです。灰色はその難易度で使えない動き（レベル・手の速さ）。✋ は片手の動き、● は黄色ノーツのある動き。</span></div>
+      <summary><span data-help="moveList" data-help-name="動きを1つずつ選ぶ">動きを1つずつ選ぶ（<span id="offCount">0</span> 個オフ）</span></summary>
+      <div class="row" style="margin:6px 0"><button id="btnAllOn">全部オン</button></div>
       <div id="moves"></div>
     </details>
     </details>
     <details class="grp" open>
-      <summary>振り付けのきまり</summary>
+      <summary>振り付けの雰囲気</summary>
       <div class="grid">
-        <label class="field" title="片手だけの動きや、両手で左右の形が違う動きのあとに、同じ動きを左右逆でくり返す割合"><span class="top">反対の手でもくり返す <output id="answerOut"></output></span><input type="range" id="answer" min="0" max="100" step="10" value="100"></label>
-        <label class="field" title="8カウントのフレーズの最後のカウントを、両腕を大きく使うポーズで決める出やすさ"><span class="top">フレーズの最後を決めのポーズに <output id="kimeOut"></output></span><input type="range" id="kime" min="0" max="10" step="1" value="5"></label>
-        <label class="field" title="曲の部分ごとに主なリズム（毎拍打つ、1拍おきに打つ、など）を1つ決めて、合う動きを選びやすくします。5が初めの調整どおり、0はそろえません"><span class="top">リズムの型をそろえる <output id="rhythmOut"></output></span><input type="range" id="rhythm" min="0" max="10" step="1" value="5"></label>
-        <label class="field" title="盛り上がりでは手が大きく動く動きを選びやすくし、ほかの部分は控えめにして、差をつけます。手の速さの上限は変わりません。5が初めの調整どおり、0はつけません。はっきり差をつけたいときは10"><span class="top">盛り上がりの差をつける <output id="contrastOut"></output></span><input type="range" id="contrast" min="0" max="10" step="1" value="5"></label>
-        <label class="field" title="まわりより強く聞こえる低音・高音（キックやスネアのアクセントなど）を1フレーズに1〜3か所選び、そこを打つ動きを選びやすくします。裏拍の音には、合わせて打つポーズを入れます（Easy 以外）。5が初めの調整どおり、0は合わせません。裏拍が苦手なら下げてください"><span class="top">目立つ音に合わせて打つ <output id="accentsOut"></output></span><input type="range" id="accents" min="0" max="10" step="1" value="5"></label>
+        <div class="field"><div class="top"><label for="phrasing" data-help="phrasing">パラパラ度</label><output id="phrasingOut" for="phrasing"></output></div><input type="range" id="phrasing" min="0" max="10" step="1" value="0"></div>
+        <div class="field"><div class="top"><label for="accents" data-help="accents">音ハメ度</label><output id="accentsOut" for="accents"></output></div><input type="range" id="accents" min="0" max="10" step="1" value="5"></div>
+        <div class="field"><div class="top"><label for="contrast" data-help="contrast">メリハリ度</label><output id="contrastOut" for="contrast"></output></div><input type="range" id="contrast" min="0" max="10" step="1" value="5"></div>
+        <div class="field"><div class="top"><label for="rhythm" data-help="rhythm">リズム統一度</label><output id="rhythmOut" for="rhythm"></output></div><input type="range" id="rhythm" min="0" max="10" step="1" value="5"></div>
+        <div class="field"><div class="top"><label for="kime" data-help="kime">決めポーズ度</label><output id="kimeOut" for="kime"></output></div><input type="range" id="kime" min="0" max="10" step="1" value="5"></div>
+        <div class="field"><div class="top"><label for="answer" data-help="answer">左右くり返し度</label><output id="answerOut" for="answer"></output></div><input type="range" id="answer" min="0" max="100" step="10" value="100"></div>
       </div>
-      <div class="row" style="margin-top:6px"><label class="chip" title="曲の音が1〜4拍だけ急に抜ける所で、直前にポーズを決めて手を止め、音が戻る拍でまた打ちます。抜ける所の無い曲では何も変わりません"><input type="checkbox" id="stops" checked>音が抜けたら止める</label></div>
-      <div class="row" style="margin-top:6px"><label class="chip"><input type="checkbox" id="finale" checked>曲の最後を決めのポーズで終える</label></div>
-      <details class="help"><summary>説明</summary><p class="hint">反対の手でもくり返す：片手だけの動き（✋）や、両手で左右の形が違う動きは、そのままだと片側に偏ります。そのすぐあとに同じ動きを左右逆でくり返して「右でやったら左でも」にする割合です。100% にすると、くり返す長さが空いている所にだけその動きを入れます。どの動きも左右逆にできるので、反対側でできない動きはありません。左右で同じ形の動きは今までどおり（2カウントの動きはくり返し、4カウントは多く）です。<br>
-      フレーズの最後を決めのポーズに：5 が今までどおり（静かな所は無し、普通の所は約半分、盛り上がりは多め。2つ組のフレーズの2つ目と、サビの最初は決めやすい）。0 で決めのポーズを入れず、10 で約2倍です。<br>
-      リズムの型をそろえる：曲の部分ごとに主なリズム（毎拍打つ、1拍おきに打つ、など）を1つ決めて、合う動きを選びやすくします。盛り上がりの部分は、どこも同じ型になります。5 が初めの値で、0 でそろえません。<br>
-      盛り上がりの差をつける：盛り上がりでは手が大きく動く動きと遠くへの移動を選びやすくし、ほかの部分は控えめで少し小さくします。手の速さの上限は変わりません。5 が初めの値で、0 でつけません。はっきり差をつけたいときは 10 にします。<br>
-      目立つ音に合わせて打つ：まわりより強く聞こえる低音・高音（キックやスネアのアクセントなど）を1フレーズに1〜3か所選び、そこを打つ動きを選びやすくします。裏拍の音には、合わせて打つポーズを入れます（Easy 以外）。5 が初めの値で、0 で合わせません。裏拍が苦手なら下げてください。<br>
-      音が抜けたら止める：曲の音が1〜4拍だけ急に抜ける所で、直前にポーズを決めて手を止め、音が戻る拍でまた打ちます。抜ける所の無い曲では何も変わりません。<br>
-      曲の最後を決めのポーズで終える：外すと、最後のフレーズの動きで終わります。</p></details>
+      <div class="row" style="margin-top:10px">
+        <span class="with-info"><label class="chip" data-help="stops"><input type="checkbox" id="stops" checked>音が止まったら手も止める</label></span>
+        <span class="with-info"><label class="chip" data-help="finale"><input type="checkbox" id="finale" checked>曲の最後は決めポーズ</label></span>
+      </div>
     </details>
     <details class="grp">
-      <summary>遊ぶ人に合わせる（測定の結果）</summary>
-    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>をQuestで遊び、区間ごとに数えた番号を選んでください（遊び方と各段階の距離は <a href="calibration/README.md">calibration/README.md</a>）。「ファとソの間」のように段階と段階の間だったときは、その間（4.5番目など）を選べます。番号を選ぶとその値がすぐに入ります。「この結果で合わせる」を押すと、広さ・縦の広さ・高さも届く範囲に合わせて決まります。</p>
+      <summary><span data-help="fit">体に合わせる（測って決める）</span></summary>
+    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>を Quest で遊び、楽に届いた番号を選びます。くわしい遊び方は <a href="calibration/README.md">calibration/README.md</a> にあります。</p>
     <div class="row reach">
-      <label>測った譜面 <select id="reachSource"><option value="measure">測定用の譜面（8段階）</option><option value="trial10">試作10（6段階）</option></select></label>
+      <span class="with-info"><label for="reachSource" data-help="reachSource">測った譜面</label><select id="reachSource" style="margin-left:8px"><option value="measure">測定用の譜面（8段階）</option><option value="trial10">試作10（6段階）</option></select></span>
     </div>
     <div class="row reach" style="margin-top:6px">
       <label>肩の高さ <select data-reach="shoulderY"></select></label>
@@ -333,32 +338,41 @@
       <button id="btnFit">この結果で合わせる</button>
       <span class="hint" id="fitOut"></span>
     </div>
-    <details class="help"><summary>説明</summary><p class="hint">手は肩を中心に届くので、肩の高さと届く距離から、肩の位置と腕の長さ（楽に届く半径）を出し、体を横切る側（右手で左の遠く）が遠すぎるノーツも寄せます。<span id="shoulderOut"></span><br>
-    上限の外に出るノーツは体の中心へ寄せます。両手を反対の方向へ同時に伸ばすときは体を傾けられないので、上限をこの割合まで縮めます（初期値90%）。壁で体を傾ける・しゃがむときのノーツは、体ごと動くので上限を超えても寄せません。</p></details>
+    <p class="hint" id="shoulderOut" style="margin:6px 0 10px"></p>
     <div class="row reach">
-      <label>目の高さ（<a href="calibration/eye-check.synth" download>eye-check.synth</a> の1回目の番号） <select data-reach="eye"></select></label>
+      <span class="with-info" style="flex-wrap:wrap"><label for="reachEye" data-help="eyeMeasure">目の高さ</label><select id="reachEye" data-reach="eye" style="margin:0 8px"></select><span class="hint"><a href="calibration/eye-check.synth" download>eye-check.synth</a> の1回目の番号</span></span>
     </div>
-    <details class="help"><summary>説明</summary><p class="hint">目の位置はヘッドセットの位置なので、遊ぶ人ごとではなく、ゲームがノーツの高さをどう決めているかを一度確かめるためのものです。頭の前・目の高さのレールを避けるチェックに使います（初期値 27cm は仮の値）。</p></details>
     </details>
     <details class="grp">
-      <summary>位置と動き方（広さ・高さ・届く上限）</summary>
+      <summary>振りの大きさと届く距離</summary>
+    <h3 class="sub">大きさと高さ</h3>
     <div class="grid">
-      <label class="field"><span class="top">広さ <output id="spreadOut"></output></span><input type="range" id="spread" min="70" max="130" step="5" value="100"></label>
-      <label class="field"><span class="top">縦の広さ <output id="heightOut"></output></span><input type="range" id="height" min="70" max="130" step="5" value="100"></label>
-      <label class="field"><span class="top">高さ（上下にずらす） <output id="liftOut"></output></span><input type="range" id="lift" min="-20" max="20" step="1" value="0"></label>
-      <div style="display:grid; gap:4px">
-        <label class="field"><span class="top">肩の高さ（体の中心から） <output id="shoulderYOut"></output></span><input type="range" id="shoulderY" min="-30" max="40" step="1" value="0"></label>
-        <label class="chip" style="justify-self:start" title="測定で肩の高さを選んで「この結果で合わせる」を押すと入ります"><input type="checkbox" id="shoulderFit">横に伸ばす腕をこの高さにする</label>
+      <div class="field"><div class="top"><label for="spread" data-help="spread">振りの大きさ</label><output id="spreadOut" for="spread"></output></div><input type="range" id="spread" min="70" max="130" step="5" value="100"></div>
+      <div class="field"><div class="top"><label for="height" data-help="height">縦の大きさ</label><output id="heightOut" for="height"></output></div><input type="range" id="height" min="70" max="130" step="5" value="100"></div>
+      <div class="field"><div class="top"><label for="lift" data-help="lift">全体の高さ</label><output id="liftOut" for="lift"></output></div><input type="range" id="lift" min="-20" max="20" step="1" value="0"></div>
+    </div>
+    <h3 class="sub">届く距離（体の中心から）</h3>
+    <div class="grid">
+      <div class="field"><div class="top"><label for="side" data-help="side">真横</label><output id="sideOut" for="side"></output></div><input type="range" id="side" min="60" max="135" step="5" value="105"></div>
+      <div class="field"><div class="top"><label for="top" data-help="top">真上</label><output id="topOut" for="top"></output></div><input type="range" id="top" min="30" max="105" step="5" value="75"></div>
+      <div class="field"><div class="top"><label for="bottom" data-help="bottom">真下</label><output id="bottomOut" for="bottom"></output></div><input type="range" id="bottom" min="30" max="105" step="5" value="75"></div>
+      <div class="field"><div class="top"><label for="diagUp" data-help="diagUp">斜め上</label><output id="diagUpOut" for="diagUp"></output></div><input type="range" id="diagUp" min="50" max="125" step="5" value="95"></div>
+      <div class="field"><div class="top"><label for="diagDown" data-help="diagDown">斜め下</label><output id="diagDownOut" for="diagDown"></output></div><input type="range" id="diagDown" min="40" max="115" step="5" value="85"></div>
+    </div>
+    <h3 class="sub">肩と目の高さ（体の中心から）</h3>
+    <div class="grid">
+      <div style="display:grid; gap:6px; justify-items:start">
+        <div style="width:100%"><div class="field"><div class="top"><label for="shoulderY" data-help="shoulderY">肩の高さ</label><output id="shoulderYOut" for="shoulderY"></output></div><input type="range" id="shoulderY" min="-30" max="40" step="1" value="0"></div></div>
+        <span class="with-info"><label class="chip" data-help="shoulderFit"><input type="checkbox" id="shoulderFit">横に伸ばす腕を肩の高さにする</label></span>
       </div>
-      <label class="field"><span class="top">目の高さ（体の中心から） <output id="eyeOut"></output></span><input type="range" id="eye" min="0" max="60" step="1" value="27"></label>
-      <label class="field"><span class="top">横の上限（体の中心から） <output id="sideOut"></output></span><input type="range" id="side" min="60" max="135" step="5" value="105"></label>
-      <label class="field"><span class="top">上の上限 <output id="topOut"></output></span><input type="range" id="top" min="30" max="105" step="5" value="75"></label>
-      <label class="field"><span class="top">下の上限 <output id="bottomOut"></output></span><input type="range" id="bottom" min="30" max="105" step="5" value="75"></label>
-      <label class="field"><span class="top">斜め上の上限 <output id="diagUpOut"></output></span><input type="range" id="diagUp" min="50" max="125" step="5" value="95"></label>
-      <label class="field"><span class="top">斜め下の上限 <output id="diagDownOut"></output></span><input type="range" id="diagDown" min="40" max="115" step="5" value="85"></label>
-      <label class="field"><span class="top">両手を反対に伸ばすときの上限 <output id="oppositeOut"></output></span><input type="range" id="opposite" min="70" max="100" step="5" value="90"></label>
-      <label class="field"><span class="top">前の動きからの距離（最低） <output id="minMoveOut"></output></span><input type="range" id="minMove" min="0" max="50" step="5" value="20"></label>
-      <label class="field"><span class="top">つなぎの速さ（最高） <output id="maxSpeedOut"></output></span><input type="range" id="maxSpeed" min="2" max="6" step="0.5" value="4"></label>
+      <div class="field"><div class="top"><label for="eye" data-help="eye">目の高さ</label><output id="eyeOut" for="eye"></output></div><input type="range" id="eye" min="0" max="60" step="1" value="27"></div>
+    </div>
+    <h3 class="sub">腕の伸ばし方と手の移動</h3>
+    <div class="grid">
+      <div class="field"><div class="top"><label for="opposite" data-help="opposite">両手を広げるときの伸ばし具合</label><output id="oppositeOut" for="opposite"></output></div><input type="range" id="opposite" min="70" max="100" step="5" value="90"></div>
+      <div class="field"><div class="top"><label for="stretch" data-help="stretch">片腕・同じ側の伸ばし具合</label><output id="stretchOut" for="stretch"></output></div><input type="range" id="stretch" min="0" max="100" step="10" value="100"></div>
+      <div class="field"><div class="top"><label for="minMove" data-help="minMove">次の動きまでの移動（最低）</label><output id="minMoveOut" for="minMove"></output></div><input type="range" id="minMove" min="0" max="50" step="5" value="20"></div>
+      <div class="field"><div class="top"><label for="maxSpeed" data-help="maxSpeed">次の動きへ移る速さ（最高）</label><output id="maxSpeedOut" for="maxSpeed"></output></div><input type="range" id="maxSpeed" min="2" max="6" step="0.5" value="4"></div>
     </div>
     </details>
     </section>
@@ -405,6 +419,7 @@
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
 <script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
 <script src="src/ogg-encode.js"></script>
+<script src="src/help.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>

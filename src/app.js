@@ -30,10 +30,10 @@
   // ---- settings ------------------------------------------------------------------
   const sliders = {
     spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`, eye: (v) => `${v} cm`, shoulderY: (v) => `${v > 0 ? '+' : ''}${v} cm`,
-    side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`,
+    side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`, stretch: (v) => `${v}%`,
     f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
     f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'), f_onehand: (v) => (+v ? v : '出さない'), f_combo: (v) => (+v ? v : '出さない'),
-    silence: (v) => `最大から ${-v} dB 下`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), rhythm: (v) => (+v ? v : 'そろえない'), contrast: (v) => (+v ? v : 'つけない'), accents: (v) => (+v ? v : '合わせない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
+    silence: (v) => `最大から ${-v} dB 下`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), rhythm: (v) => (+v ? v : 'そろえない'), contrast: (v) => (+v ? v : 'つけない'), accents: (v) => (+v ? v : '合わせない'), phrasing: (v) => (+v ? v : '使わない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
     const el = $('#' + id), out = $('#' + id + 'Out');
@@ -47,7 +47,7 @@
     none: '今までどおり', rock: '速く大きく打ち抜く動き、長いラインは少なめ、壁を多め', pop: '鋭い・揺れる動き、決めとくり返しを多め',
     edm: '揺れる・回す動き、パラパラ・ヲタ芸、くり返しを多め', funk: 'ロッキング・ポッピング・ワッキング、止める動きと決めを多め',
     hiphop: 'ポッピング、震える・鋭い動き、片手を多め', jazz: '揺れる・鋭い動き、ロッキング',
-    ballad: '滑らか・宙に留まる動き、なぞる系を多め、決めは少なめ',
+    ballad: '滑らか・宙に留まる動き、線をなぞる動きを多め、決めは少なめ',
   };
   $('#genre').innerHTML = Object.entries(C.GENRES).map(([id, g]) => `<option value="${id}">${g.name}</option>`).join('');
   const showGenre = () => { $('#genreHint').textContent = GENRE_HINT[$('#genre').value] || ''; };
@@ -64,8 +64,8 @@
     const def = C.DEFAULTS[d], tr = document.createElement('tr');
     tr.dataset.row = d;
     tr.innerHTML = `<td><label class="chip"><input type="checkbox" data-diff="${d}"${DIFF_ON[d] ? ' checked' : ''}>${d}</label></td>` +
-      `<td data-l="動きの間隔"><select data-k="countStep">${opt('auto', '自動', def.countStep)}${opt(1, '1拍', def.countStep)}${opt('quiet2', '静かな所だけ2拍', def.countStep)}${opt('loud1', '盛り上がりだけ1拍', def.countStep)}${opt(2, '2拍', def.countStep)}${opt('loudHalf', '盛り上がりは半拍', def.countStep)}</select> <span class="hint" data-auto></span></td>` +
-      `<td data-l="最後に構え"><select data-k="phraseRest">${opt(0, 'なし', def.phraseRest)}${opt(1, '1カウント', def.phraseRest)}${opt(2, '2カウント', def.phraseRest)}${opt(4, '4カウント', def.phraseRest)}</select></td>` +
+      `<td data-l="動きの細かさ"><select data-k="countStep">${opt('auto', '自動', def.countStep)}${opt(1, '1拍', def.countStep)}${opt('quiet2', '静かな所だけ2拍', def.countStep)}${opt('loud1', '盛り上がりだけ1拍', def.countStep)}${opt(2, '2拍', def.countStep)}${opt('loudHalf', '盛り上がりは半拍', def.countStep)}</select> <span class="hint" data-auto></span></td>` +
+      `<td data-l="最後の休み"><select data-k="phraseRest">${opt(0, 'なし', def.phraseRest)}${opt(1, '1カウント', def.phraseRest)}${opt(2, '2カウント', def.phraseRest)}${opt(4, '4カウント', def.phraseRest)}</select></td>` +
       `<td data-l="手の速さの上限"><select data-k="maxHandSpeed">${[2, 3, 4, 5, 6].map((v) => opt(v, v + ' m/秒', def.maxHandSpeed)).join('')}</select></td>` +
       `<td data-l="動きの難しさ"><select data-k="maxLevel">${[1, 2, 3, 4].map((v) => opt(v, `レベル${v}まで`, C.LEVEL_CAP[d])).join('')}</select></td>` +
       `<td class="num" data-l="ノーツ／秒" data-nps>—</td>`;
@@ -150,7 +150,7 @@
     for (const [id, v] of Object.entries(f.limits)) set(id, v);
     set('spread', f.adjust.spread); set('height', f.adjust.height); set('lift', f.adjust.lift);
     if (f.limits.shoulderY != null && (values.shoulderY != null || f.guessed.shoulderY)) { $('#shoulderFit').checked = true; $('#shoulderFit').dispatchEvent(new Event('change', { bubbles: true })); }
-    $('#fitOut').textContent = `広さ ${f.adjust.spread}%・縦の広さ ${f.adjust.height}%・高さ ${f.adjust.lift > 0 ? '+' : ''}${f.adjust.lift}cm にしました。` +
+    $('#fitOut').textContent = `振りの大きさ ${f.adjust.spread}%・縦の大きさ ${f.adjust.height}%・全体の高さ ${f.adjust.lift > 0 ? '+' : ''}${f.adjust.lift}cm にしました。` +
       (f.notes.length ? ' ' + f.notes.join('。') + '。' : '');
   });
   // Synth Riders shows little Japanese and garbles brackets such as 【】: ask for English
@@ -163,19 +163,19 @@
     diffs: [...document.querySelectorAll('[data-diff]')].filter((c) => c.checked).map((c) => c.dataset.diff),
     adjust: { spread: $('#spread').value / 100, height: $('#height').value / 100, lift: +$('#lift').value, shoulder: $('#shoulderFit').checked ? +$('#shoulderY').value : null },
     eye: +$('#eye').value,
-    limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value, shoulderY: +$('#shoulderY').value },
+    limits: { side: +$('#side').value, top: +$('#top').value, bottom: +$('#bottom').value, diagUp: +$('#diagUp').value, diagDown: +$('#diagDown').value, opposite: +$('#opposite').value, stretch: +$('#stretch').value, shoulderY: +$('#shoulderY').value },
     minMove: +$('#minMove').value, maxMoveSpeed: +$('#maxSpeed').value, walls: $('#walls').checked,
     quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
     heads: $('#heads').value, steady: $('#steady').checked,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value, combo: +$('#f_combo').value },
-    answer: +$('#answer').value / 100, kime: +$('#kime').value, rhythm: +$('#rhythm').value, contrast: +$('#contrast').value, accents: +$('#accents').value, stops: $('#stops').checked, finale: $('#finale').checked,
+    answer: +$('#answer').value / 100, kime: +$('#kime').value, rhythm: +$('#rhythm').value, contrast: +$('#contrast').value, accents: +$('#accents').value, phrasing: +$('#phrasing').value, stops: $('#stops').checked, finale: $('#finale').checked,
     genre: $('#genre').value,
-    exclude: [...state.off],
+    exclude: [...state.off], offStyles: [...state.offStyles],
   });
 
   // ---- moves on / off ---------------------------------------------------------------------
-  state.off = new Set();
-  const MOVE_GROUPS = { hit: '突き出す系', circle: '回す系', trace: 'なぞる系' };
+  state.off = new Set(); state.offStyles = new Set();   // moves, and kinds of dance, left out
+  const MOVE_GROUPS = { hit: '突き出す動き', circle: '回す動き', trace: '線をなぞる動き' };
   const isYellowMove = (m) => D.expandPhrase({ steps: [{ move: m.id }] }).B.length > 0;
   function renderMoveList() {
     const box = $('#moves'); box.innerHTML = '';
@@ -186,7 +186,7 @@
       for (const m of ms) {
         const lab = document.createElement('label');
         lab.dataset.move = m.id;
-        lab.innerHTML = `<input type="checkbox"${state.off.has(m.id) ? '' : ' checked'}>${m.name}${D.oneHand(m.id) ? ' ✋' : ''}${isYellowMove(m) ? ' ●' : ''} <span class="hint">Lv${m.level}</span> <span class="cnt" data-count="${m.id}"></span>`;
+        lab.innerHTML = `<input type="checkbox"${state.off.has(m.id) ? '' : ' checked'}>${m.name}${D.oneHand(m.id) ? ' ✋' : ''}${isYellowMove(m) ? ' ●' : ''} <span class="hint">Lv${m.level}・${D.stylesOf(m).map((k) => D.STYLES[k]).join('・')}</span> <span class="cnt" data-count="${m.id}"></span>`;
         lab.querySelector('input').addEventListener('change', (e) => {
           if (e.target.checked) state.off.delete(m.id); else state.off.add(m.id);
           $('#offCount').textContent = state.off.size; schedule();
@@ -197,6 +197,32 @@
     }
     $('#offCount').textContent = state.off.size;
   }
+  // the kinds of dance: a chip each, with how many moves of it the maps can use
+  const usable = D.moves.filter((m) => !D.previewOnly(m) && !C.EXCLUDE.has(m.id));
+  const STYLE_IDS = Object.keys(D.STYLES).filter((k) => usable.some((m) => m.source === k));
+  function renderStyles() {
+    const box = $('#styles'); box.innerHTML = '';
+    for (const k of STYLE_IDS) {
+      const lab = document.createElement('label'); lab.className = 'chip';
+      lab.innerHTML = `<input type="checkbox" data-style="${k}"${state.offStyles.has(k) ? '' : ' checked'}>${D.STYLES[k]} <span class="hint">${usable.filter((m) => D.stylesOf(m).includes(k)).length}</span>`;
+      lab.querySelector('input').addEventListener('change', (e) => { if (e.target.checked) state.offStyles.delete(k); else state.offStyles.add(k); styleNote(); schedule(); });
+      box.appendChild(lab);
+    }
+    styleNote();
+  }
+  function styleNote() {
+    const poses = D.poses.filter((p) => p.id !== 'neutral'), n = (list) => list.filter((x) => D.styleUsed(x, state.offStyles)).length;
+    const moves = n(usable), set = n(poses), combos = D.combos.filter((c) => c.steps.every((st) => D.styleUsed(D.moveIndex[st.move] || D.poseIndex[st.pose] || {}, state.offStyles))).length;
+    // the levels that are left with hardly anything to dance
+    const few = C.DIFFICULTIES.map((d) => [d, n(usable.filter((m) => m.level <= C.LEVEL_CAP[d]))]).filter(([, k]) => k < 8);
+    $('#styleNote').textContent = `使うもの：動き ${moves}/${usable.length}、ポーズ ${set}/${poses.length}、コンビ ${combos}/${D.combos.length}。` +
+      (!moves ? '動きが1つもありません。種類を1つ以上選んでください。' : few.length ? `動きが少ない難易度：${few.map(([d, k]) => `${d} ${k}個`).join('、')}（同じ動きのくり返しが増え、0個だとほとんど踊りません）。` : '') + (!set && moves ? '決めのポーズは入りません。' : '');
+    $('#styleNote').classList.toggle('warnText', !moves || few.length > 0);
+  }
+  renderStyles();
+  const allStyles = (on) => { state.offStyles = new Set(on ? [] : STYLE_IDS); renderStyles(); schedule(); };
+  $('#btnStylesOn').addEventListener('click', () => allStyles(true));
+  $('#btnStylesOff').addEventListener('click', () => allStyles(false));
   renderMoveList();
   $('#btnAllOn').addEventListener('click', () => { state.off.clear(); renderMoveList(); schedule(); });
   // the counts of the difficulty shown in the result
@@ -243,7 +269,7 @@
       diffs[d] = { on: tr.querySelector('[data-diff]').checked };
       tr.querySelectorAll('[data-k]').forEach((el) => { diffs[d][el.dataset.k] = el.value; });
     }
-    return { genre: $('#genre').value, values, diffs, off: [...state.off].sort() };
+    return { genre: $('#genre').value, values, diffs, off: [...state.off].sort(), offStyles: [...state.offStyles].sort() };
   };
   const FIRST = snapshot();
   function applySettings(v) {
@@ -261,13 +287,14 @@
     }
     markRows();
     state.off = new Set((Array.isArray(v.off) ? v.off : []).filter((id) => D.moveIndex[id])); renderMoveList();
+    state.offStyles = new Set((Array.isArray(v.offStyles) ? v.offStyles : []).filter((k) => STYLE_IDS.includes(k))); renderStyles();
   }
   // how many settings differ from the first values, on the pane's tab
   function countChanged(now) {
     let n = now.genre !== FIRST.genre ? 1 : 0;
     for (const k in FIRST.values) if (now.values[k] !== FIRST.values[k]) n++;
     for (const d in FIRST.diffs) for (const k in FIRST.diffs[d]) if (now.diffs[d][k] !== FIRST.diffs[d][k]) n++;
-    n += now.off.length;
+    n += now.off.length + now.offStyles.length;
     $('#changed').textContent = n || ''; $('#btnReset').disabled = !n;
   }
   let restoring = true;
@@ -414,7 +441,7 @@
     t.nudge = +$('#nudge').value;
     // the sound range: no dancing before its start, after its end and in silent beats
     state.an.snd = S.soundRange(state.an.A, +$('#silence').value);
-    $('#soundSpan').textContent = `音がある所：${mmss(state.an.snd.start)}〜${mmss(state.an.snd.end)}（曲の長さ ${mmss(state.an.buffer.duration)}）。`;
+    $('#soundSpan').textContent = `音がある所：${mmss(state.an.snd.start)}〜${mmss(state.an.snd.end)}（曲の長さ ${mmss(state.an.buffer.duration)}）。無音の所には振りを入れません。`;
     if (t.misfitOf !== t.bpm) { t.misfitOf = t.bpm; t.misfit = S.tempoMisfit(state.an.A, t.bpm); }
     const tr = tracking();
     state.grid = S.beatGrid(state.an.A, state.an.snd, t.bpm, t.phase, t.nudge, t.db === 'auto' ? null : +t.db, tr && (t.half ? S.halfBeats(tr.times) : tr.times));
@@ -426,7 +453,7 @@
     const { misfit, vague, unsure } = tempoDoubts();
     $('#misfitNote').hidden = !vague && !misfit;
     $('#misfitNote').textContent = vague ? `この曲は拍がはっきりせず、約${vague}割の拍は自信がありません。クリック音で確かめてください。`
-      : misfit ? `${misfitText(misfit)}途中でテンポが変わる曲や、演奏でゆれる曲では、「テンポの変化を追いかける」を入れてください。` : '';
+      : misfit ? `${misfitText(misfit)}途中でテンポが変わる曲や、演奏でゆれる曲では、「テンポの変化に合わせる」を入れてください。` : '';
     $('#halfNote').hidden = !unsure; $('#halfNote').textContent = unsure ? HALF_NOTE : '';
     if (clickOn) startClicks();
     schedule();
@@ -481,7 +508,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, stops: st.stops, finale: st.finale, genre: st.genre, exclude: st.exclude, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, stops: st.stops, finale: st.finale, genre: st.genre, exclude: st.exclude, offStyles: st.offStyles, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -509,7 +536,7 @@
   function finish(r) {
     r.objects = L.toObjects([r.comp.item], r.scale, r.phaseTick);
     r.notes = r.base.slice();
-    if (r.objects.pulled) r.notes.push(`上限の外に出るノーツ ${r.objects.pulled} 個を、体の中心へ寄せました（斜めの上限、肩から届く範囲、両手を反対に伸ばすところ）`);
+    if (r.objects.pulled) r.notes.push(`届く距離の外に出るノーツ ${r.objects.pulled} 個を、体の中心へ寄せました（斜め、肩から遠い所、両手を広げる所）`);
     r.problems = L.checkWalls(r.objects);
     r.dance = M.measure({ objects: r.objects, phrases: r.comp.phrases, danceStep: r.comp.danceStep, phaseTick: r.phaseTick, song: r.song });
     return r;
@@ -648,7 +675,7 @@
       tr.dataset.t1 = secOfBeat(ph.start + ph.beats * k);
       const color = cssVar(COLORS[ph.label] || '--rest');
       const set = !!(ph.repeatSet || ph.level !== ph.autoLevel);
-      tr.innerHTML = `<td class="t">${mmss(+tr.dataset.t)}</td><td><button class="tag${set ? ' set' : ''}" title="クリックで、この区間の強さ（静か・普通・盛り上がり・休み）とくり返しを変える" style="background:${color};color:${ph.label === '休み' ? 'var(--muted)' : '#fff'}">${ph.label}</button></td><td class="parts"></td>`;
+      tr.innerHTML = `<td class="t">${mmss(+tr.dataset.t)}</td><td><button class="tag${set ? ' set' : ''}" style="background:${color};color:${ph.label === '休み' ? 'var(--muted)' : '#fff'}">${ph.label}</button></td><td class="parts"></td>`;
       tr.querySelector('.tag').addEventListener('click', () => {
         state.openSec = state.openSec === ph.start ? null : ph.start; state.open = null;
         seek(secOfBeat(ph.start)); renderResult();
@@ -665,7 +692,6 @@
         b.className = 'part' + (state.open && state.open.pi === pi && state.open.si === si ? ' on' : '');
         b.textContent = name + (st.mirror ? '（左右逆）' : '');
         if (!st.body) {
-          b.title = 'クリックで入れ替え';
           b.addEventListener('click', () => {
             state.open = state.open && state.open.pi === pi && state.open.si === si ? null : { pi, si }; state.openSec = null;
             seek(secOfBeat(ph.start));
@@ -677,25 +703,21 @@
       if (ph.short && ph.kind !== 'rest') {
         const f = document.createElement('span');
         f.className = 'part'; f.textContent = 'つなぎ';
-        f.title = `次のフレーズの頭を曲の区切りに合わせるための、${ph.beats * k}拍の短いフレーズです`;
         cell.prepend(f);
       }
       if (ph.comboName) {
         const f = document.createElement('span');
         f.className = 'part'; f.textContent = `コンビ：${ph.comboName}`;
-        f.title = '組んである8カウントの振りを、そのまま使ったフレーズです';
         cell.prepend(f);
       }
       if (ph.build) {
         const f = document.createElement('span');
         f.className = 'part'; f.textContent = '↑盛り上げ';
-        f.title = '次の盛り上がりに向けて、後半はポーズを下から上へ1カウントずつ重ね、最後の1カウントは空けています';
         cell.appendChild(f);
       }
       if (cut < Infinity) {
         const f = document.createElement('span');
         f.className = 'part'; f.textContent = `${r.comp.finale}（最後の決め）`;
-        f.title = '曲の終わりに余りがないので、このフレーズの最後を決めのポーズにしました';
         cell.appendChild(f);
       }
       if (!cell.children.length) cell.textContent = '—';
@@ -732,7 +754,7 @@
         : '（曲の中の順位だけで決めています）')); }
     for (const p of r.problems) add(`壁のルール違反：${p}`, 'warn');
     if (r.comp.stats.usable < r.comp.stats.available) add(`手の速さの上限で、使える動きが ${r.comp.stats.available} 個中 ${r.comp.stats.usable} 個になっています。`, r.comp.stats.usable < 8 ? 'warn' : '');
-    if (r.comp.stats.compromise) add(`前の動きからの距離・つなぎの速さの条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
+    if (r.comp.stats.compromise) add(`「次の動きまでの移動」「次の動きへ移る速さ」の条件を満たせなかった所が ${r.comp.stats.compromise} か所あります（一番近い動きを使っています）。`, 'warn');
     const doubts = tempoDoubts();
     if (doubts.misfit) add(misfitText(doubts.misfit) + '途中でテンポが変わる曲かもしれません。', 'warn');
     for (const text of [doubts.vague && `拍がはっきりしない曲で、約${doubts.vague}割の拍は自信がありません。 `, doubts.unsure && '拍が半拍ずれているかもしれません。 ']) {

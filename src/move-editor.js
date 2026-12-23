@@ -18,6 +18,8 @@
   const M = window.DanceMannequin, V = window.DanceFrontView, WV = window.DanceWallView;
   const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  // a move being made stays where it is drawn: no stretching of the arms here (DanceLayout.oneWay)
+  const REACH = Object.assign({}, L.REACH_DEFAULTS, { stretch: 0 });
   const r3 = (v) => Math.round(v * 1000) / 1000, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const CM = L.GRID_M * 100;
   const HAND_JA = { R: '右手', L: '左手', B: '両手', W: '壁' }, OTHER = { R: 'L', L: 'R', B: 'B' };
@@ -76,7 +78,7 @@
   function expand(steps) { D.moveIndex.__edit = dictMove(S.mv); try { return D.expandPhrase({ steps }); } finally { delete D.moveIndex.__edit; } }
   function comp() {
     if (S.cache) return S.cache;
-    const lim = L.REACH_DEFAULTS, d = $('#diff').value || 'Normal', scale = L.limitScale(L.placement(L.BASE_SCALES[d], {}, lim), lim);
+    const lim = REACH, d = $('#diff').value || 'Normal', scale = L.limitScale(L.placement(L.BASE_SCALES[d], {}, lim), lim);
     const both = $('#answer').checked, ex = expand(both ? [{ move: '__edit' }, { move: '__edit', mirror: true }] : [{ move: '__edit' }]);
     const objects = L.toObjects([{ startBeat: 0, ex, walls: ex.walls }], scale, 0);
     const c = { scale, ex, both, objects, beats: ex.beats, view: V.prepare(objects, S.mv.bpm), one: both ? expand([{ move: '__edit' }]) : ex };
@@ -550,7 +552,7 @@
   // times, the second mirrored, two beats of rest between, and the ready pose to end on a note; with a
   // click on every beat.
   async function buildTrial() {
-    const bpm = S.mv.bpm, sp = 60 / bpm, gap = 2, lead = Math.ceil(3 / sp / 4) * 4, lim = L.REACH_DEFAULTS, difficulties = {};
+    const bpm = S.mv.bpm, sp = 60 / bpm, gap = 2, lead = Math.ceil(3 / sp / 4) * 4, lim = REACH, difficulties = {};
     const ex = [false, true, false].map((mirror) => expand([{ move: '__edit', mirror }])), len = S.mv.beats + gap;
     for (const d of ['Easy', 'Normal', 'Hard']) {
       const scale = L.limitScale(L.placement(L.BASE_SCALES[d], {}, lim), lim);

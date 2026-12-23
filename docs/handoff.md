@@ -25,6 +25,14 @@
 | 入れたもの | 主なファイル | 譜面は変わるか |
 |---|---|---|
 | 角度を変えた動き12個、コンビネーション9個 | `dictionary/dance-dictionary.js`、`src/composer.js`（`COMBO_CHANCE`・`pickCombo`） | **変わる** |
+| 採用した動き31個（ほかにコンビの中だけで使う動き6個）、コンビネーション11個、ダガーと弓矢を決めに使う | `dictionary/dance-dictionary.js`（`COMBO_ONLY`・`TOO_ALIKE`）、`src/composer.js` | **変わる** |
+| 片腕だけ・両腕が同じ側のときに腕を伸ばし切るつまみ（初めは100%） | `src/layout.js`（`oneWay`・`settle`・`leanFor`）、`src/mannequin.js`（`leanWith`）、`index.html`、`src/app.js`、`src/editor.js` | **変わる**（0にすると前の位置） |
+| パラパラの動画を参考にして採用したポーズ5・動き6・コンビ4 | `dictionary/dance-dictionary.js`（`set: 'web'`）、`src/composer.js`（`KIME_POSES`・`FRAG_POSES`・`meanSource`） | **変わる** |
+| ダンスの種類のタグと、種類ごとに外す設定（初めは全部使う） | `dictionary/dance-dictionary.js`（`STYLES`・`also`・`stylesOf`・`styleUsed`）、`src/composer.js`（`offStyles`）、`index.html`、`src/app.js` | 種類を外したときだけ**変わる** |
+| 動きのつなぎ目でも、両手が近すぎないかを見る | `src/composer.js`（`joinFast`） | 約3%の譜面で**変わる**（初めの設定で498譜面中14） |
+| 「パラパラ度」のつまみ（試作。初めは0） | `src/composer.js`（`PHRASING_SHAPE`・`PHRASING_IDLE`・`phrasingFit`）、`index.html`、`src/app.js` | 0のままなら変わらない |
+| つまみの名前を分かりやすくし、説明を「i」マークから出すようにした | `src/help.js`（説明の文 `TEXT` と部品）、`index.html`、ほかの画面（`data-help`） | 変わらない |
+| 1拍の休みをはさんだ移動でも、手の速さを確かめる | `src/composer.js`（`extend`） | 速すぎた所だけ**変わる**（初めの設定で、Master の32譜面中1、ほかの難易度は0） |
 | 候補を見比べて採用を決めるページ | `ideas.html`、`src/ideas.js`、`src/idea-check.js`、`dictionary/ideas.js`、`tools/check-ideas.js` | 変わらない |
 | マネキンの頭身を現実の人に近づけた（約176cm・約7.5頭身） | `src/mannequin.js` | 変わらない |
 | O1：半拍ごとの低音・高音の強さ | `src/audio-analysis.js`（`soundAccents`） | 単独では変わらない（O2 が選び方に使う） |
@@ -37,7 +45,7 @@
 | O2：目立つ音に合わせて打つつまみ（初めは5） | `src/composer.js`（`standouts`・`accentFit`・`offbeat`・`holdsOver`）、`index.html`、`src/app.js` | **変わる**（0にすると前の作り方） |
 | O3：音が抜けたら止める設定（初めからオン） | `src/audio-analysis.js`（`soundStops`）、`src/composer.js`（`stopPlaces`・`holdStill`）、`index.html`、`src/app.js` | 音が抜ける所のある曲だけ**変わる** |
 | 途中でテンポが変わる曲：拍を1つずつ追いかける（合わない曲だけ自動で働く。「曲とテンポ」のチェックで切り替え） | `src/audio-analysis.js`（`trackBeats`・`keepSide`・`pickFollowed`・`thinBeats`・`tempoMisfit`）、`src/tempo-map.js`、`src/composer.js`（`song.times`）、`src/dance-measure.js`、`src/app.js`、`src/editor.js`、`tools/tempo-warp.js` | テンポが変わる曲だけ**変わる** |
-| 画面の直し：テンポを追いかけている曲では、使っている拍に合った注意だけを出す。✋ を片手だけの動きすべてに付ける。「振り付けのきまり」の説明に F1・F2・O2・O3 を足す | `src/app.js`（`tempoDoubts`）、`dictionary/dance-dictionary.js`（`oneHand`）、`src/editor.js`、`index.html` | 変わらない |
+| 画面の直し：テンポを追いかけている曲では、使っている拍に合った注意だけを出す。✋ を片手だけの動きすべてに付ける。「振り付けの雰囲気」の説明に F1・F2・O2・O3 を足す | `src/app.js`（`tempoDoubts`）、`dictionary/dance-dictionary.js`（`oneHand`）、`src/editor.js`、`index.html` | 変わらない |
 | 文書 | [dance-system.md](dance-system.md)、[task-tempo.md](task-tempo.md)、この文書 | — |
 
 使い方の説明は README、動きの一覧は [dictionary.md](dictionary.md) にあります。
@@ -66,19 +74,21 @@
 
 **決めてもらうこと**
 
+- 「フリの候補」の一番上にあるコンビ6個とポーズ1個を採用するか（[中身](dictionary.md)）。
+- 「パラパラ度」の初めの値。Quest で0・5・10を比べてから決める（[数字](dance-system.md)）。
 - Beat This! の小さいモデル（約10MB）と実行用の部品をダウンロードして試してよいか。
 
 **耳や Quest で確かめてもらうこと**
 
+- 腕を伸ばし切るようにした K・L・弓矢・振り子が、気持ちよく伸びるか、遠すぎないか。
 - 途中でテンポが変わる曲：クリック音では確認できた。作った譜面を Quest で遊んだときに、最後まで合うか。
 - 新しい曲を入れたとき：拍が半拍ずれていないか、テンポが倍や半分でないか。外れた曲名を教えてもらう。
 - ノリ：曲を流しながら入れたり切ったりして、大きすぎないか。動きの大きさは仮の値で、本物の曲では見ていない。
-- 新しい動き12個とコンビ9個：何をしているか分かるか、動きやすいか、コンビの出る割合（新しく組むフレーズの約2割）がちょうど良いか。
+- 新しい動きとコンビ（[dictionary.md](dictionary.md) の「ダンスゲームのパーツ」「角度を変えた動きとコンビネーション」「ネットで見つけた動き」）：何をしているか分かるか、動きやすいか、コンビの出る割合（新しく組むフレーズの約2割）がちょうど良いか。
 - ほかの未確認は [roadmap.md](roadmap.md) の「Quest で確かめること」にある。
 
 ## 5. 分かっている問題
 
-- **手の速さの上限を少し超える譜面がある**：コンビネーションを0にした Master で、48通り中2通り。上限 6 m/秒に対して最大 6.6 m/秒。「腕のウェーブ」などのあとに1拍休んで「K」のポーズを取るつなぎで、前からある問題。直していない。
 - **弱起の曲で半拍を外しやすい**：最初の音が拍より前から始まる曲では、手がかりが逆を向く。注意が出ないこともある。
 - **拍がはっきりしない曲では、追いかけた拍もあてにならない**：手元では栄光への戦い（約2割の拍）。「曲とテンポ」の欄と、「動き」の表の上で知らせる。テンポが1〜2割ずつ何度も変わる曲は、始める BPM を選び間違えやすい（作った問題で11曲中4曲しか合わない）。1拍目は曲全体で1回だけ決めるので、途中で小節が半端になる曲では、そのあとの小節の頭がずれるおそれがある。
 - **90 BPM 前後の遅い曲を、倍のテンポで取ることがある**（合成曲で4曲）。候補から選べば直る。
@@ -90,8 +100,8 @@
 
 | コマンド | 見ること | 今の結果 |
 |---|---|---|
-| `node tools/check-ideas.js` | 候補と採用した動きが、辞書の決まりを守っているか | 27行すべて ok |
-| `node tools/measure-dance.js` | 仮の曲で作った120譜面の特徴。難易度を付けると1つだけ測れる（例：`node tools/measure-dance.js Normal`） | [dance-system.md](dance-system.md) の5章の表と同じ |
+| `node tools/check-ideas.js` | 候補と採用した動きが、辞書の決まりを守っているか | 104行すべて ok |
+| `node tools/measure-dance.js` | 仮の曲で作った120譜面の特徴。難易度を付けると1つだけ測れる（例：`node tools/measure-dance.js Normal`） | [dance-system.md](dance-system.md) の5章の「腕を伸ばし切るようにしたとき」の表と同じ |
 
 - テンポの確認は、ブラウザで `tools/tempo-proto.js` を読み込んで `await proto.summary()`（本体で、拍も合う曲が 52）。途中でテンポが変わる曲は `tools/tempo-warp.js` を読み込んで `await tempoWarp.run()`（結果は task-tempo.md の表。30秒ほどかかる）。`tempo-warp.js` には曲の音源が要る。
 - 画面は、`index.html`・`editor.html`・`moves.html`・`ideas.html` をブラウザで開いて、エラーが出ないこととスマホの幅（375px）で横にはみ出さないことを見る。
