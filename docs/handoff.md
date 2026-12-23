@@ -30,6 +30,7 @@
 | パラパラの動画を参考にして採用したポーズ5・動き6・コンビ4 | `dictionary/dance-dictionary.js`（`set: 'web'`）、`src/composer.js`（`KIME_POSES`・`FRAG_POSES`・`meanSource`） | **変わる** |
 | ダンスの種類のタグと、種類ごとに外す設定（初めは全部使う） | `dictionary/dance-dictionary.js`（`STYLES`・`also`・`stylesOf`・`styleUsed`）、`src/composer.js`（`offStyles`）、`index.html`、`src/app.js` | 種類を外したときだけ**変わる** |
 | 動きのつなぎ目でも、両手が近すぎないかを見る | `src/composer.js`（`joinFast`） | 約3%の譜面で**変わる**（初めの設定で498譜面中14） |
+| 「パラパラの割合を優先」のボタン（試作。初めは切） | `src/composer.js`（`PARA_SHARE`・`paraPick`・`paraCombo`）、`index.html`、`src/app.js` | 切っていれば変わらない |
 | 「パラパラ度」のつまみ（試作。初めは0） | `src/composer.js`（`PHRASING_SHAPE`・`PHRASING_IDLE`・`phrasingFit`）、`index.html`、`src/app.js` | 0のままなら変わらない |
 | つまみの名前を分かりやすくし、説明を「i」マークから出すようにした | `src/help.js`（説明の文 `TEXT` と部品）、`index.html`、ほかの画面（`data-help`） | 変わらない |
 | 1拍の休みをはさんだ移動でも、手の速さを確かめる | `src/composer.js`（`extend`） | 速すぎた所だけ**変わる**（初めの設定で、Master の32譜面中1、ほかの難易度は0） |

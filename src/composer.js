@@ -59,6 +59,23 @@
     { one: 0.35, alt: 0.25, sym: 0.3, asym: 0.1 },
     { one: 0.25, alt: 0.2, sym: 0.3, asym: 0.25 },
   ];
+  // opts.para: the shares of a whole para para song (the same 41 lesson pages, every count of
+  // every part, 5049 counts) in place of the sliders for hit / circle / trace / one hand. A
+  // slider at 0 still leaves its moves out. The verses go to the quiet parts, the chorus to the
+  // loud ones, the whole song to the normal ones.
+  //   hands: counts with one hand at a time (alone, or right then left); the rest is both hands
+  //   hit / circle / trace: hits and poses, arms going round, lines (waves, opening, lowering)
+  //   kinds: different moves per 30 counts within one part of the song. The pages use about 5
+  //   and dance them again (60% of the units are a repeat); without this the maps used 8 or 9.
+  const PARA_SHARE = [
+    { hands: 0.66, hit: 0.475, circle: 0.14, trace: 0.385 },
+    { hands: 0.6, hit: 0.515, circle: 0.175, trace: 0.31 },
+    { hands: 0.58, hit: 0.54, circle: 0.22, trace: 0.24 },
+  ];
+  const PARA_KINDS = 5 / 30;
+  // how hard the counts danced so far pull the next pick back to the shares, how many counts of
+  // the shares each level starts with, and the pull toward the part's own moves
+  const PARA_PULL = 3, PARA_START = 8, PARA_AGAIN = 40, PARA_PAIR = 0.9, PARA_FRAG = 0.5;
   // Quiet parts are danced smaller (around the body center): emphasis is relative, and a map
   // where everything is big has no big moments (BSMG wiki, osu! mapping: "if everything is
   // emphasized, nothing is").
@@ -365,6 +382,8 @@
    *     others (CONTRAST_TRAVEL),
    *   accents (0..10, default 5, 0 = off): how much the moves are chosen to hit the sounds that
    *     stand out (see ACCENT_PULL; needs song.low / song.hi),
+   *   para (bool): the shares of a whole para para song (PARA_SHARE) in place of freq hit /
+   *     circle / trace / onehand (0 still leaves out), and each part danced with a few moves
    *   phrasing (0..10, default 0 = off, until it is compared on Quest): how much the moves
    *     follow each other as in real dances: finer first, slower at the end; no quick hits after
    *     a line (PHRASING_SHAPE). It costs some of what groove wins,
@@ -394,7 +413,7 @@
     // genre (see GENRES): weighs the moves, the sets and the repeated halves
     const genre = GENRES[opts.genre] || GENRES.none;
     const kimeK = (opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1) * genre.kime;
-    const pairChance = PAIR_CHANCE.map((c) => Math.min(0.95, c * genre.pair));
+    const pairChance = PAIR_CHANCE.map((c) => (opts.para ? PARA_PAIR : Math.min(0.95, c * genre.pair)));
     const contrastK = Math.max(0, Math.min(10, opts.contrast != null ? +opts.contrast : 5)) / 5;
     const sizeOf = (level) => { const lv = Math.max(0, level); return Math.round(((genre.size || SIZE_BY_LEVEL)[lv] - CONTRAST_SIZE[lv] * contrastK) * 100) / 100; };
     const travelFit = (m, level) => (contrastK ? Math.min(4, Math.max(0.25, Math.pow(shapeOf(m).travel / TRAVEL_MID, CONTRAST_TRAVEL[level] * contrastK))) : 1);
@@ -403,7 +422,13 @@
     const stopsOn = opts.stops !== false && !!song.stops;
     const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, opts.groove != null ? +opts.groove : 5)) / 5;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
-    const handTarget = HAND_TARGET.map((t) => {
+    const para = !!opts.para;
+    const handTarget = HAND_TARGET.map((t, lv) => {
+      if (para) {
+        // the para para share, split between the kinds as in HAND_TARGET
+        const h = PARA_SHARE[lv].hands, single = t.one + t.alt, both = t.sym + t.asym;
+        return { one: oneK > 0 ? h * t.one / single : 0, alt: h * (oneK > 0 ? t.alt / single : 1), sym: (1 - h) * t.sym / both, asym: (1 - h) * t.asym / both };
+      }
       const one = Math.min(0.85, t.one * oneK), rest = (1 - t.one) || 1, out = { one };
       for (const kd of ['alt', 'sym', 'asym']) out[kd] = t[kd] / rest * (1 - one);
       return out;
@@ -584,7 +609,8 @@
     const pool1 = D.moves.filter((m) => !D.previewOnly(m) && m.level <= cap && !EXCLUDE.has(m.id) && (m.id !== 'waack_alt' || difficulty === 'Expert'));
     const yellow = new Map();                     // moves with both-hands (yellow) notes
     const isYellow = (m) => { if (!yellow.has(m.id)) yellow.set(m.id, D.expandPhrase({ steps: [{ move: m.id }] }).B.length > 0); return yellow.get(m.id); };
-    const freqOf = (m) => (freq[m.group] != null ? freq[m.group] : 5) / 5 * (isYellow(m) ? freq.yellow / 5 : 1);
+    const groupFreq = (g) => (freq[g] != null ? freq[g] : 5) / 5;
+    const freqOf = (m) => (para ? Math.sign(groupFreq(m.group)) : groupFreq(m.group)) * (isYellow(m) ? freq.yellow / 5 : 1);
     const pool0 = pool1.filter((m) => !off.has(m.id) && freqOf(m) > 0);
     const cache = new Map();
     let pool = pool0;
@@ -640,6 +666,74 @@
       const out = {};
       for (const kd in mass) out[kd] = mass[kd] > 0 ? Math.max(0.2, Math.min(5, (handTarget[level][kd] || 1e-3) / (mass[kd] / all))) : 1;
       return out;
+    }
+
+    // ---- the shares of a para para song (opts.para, see PARA_SHARE) --------------------
+    // counts danced per level, by hands and by group (poses are hits), copied phrases included
+    const paraUse = PARA_SHARE.map((s, lv) => {
+      const out = { all: PARA_START, moves: {} };
+      for (const kd in handTarget[lv]) out[kd] = handTarget[lv][kd] * PARA_START;
+      for (const g of ['hit', 'circle', 'trace']) out[g] = s[g] * PARA_START;
+      return out;
+    });
+    let paraPart = { all: 0, moves: {} };          // the same for the part being danced
+    const poseKind = {};
+    const poseAgain = (id) => (para && paraPart.moves[id] ? PARA_AGAIN : 1);
+    function paraAdd(use, steps) {
+      for (const st of steps) {
+        if (!st.move && !st.pose) continue;
+        const b = beatsOf(st), id = st.move || st.pose;
+        if (st.pose && !(id in poseKind)) poseKind[id] = handsOf(D.expandPhrase({ steps: [{ pose: id, beats: 1 }] }));
+        const kd = st.move ? info(id, false).hands : poseKind[id], g = st.move ? D.moveIndex[id].group : 'hit';
+        use.all += b; use[kd] = (use[kd] || 0) + b; use[g] = (use[g] || 0) + b;
+        use.moves[id] = (use.moves[id] || 0) + b;
+      }
+      return use;
+    }
+    // how much a kind of hands or a group is wanted at this level, by the counts so far (1 = on
+    // its share). One hand at a time against both hands first, then the kinds inside each.
+    const PARA_SIDE = { one: ['one', 'alt'], alt: ['one', 'alt'], sym: ['sym', 'asym'], asym: ['sym', 'asym'] };
+    function paraWant(use, level) {
+      const goal = Object.assign({}, handTarget[level], PARA_SHARE[level]);
+      const sum = (o, keys) => keys.reduce((n, x) => n + (o[x] || 0), 0);
+      const pull = (g, u, p) => Math.max(0.03, Math.min(20, Math.pow(g / Math.max(u, 0.01), p)));
+      return {
+        hands: (kd) => pull(sum(goal, PARA_SIDE[kd]), sum(use, PARA_SIDE[kd]) / use.all, PARA_PULL) * pull(goal[kd] / sum(goal, PARA_SIDE[kd]) || 1e-3, (use[kd] || 0) / sum(use, PARA_SIDE[kd]), 1),
+        group: (g) => pull(goal[g], (use[g] || 0) / use.all, PARA_PULL), goal,
+      };
+    }
+    // the weight of each move for the next pick, after the steps placed in this phrase:
+    // what brings the choices to the shares, times what the counts so far are short of, times
+    // the part's own moves again once it has its kinds (a new move before that)
+    function paraPick(choices, weight, level, steps) {
+      const want = paraWant(paraAdd(Object.assign({}, paraUse[level], { moves: {} }), steps), level);
+      const part = paraAdd({ all: paraPart.all, moves: Object.assign({}, paraPart.moves) }, steps);
+      const mass = {};
+      let all = 0;
+      for (const c of choices) {
+        const w = weight(c);
+        all += w;
+        for (const key of [info(c.id, false).hands, c.group]) mass[key] = (mass[key] || 0) + w;
+      }
+      const pull = {};
+      for (const key in mass) pull[key] = Math.max(0.2, Math.min(5, (want.goal[key] || 1e-3) / (mass[key] / all || 1))) * (handTarget[level][key] != null ? want.hands(key) : want.group(key));
+      const full = Object.keys(part.moves).length >= 1 + part.all * PARA_KINDS;
+      return (c) => {
+        const mine = part.moves[c.id] || 0;
+        const again = mine ? (full ? PARA_AGAIN : 1) / (1 + 2 * mine / Math.max(8, part.all)) : 1 / (1 + 0.25 * (used[c.id] || 0));
+        return pull[info(c.id, false).hands] * pull[c.group] * again;
+      };
+    }
+    // the same for a whole combination: the mean over its counts
+    function paraCombo(steps, level) {
+      const want = paraWant(paraUse[level], level);
+      let n = 0, w = 0;
+      for (const st of steps) {
+        if (!st.move && !st.pose) continue;
+        const one = paraAdd({ all: 0, moves: {} }, [st]), kd = ['one', 'alt', 'sym', 'asym'].find((x) => one[x]), g = ['hit', 'circle', 'trace'].find((x) => one[x]);
+        n += one.all; w += one.all * want.hands(kd) * want.group(g);
+      }
+      return n ? w / n : 1;
     }
 
     // Where each hand starts and ends. When a move is followed by another, its tail is cut
@@ -1018,12 +1112,12 @@
       // the set on the last count (not after a step unit in the second half: the step is the accent)
       const kimeChance = Math.min(1, (role.kime != null ? role.kime : (KIME_CHANCE[Math.max(0, level)] || 0)) * kimeK);
       const kime = !build && heldTo <= restAt - 2 * kimeLen && stepAt !== LEN / 2 && restAt - pos >= 3 * kimeLen && rng() < kimeChance;
-      const kimePrep = kime && restAt - pos >= 4 * kimeLen && rng() < KIME_PREP;
+      const kimePrep = kime && restAt - pos >= 4 * kimeLen && rng() < (para ? 1 : KIME_PREP);   // para: no odd count left over as a rest
       const end = build ? restAt - kimeLen : kime ? restAt - kimeLen * (kimePrep ? 2 : 1) : restAt;
       // one-count poses into the set (see FRAG_CHANCE): the last three counts before it (two
       // when it is hit from its start) are kept for them, and the moves stop there
       const fragAt = end - (kimePrep ? 2 : 3) * kimeLen;
-      const frag = build || (kime && heldTo <= fragAt && rng() < (FRAG_CHANCE[Math.max(0, level)] || 0));
+      const frag = build || (kime && heldTo <= fragAt && rng() < (FRAG_CHANCE[Math.max(0, level)] || 0) * (para ? PARA_FRAG : 1));
       let fragged = !frag;
       if (kime) {
         ahead.from = Math.round((frag ? fragAt : end) * k * 4);
@@ -1076,15 +1170,18 @@
         const boundary = pos === 0;
         const lv = Math.max(0, level);
         const base = (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * (role.hook && c.group === 'hit' ? HOOK_HIT : 1) * freqOf(c) * (SET_WEIGHT[c.set] || 1) * genreWeight(genre, c) * travelFit(c, lv);
-        const norm = kindNorm(choices, base, lv);
+        const norm = para ? null : kindNorm(choices, base, lv);
+        const share = para ? paraPick(choices, base, lv, steps) : (c) => handBias(c.id, lv, norm) * fresh(c.id);
         const inRhythm = (c) => (role.rhythm ? grooveFit(role.rhythm, moveBeats(c.id, S), Math.round(pos * k * 4)) : 1);
         const done = phrasingK ? beatsHit(steps).hit : null, lastStep = steps[steps.length - 1];
         const before = lastStep && lastStep.move ? linkOf(lastStep.move, S) : null, at4 = Math.round(pos * k * 4);
         const inOrder = (c) => (done ? phrasingFit(done, moveBeats(c.id, S), at4, before, linkOf(c.id, S), ahead, idleOf(c.id, S)) : 1);
         const onAccent = (c, join) => accentFit(role.accents, notesOf([sized({ move: c.id }, S)], `${c.id}/${S}`), Math.round((at0 + pos) * k * 2), join);
-        for (let tries = 0; tries < 14 && good.length < FLOW_CANDIDATES; tries++) {
-          const m = wpick(rng, choices, (c) => base(c) * handBias(c.id, lv, norm) * fresh(c.id) * inRhythm(c) * inOrder(c) * onAccent(c));
+        const failed = new Set();   // the steep weights of opts.para would draw a move that does not fit again and again
+        for (let tries = 0; tries < (para ? choices.length + FLOW_CANDIDATES : 14) && good.length < FLOW_CANDIDATES; tries++) {
+          const m = wpick(rng, failed.size ? choices.filter((c) => !failed.has(c.id)) : choices, (c) => base(c) * share(c) * inRhythm(c) * inOrder(c) * onAccent(c));
           if (!m) break;
+          if (para) failed.add(m.id);
           const first = rng() < 0.5;
           for (const mirror of [first, !first]) {
             const it = info(m.id, mirror, S, Z);
@@ -1092,13 +1189,14 @@
             const tr = check(prev, tail, sized({ move: m.id, mirror }, S, Z), it.ends, at0 + pos);
             const cand = { m, mirror, score: tr.score, ok: tr.ok, fast: tr.fast };
             if (tr.ok) {
+              failed.delete(m.id);
               if (!good.some((g) => g.m === m && g.mirror === mirror)) good.push(Object.assign(cand, { flow: flow(prev, it.ends, boundary) + jumpBonus(prev, it.ends, lv), join: accentPull ? joinOf(prev, it.ends) : null }));
               break;
             }
             if (!best || tr.score > best.score + 1e-9) best = cand;
           }
         }
-        if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow) * inRhythm(g.m) * inOrder(g.m) * onAccent(g.m, g.join));
+        if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow) * (para ? share(g.m) : 1) * inRhythm(g.m) * inOrder(g.m) * onAccent(g.m, g.join));
         if (best && best.ok) stats.flow += best.flow;
         // nothing fits before the poses: wait for them
         if (!best && limit < rem) { steps.push({ rest: limit }); pos += limit; tail = extend(tail, { rest: limit }); lastId = null; continue; }
@@ -1143,7 +1241,7 @@
               if (put.some((x) => x.pose === a.pose)) continue;
               const st = Object.assign({ beats: it.beats, accent: true }, a), e = trimmedEnds(D.expandPhrase({ steps: [st] }));
               if (!check(p, tl, st, e, at).ok) continue;
-              good.push({ st, e, w: Math.exp(FLOW_SHARPNESS * flow(p, e, false) + (it.bonus ? it.bonus(joinOf(p, e)) : 0)) });
+              good.push({ st, e, w: Math.exp(FLOW_SHARPNESS * flow(p, e, false) + (it.bonus ? it.bonus(joinOf(p, e)) : 0)) * poseAgain(a.pose) });
             }
             const g = wpick(rng, good, (x) => x.w);
             if (!g) break;
@@ -1183,7 +1281,7 @@
             if (!check(prev, tail, st, e, at0 + pos).ok) continue;
             good.push({ st, e, y, flow: flow(prev, e, false) });
           }
-          const g = wpick(rng, good, (x) => Math.exp(FLOW_SHARPNESS * x.flow));
+          const g = wpick(rng, good, (x) => Math.exp(FLOW_SHARPNESS * x.flow) * poseAgain(x.st.pose));
           if (!g) break;
           steps.push(g.st); tail = extend(tail, g.st);
           prev = asHit(mergeLast(prev, lastOf(g.e, at0 + pos)));
@@ -1200,7 +1298,8 @@
         const all = KIME_POSES[Math.min(2, Math.max(1, level))].filter((id) => D.poseIndex[id].level <= cap);
         const tryKime = (names, make, wait) => {
           for (let tries = 0; tries < 3 && names.length; tries++) {
-            const id = names.splice(Math.floor(rng() * names.length), 1)[0];
+            const own = para ? names.filter((x) => paraPart.moves[x]) : [];
+            const id = names.splice(own.length ? names.indexOf(own[Math.floor(rng() * own.length)]) : Math.floor(rng() * names.length), 1)[0];
             const st = make(id);
             const e = trimmedEnds(D.expandPhrase({ steps: [st] }));
             const from = wait ? extend(tail, { rest: wait }) : tail;
@@ -1278,7 +1377,7 @@
         const ms = c.steps.filter((st) => st.move).map((st) => D.moveIndex[st.move]);
         // a combination of poses alone goes by the genre's weight for where the poses come from
         const w = ms.length ? ms.reduce((n, m) => n + freqOf(m) * genreWeight(genre, m) * travelFit(m, level), 0) / ms.length : meanSource(c);
-        return (ENERGY_FIT[level][c.energy] || 1) * w * Math.exp(0.5 * f) * (rhythm ? grooveFit(rhythm, beatsHit(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), 0) : 1) * accentFit(accents, notesOf(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), Math.round(at0 * k * 2)) / (1 + 2 * (comboUsed[c.id] || 0));
+        return (ENERGY_FIT[level][c.energy] || 1) * w * (para ? paraCombo(c.steps, level) : 1) * Math.exp(0.5 * f) * (rhythm ? grooveFit(rhythm, beatsHit(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), 0) : 1) * accentFit(accents, notesOf(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), Math.round(at0 * k * 2)) / (1 + 2 * (comboUsed[c.id] || 0));
       });
       if (!g) return null;
       comboUsed[g.c.id] = (comboUsed[g.c.id] || 0) + 1; stats.combos++;
@@ -1407,6 +1506,7 @@
       const units = slot.len / k;
       groupPos = was && !was.short && !slot.part && was.level === slot.level && slot.level >= 0 ? groupPos + 1 : 0;
       if (!groupPos && !slot.short && slot.level >= 0) rhythm = pickRhythm(slot.level, rhythm);
+      if (para && !groupPos && !(was && was.short)) paraPart = { all: 0, moves: {} };
       const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level,
         accents: slot.level >= 0 ? standouts(song, slot.start * 2, (slot.start + slot.len) * 2) : [] };
       if (slot.level < 0) {
@@ -1497,6 +1597,7 @@
         started = true; danced++;
         sinceWall = ph.wall ? 0 : sinceWall + 1;
       }
+      if (para && slot.level >= 0) { paraAdd(paraUse[slot.level], ph.steps); paraAdd(paraPart, ph.steps); }
       phrases.push(ph);
       byStart.set(slot.start, ph);
     });
@@ -1534,6 +1635,19 @@
     for (const left = FINALES.filter(styled); left.length;) {
       const f = wpick(finRng, left, (x) => x.weight);
       finales.push(f); left.splice(left.indexOf(f), 1);
+    }
+    // opts.para: the shares danced and the ones aimed at, for the levels of this song
+    if (para) {
+      const got = { all: 0, moves: {} }, goal = { hands: 0, hit: 0, circle: 0, trace: 0 };
+      for (const ph of phrases) {
+        if (ph.level < 0) continue;
+        const was = got.all;
+        paraAdd(got, ph.steps);
+        for (const key in goal) goal[key] += (got.all - was) * PARA_SHARE[ph.level][key];
+      }
+      const n = got.all || 1, of = (x) => (x || 0) / n;
+      for (const key in goal) goal[key] /= n;
+      stats.para = { got: { hands: of((got.one || 0) + (got.alt || 0)), hit: of(got.hit), circle: of(got.circle), trace: of(got.trace) }, goal };
     }
     const result = { phrases, steps: null, item: null, danceStep: k, danceBpm, stats, settings: { countStep, step, mixed, k, phraseRest, maxHandSpeed, heads } };
     // The song ends before the downbeat after the last phrase: then the end of that phrase gives

@@ -28,11 +28,14 @@
   };
 
   // ---- settings ------------------------------------------------------------------
+  // the shares of a para para song in place of these sliders (Composer opts.para); 0 still leaves out
+  const PARA_OVER = ['f_hit', 'f_circle', 'f_trace', 'f_onehand'];
+  const share = (v) => (!+v ? '出さない' : $('#para').checked ? '自動' : v);
   const sliders = {
     spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`, eye: (v) => `${v} cm`, shoulderY: (v) => `${v > 0 ? '+' : ''}${v} cm`,
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`, stretch: (v) => `${v}%`,
-    f_hit: (v) => (+v ? v : '出さない'), f_circle: (v) => (+v ? v : '出さない'), f_trace: (v) => (+v ? v : '出さない'),
-    f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'), f_onehand: (v) => (+v ? v : '出さない'), f_combo: (v) => (+v ? v : '出さない'),
+    f_hit: share, f_circle: share, f_trace: share,
+    f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'), f_onehand: share, f_combo: (v) => (+v ? v : '出さない'),
     silence: (v) => `最大から ${-v} dB 下`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), rhythm: (v) => (+v ? v : 'そろえない'), contrast: (v) => (+v ? v : 'つけない'), accents: (v) => (+v ? v : '合わせない'), phrasing: (v) => (+v ? v : '使わない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
@@ -41,6 +44,15 @@
     show();
     el.addEventListener('input', () => { show(); id === 'nudge' || id === 'silence' ? onTempoChange() : schedule(); });
   }
+  const showPara = () => {
+    const on = $('#para').checked;
+    for (const id of PARA_OVER) {
+      $('#' + id).closest('.field').classList.toggle('auto', on);
+      $('#' + id + 'Out').textContent = sliders[id]($('#' + id).value);
+    }
+    $('#paraNote').textContent = on ? '薄くなった4つは、本物の割合に合わせて自動で決めています。0 にすると、その動きは出ません。' : '';
+  };
+  $('#para').addEventListener('change', () => { showPara(); schedule(); });
   // the song's genre (Composer GENRES): picking one puts its starting values on the move
   // sliders; the genre itself also weighs the moves inside compose()
   const GENRE_HINT = {
@@ -169,7 +181,7 @@
     heads: $('#heads').value, steady: $('#steady').checked,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value, combo: +$('#f_combo').value },
     answer: +$('#answer').value / 100, kime: +$('#kime').value, rhythm: +$('#rhythm').value, contrast: +$('#contrast').value, accents: +$('#accents').value, phrasing: +$('#phrasing').value, stops: $('#stops').checked, finale: $('#finale').checked,
-    genre: $('#genre').value,
+    genre: $('#genre').value, para: $('#para').checked,
     exclude: [...state.off], offStyles: [...state.offStyles],
   });
 
@@ -508,7 +520,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, stops: st.stops, finale: st.finale, genre: st.genre, exclude: st.exclude, offStyles: st.offStyles, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -744,6 +756,10 @@
     for (const n of r.notes) add(n);            // done for the player already, nothing to act on
     if (r.comp.stats.edges) add(`曲がはっきり変わる所 ${r.comp.stats.edges} か所のうち ${r.comp.stats.edgeHeads} か所が、フレーズの頭になっています` + (r.comp.stats.links ? `（合わせるための短いつなぎ ${r.comp.stats.links} か所）。` : '。'));
     if (r.comp.stats.stops) add(`音が抜けて手を止める所：${r.comp.stats.stops}か所`);
+    if (r.comp.stats.para) {
+      const { got, goal } = r.comp.stats.para, both = (o) => `片手ずつ ${pct(o.hands)}・打つ ${pct(o.hit)}・なぞる ${pct(o.trace)}・回す ${pct(o.circle)}`;
+      add(`パラパラの割合を優先中：${both(got)}（目標は ${both(goal)}）`);
+    }
     if (r.comp.finale) add(`最後の決めのポーズ：${r.comp.finale}`);
     if (r.comp.stats.lean) add(`ポーズやフレーズの終わりで横へ大きく出る所 ${r.comp.stats.lean} か所に、反対側から壁を入れました（体ごと傾けるので、そこのノーツは上限より ${L.LEAN_CM}cm 外まで届きます）。`);
     if (r.comp.stats.lopsided) add(`片手や左右で形の違う動き ${r.comp.stats.lopsided} 個のうち ${r.comp.stats.answered} 個を、すぐあとに反対の手でもくり返しました。`);
