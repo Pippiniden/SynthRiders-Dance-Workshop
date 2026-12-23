@@ -67,6 +67,10 @@
   button:disabled { opacity: .45; cursor: default; }
   .chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; cursor: pointer; user-select: none; }
   .chip input { accent-color: var(--accent); }
+  .chip.mode { padding: 6px 14px; font-weight: 600; }
+  .chip.mode:has(input:checked) { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+  .chip.mode:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .field.auto { opacity: .6; }
   .bar { height: 6px; background: var(--rest); border-radius: 3px; overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
@@ -284,6 +288,10 @@
     <details class="grp" open>
       <summary>使う動き（出やすさ）</summary>
     <p class="hint" style="margin:0 0 8px">0 で出なくなり、5 が初めの値、10 で一番よく出ます。「動き」の欄で曲のジャンルを選ぶと、ここの値も変わります。</p>
+    <div class="row" style="margin:0 0 10px">
+      <span class="with-info"><label class="chip mode" data-help="para"><input type="checkbox" id="para">パラパラの割合を優先</label></span>
+      <span class="hint" id="paraNote" role="status" style="flex:1 1 240px"></span>
+    </div>
     <div class="grid">
       <div class="field"><div class="top"><label for="f_hit" data-help="f_hit">突き出す動き</label><output id="f_hitOut" for="f_hit"></output></div><input type="range" id="f_hit" min="0" max="10" step="1" value="5"></div>
       <div class="field"><div class="top"><label for="f_circle" data-help="f_circle">回す動き</label><output id="f_circleOut" for="f_circle"></output></div><input type="range" id="f_circle" min="0" max="10" step="1" value="5"></div>
