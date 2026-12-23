@@ -433,7 +433,7 @@
    *   phrasing (0..10, default 0 = off, until it is compared on Quest): how much the moves
    *     follow each other as in real dances: finer first, slower at the end; no quick hits after
    *     a line (PHRASING_SHAPE). It costs some of what groove wins,
-   *   vary (0..10, default 0 = off, until it is compared on Quest): the share of the repeats (a
+   *   vary (0..10, default 5, 0 = off): the share of the repeats (a
    *     part of the song that comes again, the second of two phrases) danced a little differently,
    *     in tenths: one move with both hands, upside down or backwards, or the first of two small
    *     and the second full size (varyRepeats). One change a phrase, the rhythm stays. The chorus
@@ -472,7 +472,7 @@
     const travelFit = (m, level) => (contrastK ? Math.min(4, Math.max(0.25, Math.pow(shapeOf(m).travel / TRAVEL_MID, CONTRAST_TRAVEL[level] * contrastK))) : 1);
     const accentPull = ACCENT_PULL * Math.max(0, Math.min(10, opts.accents != null ? +opts.accents : 5)) / 5;
     const phrasingK = Math.max(0, Math.min(10, +opts.phrasing || 0)) / 5;
-    const varyK = Math.max(0, Math.min(10, +opts.vary || 0)) / 10;
+    const varyK = Math.max(0, Math.min(10, opts.vary != null ? +opts.vary : 5)) / 10;
     const stopsOn = opts.stops !== false && !!song.stops;
     const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, opts.groove != null ? +opts.groove : 5)) / 5;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
