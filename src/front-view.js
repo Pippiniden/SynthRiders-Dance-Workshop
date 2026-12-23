@@ -77,10 +77,10 @@
     if (opts.mannequin && M) {
       const body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
       const gv = opts.groove, rest = (k) => M.restWith(M.restOf(body, k), gv);
+      const hands = { R: M.handAt(v.handPaths.R, T, rest(1)), L: M.handAt(v.handPaths.L, T, rest(-1)) };
       M.draw(g, {
-        px, py, U, shoulder: body, eye: head.y, groove: gv,
-        hands: { R: M.handAt(v.handPaths.R, T, rest(1)), L: M.handAt(v.handPaths.L, T, rest(-1)) },
-        colors: { body: '#dfe4f2', R: col.R, L: col.L, warn: '#ff6b6b' }, lean: WV.bodyAt(v.walls, T),
+        px, py, U, shoulder: body, eye: head.y, groove: gv, hands,
+        colors: { body: '#dfe4f2', R: col.R, L: col.L, warn: '#ff6b6b' }, lean: M.leanWith(WV.bodyAt(v.walls, T), L.leanFor(hands.R, hands.L, lm)),
       });
     }
     // the next note of each hand gets a white outline, so the order is clear when dense

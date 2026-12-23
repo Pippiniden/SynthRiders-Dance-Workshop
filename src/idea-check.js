@@ -9,7 +9,9 @@
   'use strict';
   const SAME = 0.3, RAIL_EXIT_S = 0.4, CLAP_CM = 60, AGAIN_BEATS = 2, CM = L.GRID_M * 100;   // as the move editor and the composer
   const JA = { R: '右手', L: '左手' };
-  const scaleOf = (difficulty) => L.limitScale(L.placement(L.BASE_SCALES[difficulty], {}, L.REACH_DEFAULTS), L.REACH_DEFAULTS);
+  // fitted: the shoulder line of the dictionary at the player's shoulder, as in a map for someone
+  // who has measured it (an arm straight out is then level); else as in a map without measuring
+  const scaleOf = (difficulty, fitted) => L.limitScale(L.placement(L.BASE_SCALES[difficulty], fitted ? { shoulder: L.REACH_DEFAULTS.shoulderY } : {}, L.REACH_DEFAULTS), L.REACH_DEFAULTS);
 
   function check(steps, scale, bpm) {
     const ex = D.expandPhrase({ steps }), m = L.measure(ex, scale, bpm), sp = 60 / bpm, out = new Set();
@@ -37,7 +39,7 @@
       const near = ex.B.some((q) => q !== tr && Math.abs(q.points[0][0] - p[0]) <= 1.01);   // both hands moving on together
       if (!near && Math.hypot(a[0] - b[0], a[1] - b[1]) * CM < CLAP_CM) out.add('手拍子の前に手が開いていない');
     }
-    const objects = L.toObjects([{ startBeat: 0, ex, walls: ex.walls }], scale, 0);
+    const objects = L.toObjects([{ startBeat: 0, ex, walls: ex.walls }], scale, 0, { bpm });
     if (L.checkWalls(objects).length) out.add('壁の決まりに合わない');
     return { vmax: m.vmax, problems: [...out] };
   }

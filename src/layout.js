@@ -26,9 +26,11 @@
   // opposite: the limits in % while the other hand reaches the opposite way (Quest: one hand
   // far out is fine, the body leans that way; both hands far out in opposite directions,
   // above all on rails, cannot lean both ways)
+  // stretch: how much (%) an arm is stretched out while the hands do not pull to both sides
+  // (see oneWay); 0 = never, the hands stay where the dictionary and the scale put them
   // shoulderY: the shoulder height (cm from the body center), measured with the measuring
   // map; the first player's limits put it at the body center
-  const REACH_DEFAULTS = { side: 105, top: 75, bottom: 75, diagUp: 95, diagDown: 85, opposite: 90, shoulderY: 0 };
+  const REACH_DEFAULTS = { side: 105, top: 75, bottom: 75, diagUp: 95, diagDown: 85, opposite: 90, stretch: 100, shoulderY: 0 };
   const OPPOSITE_FROM_CM = 40;   // both hands at least this far from the body center
   const UP_DOWN_X = 25;          // cm: the up / down reach is measured with the hands this far out
 
@@ -90,13 +92,13 @@
     const notes = [];
     if (limits) {
       const side = cm(limits.side), top = cm(limits.top), bottom = -cm(limits.bottom);
-      if (x > side) { x = side; notes.push('横の上限で狭めました'); }
+      if (x > side) { x = side; notes.push('真横に届く距離に合わせて、横を狭めました'); }
       // y + dy <= top and -y + dy >= bottom
       const room = (top - bottom) / 2;
-      if (y > room) { y = room; notes.push('縦の上限で低くしました'); }
+      if (y > room) { y = room; notes.push('真上・真下に届く距離に合わせて、縦を縮めました'); }
       const dyMax = top - y, dyMin = bottom + y;
-      if (dy > dyMax) { dy = dyMax; notes.push('上の上限で高さを下げました'); }
-      if (dy < dyMin) { dy = dyMin; notes.push('下の上限で高さを上げました'); }
+      if (dy > dyMax) { dy = dyMax; notes.push('真上に届く距離に合わせて、高さを下げました'); }
+      if (dy < dyMin) { dy = dyMin; notes.push('真下に届く距離に合わせて、高さを上げました'); }
     }
     // the measured shoulder: its height, and its distance from the center as shoulderOf finds it
     const shoulderY = adjust.shoulder != null ? cm(adjust.shoulder) : null;
@@ -277,16 +279,182 @@
     return f < 1 ? [gx * f, gy * f] : [gx, gy];
   }
 
-  // The count of hits pulled in by the limits of the scale (see limitScale) is objects.pulled.
   // how far the shoulders move sideways when the body leans past a wall (a first guess)
   const LEAN_CM = 25;
-  function toObjects(items, scale, phaseTick) {
+
+  /*
+   * One arm out, or both arms to the same side (the K, a bow, both hands swung across): the
+   * body leans along, so the arms can be stretched right out. Both arms out to both sides
+   * (the T, the high V) cannot lean two ways and keep the closer limits (Quest).
+   * r, l: the hands (grid units; null = that hand has nothing to do). Returns
+   *   free: 1 = one way, 0 = pulling to both sides, in between a smooth change
+   *   lean: how far the shoulders go along on their own (grid units, + = right)
+   *   most: how far they can go when a hand needs it (both hands on one side: the trunk turns)
+   */
+  const PULL_CM = [10, 30];      // both hands past their shoulders by this much: free 1 .. 0
+  const LEAN_ONE = 10;           // cm the shoulders follow an arm that is out
+  const SIDE_ONE = 40, SIDE_BOTH = 35;   // cm the hands are out on a side for all of the lean
+  const REST_X = 20;             // cm: a hand with nothing to do hangs about here
+  const clamp1 = (v) => Math.max(0, Math.min(1, v));
+  function oneWay(r, l, limits) {
+    const sh = shoulderOf(limits).x, xr = r ? r[0] / cm(1) : REST_X, xl = l ? l[0] / cm(1) : -REST_X;
+    const pull = Math.min(xr - sh, -xl - sh), mean = (xr + xl) / 2;
+    const free = clamp1((PULL_CM[1] - pull) / (PULL_CM[1] - PULL_CM[0]));
+    const both = xr * xl > 0 ? Math.min(Math.abs(xr), Math.abs(xl)) : 0;
+    const lean = Math.sign(mean) * LEAN_ONE * clamp1(Math.abs(mean) / SIDE_ONE) * free;
+    const most = Math.sign(mean) * Math.max(Math.abs(lean), LEAN_CM * clamp1(both / SIDE_BOTH) * free);
+    return { free, lean: cm(lean), most: cm(most) };
+  }
+
+  // The factor that brings a point inside the reach with the shoulders moved sideways by s
+  // (grid units), toward the body center moved along: { x, y, f }
+  function reachFrom(gx, gy, hand, limits, s) {
+    const f = Math.min(reachFactor(gx - s, gy, limits), armFactor(gx - s, gy, hand, limits));
+    return { x: s + (gx - s) * f, y: gy * f, f };
+  }
+  // inside the reach standing or with the shoulders moved by up to s, whichever is nearer
+  function reachWith(gx, gy, hand, limits, s) {
+    const a = reachFrom(gx, gy, hand, limits, 0);
+    if (a.f >= 1 || !s) return [a.x, a.y];
+    const b = reachFrom(gx, gy, hand, limits, s);
+    return Math.hypot(gx - a.x, gy - a.y) <= Math.hypot(gx - b.x, gy - b.y) ? [a.x, a.y] : [b.x, b.y];
+  }
+
+  // An arm that is nearly straight is stretched right out: from STRETCH_FROM[0] of its length
+  // on it goes farther, from [1] on to its full length with the shoulders along (lean). An arm
+  // that is meant to be bent stays, and a small dance (Easy, quiet parts) stays smaller.
+  const STRETCH_FROM = [0.7, 0.9];
+  function stretched(gx, gy, hand, limits, lean) {
+    const sh = shoulderOf(limits), sx = cm(sh.x) * (hand === 'L' ? -1 : 1), sy = cm(sh.y), r = cm(sh.r);
+    const dx = gx - sx, dy = gy - sy, d = Math.hypot(dx, dy);
+    const u = clamp1((d / r - STRETCH_FROM[0]) / (STRETCH_FROM[1] - STRETCH_FROM[0])) * clamp1(limits.stretch / 100);
+    if (!u) return [gx, gy];
+    const t = reachFrom(sx + lean + dx / d * r, sy + dy / d * r, hand, limits, lean);
+    // only ever outward
+    if ((t.x - gx) * dx + (t.y - gy) * dy <= 0) return [gx, gy];
+    return [gx + (t.x - gx) * u, gy + (t.y - gy) * u];
+  }
+
+  // How far the shoulders lean for these hands (grid units), for drawing the body: as oneWay,
+  // and on up to its most if a hand is still out of reach
+  function leanFor(r, l, limits) {
+    if (!limits.stretch) return 0;
+    const w = oneWay(r, l, limits), sh = shoulderOf(limits), len = cm(sh.r);
+    let s = w.lean;
+    for (const [p, k] of [[r, 1], [l, -1]]) {
+      if (!p || !w.most) continue;
+      const room = Math.sqrt(Math.max(0, len * len - (p[1] - cm(sh.y)) ** 2)), dir = Math.sign(w.most);
+      const need = (p[0] - cm(sh.x) * k) * dir - room;
+      if (need > s * dir) s = Math.min(need, Math.abs(w.most)) * dir;
+    }
+    return s;
+  }
+
+  /*
+   * A stretched note or rail goes back (half, then all of the way) to where it would be without
+   * stretching if it would pass in front of the face, bring the hands too close together, or
+   * make the hand faster than KEEP_MS on the rail or on the way to its neighbours, and did not
+   * before. Notes and rails of a hand
+   * that touch go back together. A point has its place without stretching in nx, ny (removed
+   * here). objects: in any order; bpm: music beats per minute.
+   */
+  const KEEP_MS = 5;             // m/s; the composer keeps the ways between moves below 4
+  function settle(objects, scale, bpm) {
+    const list = objects.filter((o) => !o.wall).map((o) => ({ o, pts: [o.head].concat(o.nodes || []), back: 0 })).filter((s) => s.pts[0].nx != null);
+    const head = headOf(scale), sec = 60 / bpm / W.TICKS_PER_BEAT, parent = new Map();
+    const at = (p, back) => (back ? [p.x + (p.nx - p.x) * back, p.y + (p.ny - p.y) * back] : [p.x, p.y]);
+    const root = (s) => { while (parent.has(s)) s = parent.get(s); return s; };
+    const back = (s) => root(s).back;
+    const speed = (a, b, ka, kb) => { const p = at(a, ka), q = at(b, kb); return Math.hypot(q[0] - p[0], q[1] - p[1]) * GRID_M / (Math.abs(b.tick - a.tick) * sec); };
+    const faceHit = (s, k) => s.pts.some((p, i) => {
+      const a = at(p, k), b = i + 1 < s.pts.length ? at(s.pts[i + 1], k) : a, dx = b[0] - a[0], dy = b[1] - a[1], n = dx * dx + dy * dy;
+      const u = n ? clamp1(((head.x - a[0]) * dx + (head.y - a[1]) * dy) / n) : 0;
+      return Math.hypot(a[0] + dx * u - head.x, a[1] + dy * u - head.y) < head.r;
+    });
+    const rows = ['R', 'L'].map((h) => list.filter((s) => s.o.hand === h || s.o.hand === 'B').sort((a, b) => a.pts[0].tick - b.pts[0].tick));
+    const end = (s) => s.pts[s.pts.length - 1];
+    // where a hand is on its note or rail at a tick
+    const along = (s, t, k) => {
+      const i = Math.max(1, s.pts.findIndex((p) => p.tick >= t)), a = s.pts[i - 1], b = s.pts[i];
+      if (!b || b.tick === a.tick) return at(a, k);
+      const p = at(a, k), q = at(b, k), u = clamp1((t - a.tick) / (b.tick - a.tick));
+      return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u];
+    };
+    // the notes and rails of the two hands that sound together, with the ticks to look at
+    const pairs = [], left = list.filter((s) => s.o.hand === 'L').sort((a, b) => a.pts[0].tick - b.pts[0].tick);
+    let from = 0;
+    for (const a of list.filter((s) => s.o.hand === 'R').sort((x, y) => x.pts[0].tick - y.pts[0].tick)) {
+      while (from < left.length && end(left[from]).tick < a.pts[0].tick) from++;
+      for (let i = from; i < left.length && left[i].pts[0].tick <= end(a).tick; i++) {
+        const b = left[i], t0 = Math.max(a.pts[0].tick, b.pts[0].tick), t1 = Math.min(end(a).tick, end(b).tick);
+        if (t0 > t1) continue;
+        const ts = []; for (let t = t0; t < t1; t += 4) ts.push(t); ts.push(t1);
+        pairs.push([a, b, ts]);
+      }
+    }
+    const close = (a, b, ts, ka, kb) => ts.some((t) => { const p = along(a, t, ka), q = along(b, t, kb); return Math.hypot(p[0] - q[0], p[1] - q[1]) < MIN_HAND_GAP; });
+    for (const row of rows) for (let i = 1; i < row.length; i++) {
+      const a = root(row[i - 1]), b = root(row[i]);
+      if (a !== b && row[i].pts[0].tick <= end(row[i - 1]).tick) parent.set(b, a);
+    }
+    for (let round = 0; round < 6; round++) {
+      const bad = new Set();
+      for (const s of list) {
+        const k = back(s);
+        if (k >= 1) continue;
+        if (faceHit(s, k) && !faceHit(s, 1)) bad.add(root(s));
+        for (let i = 1; i < s.pts.length; i++) {
+          const v = speed(s.pts[i - 1], s.pts[i], k, k);
+          if (v > KEEP_MS && v > speed(s.pts[i - 1], s.pts[i], 1, 1) + 1e-6) { bad.add(root(s)); break; }
+        }
+      }
+      for (const row of rows) for (let i = 1; i < row.length; i++) {
+        const a = row[i - 1], b = row[i], ka = back(a), kb = back(b);
+        if ((ka >= 1 && kb >= 1) || b.pts[0].tick <= end(a).tick) continue;
+        const v = speed(end(a), b.pts[0], ka, kb);
+        if (v > KEEP_MS && v > speed(end(a), b.pts[0], 1, 1) + 1e-6) { bad.add(root(a)); bad.add(root(b)); }
+      }
+      for (const [a, b, ts] of pairs) {
+        const ka = back(a), kb = back(b);
+        if ((ka < 1 || kb < 1) && close(a, b, ts, ka, kb) && !close(a, b, ts, 1, 1)) { bad.add(root(a)); bad.add(root(b)); }
+      }
+      if (!bad.size) break;
+      for (const s of bad) s.back = Math.min(1, s.back + 0.5);
+    }
+    for (const s of list) {
+      const k = back(s);
+      for (const p of s.pts) { const [x, y] = at(p, k); p.x = x; p.y = y; delete p.nx; delete p.ny; }
+    }
+    return objects;
+  }
+
+  // The count of hits pulled in by the limits of the scale (see limitScale) is objects.pulled.
+  // opts: { bpm (music beats per minute, for settle; default 128),
+  //         settle: false = the caller puts more objects together and calls settle() itself }
+  function toObjects(items, scale, phaseTick, opts = {}) {
     const tick = (b) => phaseTick + Math.round(b * W.TICKS_PER_BEAT);
     let pulled = 0, ex = null;
-    const OTHER = { R: 'L', L: 'R' };
+    const OTHER = { R: 'L', L: 'R' }, plain = Object.assign({}, scale, { clamp: null });
     const pt = (tr, b, x, y, head, hand, t) => {
-      let [gx, gy] = D.toGrid(tr, x, y, scale);
-      if (scale.limits && !tr.free && tr.lean) {
+      let [gx, gy] = D.toGrid(tr, x, y, scale), pull = false, near = null;
+      if (scale.limits && !tr.free && !tr.lean && scale.limits.stretch) {
+        const lim = scale.limits, [rx, ry] = D.toGrid(tr, x, y, plain);
+        const other = OTHER[hand] ? handAt(handTracks(ex, OTHER[hand]), t, plain) : [rx, ry];
+        const w = oneWay(hand === 'L' ? other : [rx, ry], hand === 'L' ? [rx, ry] : other, lim);
+        // both ways: the closer limits, as measured with both arms out
+        let q = OTHER[hand] ? oppositeClamp(gx, gy, other, lim) : [gx, gy];
+        const f = armFactor(q[0], q[1], hand, lim); q = [q[0] * f, q[1] * f];
+        near = q;
+        if (w.free > 0) {
+          let p = reachWith(rx, ry, hand, lim, w.most);
+          pull = Math.hypot(p[0] - rx, p[1] - ry) > 1e-6;
+          // shapes (a pivot) keep their form; a yellow note is met by both hands
+          if (OTHER[hand] && !tr.pivot) p = stretched(p[0], p[1], hand, lim, w.lean);
+          q = [q[0] + (p[0] - q[0]) * w.free, q[1] + (p[1] - q[1]) * w.free];
+        }
+        if (w.free < 1 && Math.hypot(q[0], q[1]) < Math.hypot(rx, ry) - 1e-6) pull = true;
+        [gx, gy] = q;
+      } else if (scale.limits && !tr.free && tr.lean) {
         // the body leans toward the wall's far side: the reach moves with it (LEAN_CM). A
         // note the hand reaches either way, standing or leaning, is kept where it is reached
         // best (the hand on the other side still has its standing reach).
@@ -305,10 +473,10 @@
         if (f < 1) { gx *= f; gy *= f; }
       }
       if (head && scale.limits) {
-        const [rx, ry] = D.toGrid(tr, x, y, Object.assign({}, scale, { clamp: null }));
-        if (Math.hypot(rx - gx, ry - gy) > 1e-6) pulled++;
+        const [rx, ry] = D.toGrid(tr, x, y, plain);
+        if (scale.limits.stretch && !tr.free && !tr.lean ? pull : Math.hypot(rx - gx, ry - gy) > 1e-6) pulled++;
       }
-      return { tick: tick(b), x: gx, y: gy };
+      return near ? { tick: tick(b), x: gx, y: gy, nx: near[0], ny: near[1] } : { tick: tick(b), x: gx, y: gy };
     };
     const objects = [];
     for (const it of items) {
@@ -343,6 +511,7 @@
       }
     }
     objects.pulled = pulled;
+    if (opts.settle !== false) settle(objects, scale, opts.bpm || (items[0] && items[0].bpm) || 128);
     return objects;
   }
 
@@ -375,6 +544,6 @@
   return {
     GRID_M, HEAD, EYE_BAND, FAST_MS, BASE_SCALES, cm, headOf,
     placement, handAt, handTracks, endsOf, measure, toObjects, checkWalls, reachFactor, limitScale, REACH_DEFAULTS,
-    shoulderOf, armFactor, LEAN_CM,
+    shoulderOf, armFactor, LEAN_CM, oneWay, leanFor, settle,
   };
 });

@@ -78,7 +78,7 @@
     <section>
       <div class="row">
         <div class="seg hands" id="hands"><button class="R" data-hand="R">右手</button><button class="L" data-hand="L">左手</button><button class="B" data-hand="B">両手</button></div>
-        <label class="f" title="反対の手にも、左右を裏返した同じものを入れます"><input type="checkbox" id="sym">左右対称</label>
+        <span class="with-info"><label class="f" data-help="mvSym"><input type="checkbox" id="sym">左右対称</label></span>
       </div>
       <div class="row"><div class="seg" id="tools"><button data-tool="select">選ぶ</button><button data-tool="note">ノーツ</button><button data-tool="line">直線</button><button data-tool="arc">弧</button><button data-tool="circle">円</button><button data-tool="free">なぞる</button><button data-tool="wall">壁</button></div></div>
       <div class="row" id="toolOpts">
@@ -95,7 +95,7 @@
         <label class="f">刻み <select id="step"><option value="1">1拍</option><option value="0.5">半拍</option><option value="0.25">4分の1</option></select></label>
         <label class="f">BPM <input type="number" id="bpm" min="50" max="240" step="1"></label>
         <label class="f"><input type="checkbox" id="click">クリック音</label>
-        <label class="f" title="同じ動きを、続けて左右逆でも再生します"><input type="checkbox" id="answer">左右逆も続けて見る</label>
+        <span class="with-info"><label class="f" data-help="mvAnswer"><input type="checkbox" id="answer">左右逆も続けて見る</label></span>
       </div>
     </section>
   </div>
@@ -103,7 +103,7 @@
     <section id="selBox"><h2>選んだもの</h2><div id="sel"></div></section>
     <section><h2>チェック</h2><ul id="checks"></ul>
       <div class="row"><label class="f">届く広さ <select id="diff"><option>Easy</option><option>Normal</option><option>Hard</option></select></label>
-        <label class="f"><input type="checkbox" id="guide" checked>次の候補</label><label class="f"><input type="checkbox" id="man" checked>マネキン</label><label class="f" title="再生中、拍ごとに体がはずみ、4拍で左右にゆれます。手の位置は変わりません"><input type="checkbox" id="groove" checked>ノリ</label></div>
+        <label class="f"><input type="checkbox" id="guide" checked>次の候補</label><label class="f"><input type="checkbox" id="man" checked>マネキン</label><span class="with-info"><label class="f" data-help="groove"><input type="checkbox" id="groove" checked>ノリ</label></span></div>
       <p class="hint">緑の点線の中が、手が間に合う範囲です（出ていなければ、どこでも間に合います）。白い点線の丸は次に置きやすい場所で、近くを押すとそこに吸い付きます。</p></section>
     <section><h2>まとめて変える</h2>
       <div class="row"><button data-op="mirrorTo">反対の手を鏡にする</button><button data-op="canon">1拍遅れでまねる</button><button data-op="reverse">逆回し</button><button data-op="flip">左右を逆に</button><button data-op="clear">全部消す</button></div>
@@ -127,6 +127,7 @@
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
 <script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
 <script src="src/ogg-encode.js"></script>
+<script src="src/help.js"></script>
 <script src="src/move-editor.js"></script>
 </body>
 </html>

@@ -85,7 +85,7 @@
   <a href="ideas.html">フリの候補</a> <a href="moves.html">フリエディタ</a>
   <span id="status" class="hint">ファイルはこのブラウザの中だけで処理され、どこにも送られません。作業は自動でこのブラウザに保存されます。</span>
   <span class="files">
-    <button id="btnSaveWork" class="needs" title="パーツのまとまり・曲・ジャケットを1つのファイルに保存します。「開く」で続きから開けます">作業を保存</button>
+    <span class="with-info needs"><button id="btnSaveWork" data-help="edSave">作業を保存</button></span>
     <button id="btnExport" class="primary needs">.synth を書き出す</button>
   </span>
 </header>
@@ -108,8 +108,8 @@
       <label class="f">譜面作者 <input type="text" id="mapper" style="width:8em"></label>
       <label class="f">BPM <input type="number" id="bpm" min="40" max="300" step="0.01"></label>
       <label class="f">1拍目の位置（秒） <input type="number" id="offset" min="0" step="0.001"></label>
-      <button id="btnMeasure" title="曲を解析して、BPM に合う拍の位置を探します">曲から測る</button>
-      <button id="btnHalf" title="1拍目の位置を半拍うしろへずらします。もう一度押すと元に戻ります">半拍ずらす</button>
+      <span class="with-info"><button id="btnMeasure" data-help="edMeasure">曲から測る</button></span>
+      <span class="with-info"><button id="btnHalf" data-help="edHalf">半拍ずらす</button></span>
       <span id="timesNote" class="hint" hidden>途中でテンポが変わる曲なので、拍の位置は曲から1拍ずつ測ってあります。ここでは変えられません（譜面工房の「曲とテンポ」で直せます）。</span>
     </div>
     <p class="hint" style="margin:4px 0 0">BPM を変えると、ノーツは拍の上の位置を保ったまま時刻が変わります。1拍目の位置は、目盛りとパーツを入れる位置だけに効きます。目盛りが拍と拍のちょうど間に来ているときは「半拍ずらす」を押します。</p>
@@ -127,7 +127,7 @@
         <input type="text" id="search" placeholder="パーツを探す">
         <label class="f hint"><input type="checkbox" id="insMirror"> 左右逆で入れる</label>
         <label class="f hint"><input type="checkbox" id="insPrep"> ポーズは起点から</label>
-        <label class="f hint" title="動きを入れると、すぐあとに同じ動きを左右逆（反対の手）でも入れます"><input type="checkbox" id="insAnswer"> 反対の手でもくり返す（✋ は片手の動き）</label>
+        <span class="with-info"><label class="f hint" data-help="edAnswer"><input type="checkbox" id="insAnswer"> 左右をくり返す</label></span>
         <label class="f hint"><input type="checkbox" id="insFit"> すき間に入るものだけ <span id="gapInfo"></span></label>
         <div id="palList"></div>
       </div>
@@ -163,7 +163,7 @@
         <div>
           <canvas id="view" width="640" height="640"></canvas>
           <label class="f hint"><input type="checkbox" id="mannequin" checked> マネキン</label>
-          <label class="f hint" title="拍ごとに体がはずみ、4拍で左右にゆれます。手の位置は変わりません"><input type="checkbox" id="groove" checked> ノリ</label>
+          <span class="with-info"><label class="f hint" data-help="groove"><input type="checkbox" id="groove" checked> ノリ</label></span>
           <div class="hint" style="margin-top:6px">正面の画面を押すと：</div>
           <div class="seg">
             <label title="ばらのノーツを選んでドラッグで動かす"><input type="radio" name="tool" value="select" checked>選ぶ・動かす</label><label title="再生位置に右手のノーツを置く"><input type="radio" name="tool" value="R"><span style="color:var(--right)">●</span>右手</label><label title="再生位置に左手のノーツを置く"><input type="radio" name="tool" value="L"><span style="color:var(--left)">●</span>左手</label><label title="再生位置に両手のノーツを置く"><input type="radio" name="tool" value="B"><span style="color:var(--both)">●</span>両手</label>
@@ -190,6 +190,7 @@
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
 <script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
 <script src="src/ogg-encode.js"></script>
+<script src="src/help.js"></script>
 <script src="src/editor.js"></script>
 </body>
 </html>

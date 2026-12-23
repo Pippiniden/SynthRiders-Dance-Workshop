@@ -12,11 +12,17 @@
   const VERDICT = { yes: '採用', fix: '直したい', no: '見送り' };
   const FLIP_LEAN = { right: 'left', left: 'right' };
   const KEY = 'dance-ideas';
-  const scale = C.scaleOf('Normal');
+  const scale = C.scaleOf('Normal', true);
+  // as it was before the arms were stretched out (DanceLayout.oneWay), for the items with `before`
+  const unstretched = L.limitScale(scale, Object.assign({}, scale.limits, { stretch: 0 }));
 
   const items = [
+    // the ones waiting for a decision come first
+    ...I.combos.filter((c) => c.fresh).map((c) => ({ id: c.id, kind: 'combo', fresh: true, data: c, steps: c.steps, from: null })),
+    ...I.poses.map((p) => ({ id: `idea_${p.id}`, kind: 'newpose', data: p, steps: [{ pose: p.id, prep: true, beats: 2 }], from: null })),
+    ...I.review.flatMap((g) => g.items.map((x) => ({ id: x.id, kind: g.id, data: x, steps: x.steps, from: null }))),
     ...I.moves.map((m) => ({ id: m.id, kind: 'move', data: m, steps: [{ move: m.id }], from: D.moveIndex[m.from] })),
-    ...I.combos.map((c) => ({ id: c.id, kind: 'combo', data: c, steps: c.steps, from: null })),
+    ...I.combos.filter((c) => !c.fresh).map((c) => ({ id: c.id, kind: 'combo', data: c, steps: c.steps, from: null })),
   ];
   let decided = {};
   try { decided = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* no storage: this visit only */ }
@@ -29,13 +35,13 @@
   // ---- a list of steps as something to play ---------------------------------------------
   const flip = (steps) => steps.map((s) => (s.rest ? s : { ...s, mirror: !s.mirror, ...(s.lean ? { lean: FLIP_LEAN[s.lean] } : {}) }));
   // three rounds are laid out and the middle one is played, so the hands run on over the loop
-  function show(canvas, steps, mirrored) {
+  function show(canvas, steps, mirrored, sc = scale) {
     const round = $('answer').checked ? [...steps, ...(mirrored ? flip(steps) : steps)] : steps;
     const ex = D.expandPhrase({ steps: [...round, ...round, ...round] });
-    const objects = L.toObjects([{ startBeat: 0, ex, walls: ex.walls }], scale, 0);
+    const objects = L.toObjects([{ startBeat: 0, ex, walls: ex.walls }], sc, 0, { bpm: bpm() });
     const view = V.prepare(objects, 60);            // at 60 BPM its seconds are beats
     const beats = ex.beats / 3, one = D.expandPhrase({ steps }).beats;
-    return { canvas, view, beats, one };
+    return { canvas, view, beats, one, limits: sc.limits };
   }
   const beatsOf = (step) => D.expandPhrase({ steps: [step] }).beats;
   const nameOf = (s) => (s.rest ? '溜め' : (s.pose ? D.poseIndex[s.pose].name + '（決め）' : s.body ? D.bodyIndex[s.body].name : D.moveIndex[s.move].name) + (s.mirror ? '・左右逆' : ''));
@@ -61,7 +67,7 @@
       const rest = M.restWith(M.restOf(body, side), groove), segs = sh.view.handPaths[h];
       hands[h] = M.handAt(segs, T, [rest[0] + lean.x, rest[1] + lean.y]);
     }
-    if ($('man').checked) M.draw(g, { px, py, U, shoulder: body, eye: L.headOf(null).y, hands, lean, groove, colors: { body: '#dfe4f2', R: COL.R, L: COL.L, warn: '#ff6b6b' }, alpha: { body: 0.34, arms: 0.62 } });
+    if ($('man').checked) M.draw(g, { px, py, U, shoulder: body, eye: L.headOf(null).y, hands, lean: M.leanWith(lean, L.leanFor(hands.R, hands.L, sh.limits)), groove, colors: { body: '#dfe4f2', R: COL.R, L: COL.L, warn: '#ff6b6b' }, alpha: { body: 0.34, arms: 0.62 } });
     // what is hit: bright now, faint a little before and after
     const list = sh.view.data.filter((o) => !o.wall).map((o) => ({ o, end: o.nodes ? o.nodes[o.nodes.length - 1].t : o.t }))
       .filter(({ o, end }) => o.t <= T + 2.01 && end >= T - 0.75);
@@ -111,8 +117,8 @@
   const visible = () => { const f = $('filter').value; return items.filter((it) => !f || (of(it).v || 'none') === f); };
   function renderList() {
     const box = $('list'), focused = box.contains(document.activeElement); box.textContent = '';
-    for (const [kind, title] of [['move', '角度を変えた動き'], ['combo', 'コンビネーション（8カウント）']]) {
-      const own = visible().filter((it) => it.kind === kind);
+    for (const [kind, title, fresh] of [['combo', '新しいコンビの候補', true], ['newpose', '新しいポーズの候補'], ...I.review.map((g) => [g.id, g.title]), ['move', 'プレイリストを参考にした動き'], ['combo', '組んだコンビネーション（採用済み）']]) {
+      const own = visible().filter((it) => it.kind === kind && !it.fresh === !fresh);
       if (!own.length) continue;
       const h = document.createElement('h3'); h.textContent = `${title} ${own.length}`; box.append(h);
       for (const it of own) {
@@ -137,6 +143,7 @@
     const other = (steps) => { const k = (x) => JSON.stringify(D.expandPhrase({ steps: x })); return mirrored && k(steps) !== k(flip(steps)); };
     S.shows = [Object.assign(show($('new'), it.steps, mirrored), { mirrored: other(it.steps) })];
     if (it.from) S.shows.push(Object.assign(show($('old'), [{ move: it.from.id }], mirrored), { mirrored: other([{ move: it.from.id }]) }));
+    if (it.data.before) S.shows.push(Object.assign(show($('old'), it.steps, mirrored, unstretched), { mirrored: other(it.steps) }));
     const r = C.check([...it.steps, ...(mirrored ? flip(it.steps) : it.steps)], scale, bpm());
     $('check').className = r.problems.length ? 'hint warn' : 'hint';
     $('check').textContent = r.problems.length ? `気になる所：${r.problems.join('、')}` : `辞書のチェック（顔の前・目の高さ・両手の間隔・速さなど）は問題なし。手の速さは最大 ${r.vmax.toFixed(1)} m/秒`;
@@ -146,10 +153,12 @@
   function select(it) {
     S.sel = it; S.T = 0; S.beat = -1;
     $('name').textContent = it.data.name; $('desc').textContent = it.data.desc;
-    $('oldFig').hidden = !it.from; $('views').classList.toggle('one', !it.from);
-    if (it.from) $('oldName').textContent = it.from.name;
-    $('newCap').hidden = !it.from;
-    $('newCap').textContent = it.from ? `変えた角度：${it.data.angle}` : '';
+    $('style').textContent = `種類：${D.stylesOf(it.data.steps && it.data.steps.length === 1 ? D.moveIndex[it.data.steps[0].move] || D.poseIndex[it.data.steps[0].pose] : it.data).map((k) => D.STYLES[k]).join('・')}`;
+    const beside = it.from || it.data.before;
+    $('oldFig').hidden = !beside; $('views').classList.toggle('one', !beside);
+    if (beside) { $('oldLabel').textContent = it.from ? '元の動き：' : '前の腕の範囲'; $('oldName').textContent = it.from ? it.from.name : ''; }
+    $('newCap').hidden = !beside;
+    $('newCap').textContent = it.from ? `変えた角度：${it.data.angle}` : it.data.before ? '今の腕の範囲' : '';
     const ol = $('steps'); ol.textContent = ''; ol.hidden = it.kind !== 'combo';
     if (it.kind === 'combo') { let t = 0; for (const s of it.steps) { const li = document.createElement('li'), n = beatsOf(s) || s.rest; li.style.flex = `${n} 1 0`; li.textContent = nameOf(s); li.dataset.from = t; li.dataset.to = t += n; ol.append(li); } }
     $('memo').value = of(it).memo || '';

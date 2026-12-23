@@ -195,9 +195,9 @@
       height: clamp(round5(want.height), SLIDERS.height),
       lift: clamp(Math.round(want.lift), SLIDERS.lift),
     };
-    if (adjust.spread !== round5(want.spread)) notes.push(`広さは ${Math.round(want.spread)}% になるところを、設定の端（${adjust.spread}%）にしました`);
-    if (adjust.height !== round5(want.height)) notes.push(`縦の広さは ${Math.round(want.height)}% になるところを、設定の端（${adjust.height}%）にしました`);
-    if (adjust.lift !== Math.round(want.lift)) notes.push(`高さは ${Math.round(want.lift)}cm になるところを、設定の端（${adjust.lift}cm）にしました`);
+    if (adjust.spread !== round5(want.spread)) notes.push(`振りの大きさは ${Math.round(want.spread)}% になるところを、設定の端（${adjust.spread}%）にしました`);
+    if (adjust.height !== round5(want.height)) notes.push(`縦の大きさは ${Math.round(want.height)}% になるところを、設定の端（${adjust.height}%）にしました`);
+    if (adjust.lift !== Math.round(want.lift)) notes.push(`全体の高さは ${Math.round(want.lift)}cm になるところを、設定の端（${adjust.lift}cm）にしました`);
     if (guessed.eye) notes.push(`目の高さは測っていないので、肩から ${EYE_ABOVE_SHOULDER}cm 上の ${values.eye}cm にしました`);
     if (guessed.shoulderY) notes.push(`肩の高さは測っていないので、目から ${EYE_ABOVE_SHOULDER}cm 下の ${values.shoulderY}cm にしました`);
     return { limits: lim, adjust, shoulder: L.shoulderOf(lim), eye: values.eye, guessed, notes };

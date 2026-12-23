@@ -22,6 +22,14 @@
   // close to its shoulder bends the arm (the ready pose), one far out straightens it (T).
   const DEPTH = 0.55;
   const POLE = [0.6, -1, -0.4];     // where an elbow points: out (right arm), down, back
+  // Two ways of holding an arm that the hand alone does not tell (after photos of the poses),
+  // both with the fist close to the body:
+  //  fold: the fist up in front of its own shoulder, the elbow straight down (daggers)
+  //  bow: the fist back at its own chest at shoulder height while the other arm is straight out to
+  //       its side, the elbow out to the side (drawing a bow)
+  const PLAIN = { pole: POLE, depth: DEPTH };
+  const FOLD = { pole: [-0.1, -1, -0.2], depth: 0.3 }, BOW = { pole: [1, 0.05, -0.2], depth: 0.3 };
+  const blend = (a, b, u) => ({ pole: a.pole.map((v, i) => v + (b.pole[i] - v) * u), depth: a.depth + (b.depth - a.depth) * u });
   const OVER = 0.02;                // share of the arm a hand may be beyond reach before it shows
 
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -129,6 +137,7 @@
     return lg;
   }
   function lay(g, alpha) {
+    if (!layer.width || !layer.height) return;   // a page opened behind another can have no size yet
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = alpha; g.drawImage(layer, 0, 0); g.restore();
   }
 
@@ -149,17 +158,30 @@
     [15.6, -22, 0.75], [13.8, -33, 0.55], [15.4, -43, 0.4], [17.6, -53, 0.3], [16.6, -61, 0.3], [8, -64, 0.3], [0, -64, 0.3]];
 
   // the elbow (cm) between the shoulder s and the wrist t, in front of the body as arm() has it
-  function elbowOf(s, t, up, fore, side) {
+  // hold: how the arm is held, see PLAIN
+  function elbowOf(s, t, up, fore, side, hold = PLAIN) {
+    const { depth, pole } = hold;
     const len = up + fore, dx = t[0] - s[0], dy = t[1] - s[1], d = Math.min(Math.hypot(dx, dy), len);
-    const D = Math.max(Math.abs(up - fore) + 0.1, Math.min(len, Math.hypot(d, DEPTH * len))), z = Math.sqrt(Math.max(0, D * D - d * d));
+    const D = Math.max(Math.abs(up - fore) + 0.1, Math.min(len, Math.hypot(d, depth * len))), z = Math.sqrt(Math.max(0, D * D - d * d));
     const u = [dx / D, dy / D, z / D], along = (up * up - fore * fore + D * D) / (2 * D), out = Math.sqrt(Math.max(0, up * up - along * along));
-    const p = [POLE[0] * side, POLE[1], POLE[2]], pu = dot(p, u);
+    const p = [pole[0] * side, pole[1], pole[2]], pu = dot(p, u);
     const n = [p[0] - pu * u[0], p[1] - pu * u[1], p[2] - pu * u[2]], nl = Math.hypot(n[0], n[1], n[2]) || 1;
     return [s[0] + u[0] * along + n[0] / nl * out, s[1] + u[1] * along + n[1] / nl * out];
   }
 
+  // how the arm of hand h (cm) is held, from where the hand and the other one (o) are.
+  // s, so: their shoulders
+  function holdOf(s, h, so, o, side) {
+    const near = (d, full, none) => ease((none - Math.abs(d)) / (none - full));      // 1 within full, 0 from none on
+    const out = (h[0] - s[0]) * side, up = h[1] - s[1];
+    const hold = blend(PLAIN, FOLD, near(out, 10, 18) * near(up - 12, 6, 10));
+    if (!o) return hold;
+    const far = ease((-(o[0] - so[0]) * side - 38) / 16);
+    return blend(hold, BOW, near(up, 6, 18) * ease((6 - out) / 6) * far * near(o[1] - so[1], 12, 30));
+  }
+
   // an arm as drawn, from the standing shoulder s to the hand h (cm): { s, elbow, wrist, tip }
-  function drawnArm(s, h, side) {
+  function drawnArm(s, h, side, hold) {
     const reach = UPPER_CM + FORE_CM + FINGERS;
     const d0 = Math.hypot(h[0] - s[0], h[1] - s[1]) || 1e-6;
     // the shoulder goes along when the arm is nearly straight; up more than down
@@ -168,11 +190,11 @@
     const d = Math.hypot(h[0] - j[0], h[1] - j[1]);
     const open = ease((d / reach - 0.7) / 0.3), palm = PALM + (FINGERS - PALM) * open;   // the palm on the note, or the fingertips
     // the hand goes on from the forearm; seen from its end (the arm pointing forward) it is short
-    const e0 = elbowOf(j, h, UPPER_CM, FORE_CM + PALM, side), fx = h[0] - e0[0], fy = h[1] - e0[1], fl = Math.hypot(fx, fy) || 1e-6;
+    const e0 = elbowOf(j, h, UPPER_CM, FORE_CM + PALM, side, hold), fx = h[0] - e0[0], fy = h[1] - e0[1], fl = Math.hypot(fx, fy) || 1e-6;
     const f = Math.max(0.45, Math.min(1, fl / FORE_CM)), dir = [fx / fl, fy / fl];
     const wrist = [h[0] - dir[0] * palm * f, h[1] - dir[1] * palm * f];
     const k = Math.max(1, Math.hypot(wrist[0] - j[0], wrist[1] - j[1]) / (UPPER_CM + FORE_CM));
-    return { s: j, elbow: elbowOf(j, wrist, UPPER_CM * k, FORE_CM * k, side), wrist, tip: [wrist[0] + dir[0] * FINGERS * f, wrist[1] + dir[1] * FINGERS * f], dir };
+    return { s: j, elbow: elbowOf(j, wrist, UPPER_CM * k, FORE_CM * k, side, hold), wrist, tip: [wrist[0] + dir[0] * FINGERS * f, wrist[1] + dir[1] * FINGERS * f], dir };
   }
 
   /*
@@ -217,10 +239,10 @@
     }
     const sway = ((want.R ? want.R[0] - lx0 : 0) + (want.L ? want.L[0] - lx0 : 0)) / 2 * SWAY;
     const lx = lx0 + Math.max(-SWAY_MAX, Math.min(SWAY_MAX, sway));
-    const arms = {};
-    for (const [h, k] of [['R', 1], ['L', -1]]) {
-      const s = [SHOULDER * k + lx + gx, sy + ly];
-      arms[h] = drawnArm(s, want[h] || [s[0] + 7 * k, s[1] - 64], k);
+    const arms = {}, at = (k) => [SHOULDER * k + lx + gx, sy + ly];
+    for (const [h, k, other] of [['R', 1, 'L'], ['L', -1, 'R']]) {
+      const s = at(k);
+      arms[h] = drawnArm(s, want[h] || [s[0] + 7 * k, s[1] - 64], k, want[h] ? holdOf(s, want[h], at(-k), want[other], k) : PLAIN);
     }
 
     // body: legs, back, neck, head
@@ -282,5 +304,9 @@
     return over;
   }
 
-  return { arm, restOf, restWith, handAt, grooveAt, draw, UPPER, DEPTH };
+  // the lean past a wall (DanceWallView.bodyAt) and the one of the arms (DanceLayout.leanFor,
+  // grid units) together: the farther one when they go the same way
+  const leanWith = (wall, arms) => ({ x: wall.x * arms > 0 ? Math.sign(arms) * Math.max(Math.abs(wall.x), Math.abs(arms)) : wall.x || arms, y: wall.y });
+
+  return { arm, restOf, restWith, handAt, grooveAt, draw, leanWith, UPPER, DEPTH };
 });

@@ -101,7 +101,7 @@
     let pulled = 0;
     for (const ch of chains) {
       const ex = D.expandPhrase({ steps: ch.steps });
-      const objs = L.toObjects([{ startBeat: ch.tick0 / TPB, ex, walls: ex.walls, beatScale: ch.k }], scale, 0);
+      const objs = L.toObjects([{ startBeat: ch.tick0 / TPB, ex, walls: ex.walls, beatScale: ch.k }], scale, 0, { settle: false });
       pulled += objs.pulled || 0;
       // the owner of each object, in the order toObjects makes them
       const at = (u, end) => (ch.members.find((m) => (end ? u > m.u0 + 1e-6 && u <= m.u1 + 1e-6 : u >= m.u0 - 1e-6 && u < m.u1 - 1e-6)) || ch.members[ch.members.length - 1]).it;
@@ -115,6 +115,7 @@
       }
       objs.forEach((o, i) => { objects.push(o); owner.set(o, owners[i]); });
     }
+    L.settle(objects, scale, ed.project.bpm);
     for (const it of x.items) if (it.type === 'obj') { objects.push(it.obj); owner.set(it.obj, it); }
     const res = { objects, owner, pulled, view: V.prepare(objects, timeMap().secOfTick), problems: L.checkWalls(objects) };
     res.checks = checksOf(res, scale, x.k);
@@ -129,7 +130,7 @@
    * own out of the arms' reach. Inside a part the dictionary's own checks hold.
    * -> [{ tick, kind, text, o }]
    */
-  const STEP_SPEED = 4;                    // m/s, the main tool's つなぎの速さ default
+  const STEP_SPEED = 4;                    // m/s, the main tool's maxSpeed default
   const BOTH_GAP = 0.35;
   function checksOf(c, scale, k) {
     const out = [], head = L.headOf(scale), lim = ed.project.limits;
@@ -435,8 +436,8 @@
     const answer = $('#insAnswer').checked;
     for (const grp of D.groups) {
       add(grp.name, D.moves.filter((m) => m.group === grp.id).map((m) => ({
-        id: m.id, name: m.name, extra: (D.oneHand(m.id) ? ' ✋' : '') + (D.notImplemented(m) ? '（未実装）' : m.set === 'combo' ? '（コンビ用）' : D.previewOnly(m) ? '（試作）' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
-        desc: m.desc + (D.oneHand(m.id) ? '\n✋ 片手だけの動き' : ''), counts: () => m.beats * (answer ? 2 : 1),
+        id: m.id, name: m.name, extra: (D.oneHand(m.id) ? ' ✋' : '') + (D.tooAlike(m) ? '（似た動きあり）' : D.comboOnly(m) ? '（コンビ用）' : D.previewOnly(m) ? '（試作）' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
+        desc: `${m.desc}\n${D.stylesOf(m).map((k) => D.STYLES[k]).join('・')}${D.oneHand(m.id) ? '　✋ 片手だけの動き' : ''}`, counts: () => m.beats * (answer ? 2 : 1),
         step: () => {
           const mirror = $('#insMirror').checked;
           return answer ? [{ move: m.id, mirror: mirror || undefined }, { move: m.id, mirror: !mirror || undefined }] : { move: m.id, mirror: mirror || undefined };

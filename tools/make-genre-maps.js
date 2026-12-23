@@ -35,7 +35,7 @@ const EYE_DEFAULT_CM = 27;
 const MEASURE_ARGS = { '--shoulder': 'shoulderY', '--side': 'side', '--diag-up': 'diagUp', '--top': 'top', '--diag-down': 'diagDown', '--bottom': 'bottom' };
 const ENGLISH = { none: 'None', rock: 'Rock', pop: 'Pop', edm: 'EDM', funk: 'Funk', hiphop: 'Hip Hop', jazz: 'Jazz', ballad: 'Ballad' };
 const QUALITY_JA = { percussive: '鋭い', sustained: '滑らか', swinging: '揺れる', suspended: '宙に留まる', collapse: '沈む', vibratory: '震える' };
-const SOURCE_JA = { parapara: 'パラパラ', cheer: 'チア', simai: 'simai', locking: 'ロッキング', popping: 'ポッピング', waacking: 'ワッキング', wotagei: 'ヲタ芸', tutting: 'タッティング' };
+const SOURCE_JA = { parapara: 'パラパラ', cheer: 'チア', simai: 'simai', locking: 'ロッキング', popping: 'ポッピング', waacking: 'ワッキング', wotagei: 'ヲタ芸', tutting: 'タッティング', dancegame: 'ダンスゲーム' };
 
 function parseArgs(argv) {
   const args = { outDir: path.join(__dirname, '..', 'out'), seed: 1, measured: {}, eye: EYE_DEFAULT_CM, rest: [] };
@@ -158,7 +158,7 @@ function main() {
 
   const sheet = ['# ジャンルごとのテスト譜面', '',
     `- 曲：${beatmap.Name}（${mmss(info.duration)}、BPM ${song.bpm}）。どのジャンルも同じ曲・同じパターン（seed ${args.seed}）・同じ設定で、変えたのはジャンルだけです。`,
-    '- つまみ（突き出す系など）は各ジャンルの初期値。ほかは本体の初期値です。',
+    '- つまみ（突き出す動きなど）は各ジャンルの初期値。ほかは本体の初期値です。',
     measured ? '- 届く範囲：測定の結果（' + Object.entries(args.measured).map(([k, v]) => `${k} ${v}cm`).join('、') + `）、目の高さ ${eye}cm` : '- 届く範囲：初期値',
     '- 数は Hard のもの。質と出典は、組み立てた動き（ポーズ・壁を除く）の拍数の割合です。',
     '- 手の速さ：遊ぶときに片手が1秒に動く距離（レールと、ノーツからノーツへの移動）の平均。1回の移動：同じ手のノーツからノーツまでの距離の平均。',
