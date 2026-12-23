@@ -36,7 +36,7 @@
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`, stretch: (v) => `${v}%`,
     f_hit: share, f_circle: share, f_trace: share,
     f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'), f_onehand: share, f_combo: (v) => (+v ? v : '出さない'),
-    silence: (v) => `最大から ${-v} dB 下`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), rhythm: (v) => (+v ? v : 'そろえない'), contrast: (v) => (+v ? v : 'つけない'), accents: (v) => (+v ? v : '合わせない'), phrasing: (v) => (+v ? v : '使わない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
+    silence: (v) => `最大から ${-v} dB 下`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), rhythm: (v) => (+v ? v : 'そろえない'), contrast: (v) => (+v ? v : 'つけない'), accents: (v) => (+v ? v : '合わせない'), phrasing: (v) => (+v ? v : '使わない'), vary: (v) => (+v ? v : '変えない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
     const el = $('#' + id), out = $('#' + id + 'Out');
@@ -180,7 +180,7 @@
     quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
     heads: $('#heads').value, steady: $('#steady').checked,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value, combo: +$('#f_combo').value },
-    answer: +$('#answer').value / 100, kime: +$('#kime').value, rhythm: +$('#rhythm').value, contrast: +$('#contrast').value, accents: +$('#accents').value, phrasing: +$('#phrasing').value, stops: $('#stops').checked, finale: $('#finale').checked,
+    answer: +$('#answer').value / 100, kime: +$('#kime').value, rhythm: +$('#rhythm').value, contrast: +$('#contrast').value, accents: +$('#accents').value, phrasing: +$('#phrasing').value, vary: +$('#vary').value, stops: $('#stops').checked, finale: $('#finale').checked,
     genre: $('#genre').value, para: $('#para').checked,
     exclude: [...state.off], offStyles: [...state.offStyles], prefer: $('#preferOn').checked ? state.prefer.filter((e) => e.tag) : [],
   });
@@ -580,7 +580,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, prefer: st.prefer, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, vary: st.vary, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, prefer: st.prefer, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -782,6 +782,11 @@
         f.className = 'part'; f.textContent = `コンビ：${ph.comboName}`;
         cell.prepend(f);
       }
+      if (ph.vary) {
+        const f = document.createElement('span');
+        f.className = 'part'; f.textContent = `変奏：${ph.vary === 'small' ? '次のために小さく' : ph.vary === 'grow' ? '前より大きく' : D.VARIANTS[ph.vary]}`;
+        cell.prepend(f);
+      }
       if (ph.build) {
         const f = document.createElement('span');
         f.className = 'part'; f.textContent = '↑盛り上げ';
@@ -816,6 +821,7 @@
     for (const n of r.notes) add(n);            // done for the player already, nothing to act on
     if (r.comp.stats.edges) add(`曲がはっきり変わる所 ${r.comp.stats.edges} か所のうち ${r.comp.stats.edgeHeads} か所が、フレーズの頭になっています` + (r.comp.stats.links ? `（合わせるための短いつなぎ ${r.comp.stats.links} か所）。` : '。'));
     if (r.comp.stats.stops) add(`音が抜けて手を止める所：${r.comp.stats.stops}か所`);
+    if (r.comp.stats.varied) add(`変奏：くり返し ${r.comp.stats.repeats} か所のうち ${r.comp.stats.varied} か所を、少し変えました。`);
     if (r.comp.stats.para) {
       const { got, goal } = r.comp.stats.para, both = (o) => `片手ずつ ${pct(o.hands)}・打つ ${pct(o.hit)}・なぞる ${pct(o.trace)}・回す ${pct(o.circle)}`;
       add(`パラパラの割合を優先中：${both(got)}（目標は ${both(goal)}）`);
