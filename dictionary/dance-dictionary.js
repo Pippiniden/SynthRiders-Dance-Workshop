@@ -1173,11 +1173,105 @@
     return oneHandCache.get(id);
   }
 
+  // ---- tags: what a move or pose looks like ---------------------------------
+  // For asking for more or less of something, in the whole song or in one kind of part (compose's
+  // opts.prefer: "banzai often in the chorus"). A move can have several tags. The ones about where
+  // the hands are and how they travel are read from the points, so new moves get them by
+  // themselves; the ones about what the motion means are lists. The kinds of dance (STYLES) can be
+  // asked for in the same way, as 'style:' + kind.
+  const TAGS = {
+    banzai: { group: '形・高さ', name: '万歳（両手を頭の上へ）' },
+    onehigh: { group: '形・高さ', name: '片手を高く上げる' },
+    wide: { group: '形・高さ', name: '横に大きく伸ばす' },
+    diagline: { group: '形・高さ', name: '斜め一直線（片手は上、片手は下）' },
+    cross: { group: '形・高さ', name: '腕を交差する' },
+    low: { group: '形・高さ', name: '腰から下の低い動き' },
+    rise: { group: '動き方', name: '下から上へ上げる' },
+    drop: { group: '動き方', name: '上から下へ下ろす' },
+    alternate: { group: '動き方', name: '左右交互' },
+    onehand: { group: '動き方', name: '片手だけ' },
+    joined: { group: '動き方', name: '両手をそろえる（黄色）' },
+    quick: { group: '動き方', name: '細かく刻む（半拍）' },
+    punch: { group: '動作', name: 'パンチ・突き出す' },
+    point: { group: '動作', name: '指差し' },
+    clap: { group: '動作', name: '手拍子・手を合わせる' },
+    slash: { group: '動作', name: '払う・振り下ろす' },
+    circle: { group: '動作', name: '腕を回す' },
+    wave: { group: '動作', name: 'ウェーブ・流す' },
+    sway: { group: '動作', name: '左右に振る' },
+    draw: { group: '動作', name: '形を描く（ハート・三角・8の字）' },
+  };
+  for (const [k, name] of Object.entries(STYLES)) TAGS['style:' + k] = { group: 'ダンスの種類', name };
+  const TAG_LISTS = {
+    punch: ['push_up', 'alt_punch_up', 'diag_punch', 'punch_down', 'push_side', 'alt_side_punch', 'shoulder_push_up', 'guts', 'throw_diag',
+      'jd_elbow_jab', 'jd_punch_hold', 'jd_double_punch', 'jd_double_punch_both', 'low_punch', 'fan_punch', 'diag_open', 'pose:punch'],
+    point: ['point_diag', 'point_twice', 'point_side_low', 'point_opposite', 'y_up', 'hitch_hike'],
+    clap: ['clap_open', 'clap_moving', 'clap_high_down', 'wave2_clap', 'ppph', 'open_close', 'circle_meet_open', 'open_3steps', 'prayer_up', 'gassho_circle', 'pose:clap'],
+    slash: ['diagonal_slash', 'chop_down', 'side_down', 'cross_fall', 'cross_strike_down', 'stack_slash', 'slash_up_down', 'claw_pull', 'shoulder_drop'],
+    wave: ['arm_wave', 'rising_wave', 'wave2_clap', 'jd_s_flow', 'flow_side', 'tap_hold_flow', 'long_rise'],
+    sway: ['sway_both', 'pendulum', 'growing_pendulum', 'diag_sway', 'jd_low_swing', 'jd_wave_overhead', 'jd_wipe_over'],
+    draw: ['draw_z', 'draw_triangle', 'draw_heart', 'side_triangle', 'figure_eight', 'tall_eight'],
+  };
+  const tagCache = new Map();
+  // the tags of a move or pose of the dictionary, as a Set (the ready pose has none)
+  function tagsOf(x) {
+    const isPose = poseIndex[x.id] === x, key = (isPose ? 'pose:' : '') + x.id;
+    if (tagCache.has(key)) return tagCache.get(key);
+    const out = new Set();
+    tagCache.set(key, out);
+    if (isPose && x.id === 'neutral') return out;
+    const ex = expandPhrase({ steps: [isPose ? { pose: x.id } : { move: x.id }] }), E = 1e-6;
+    for (const [tag, ids] of Object.entries(TAG_LISTS)) if (ids.includes(key)) out.add(tag);
+    for (const k of stylesOf(x)) out.add('style:' + k);
+    if (x.group === 'circle') out.add('circle');
+    if (ex.B.length) out.add('joined');
+    // where each hand is: every point it passes, and the ones it starts, hits or stops at
+    const pts = (h, all) => ex[h].concat(ex.B).flatMap((tr) => (all || tr.kind !== 'rail' ? tr.points : [tr.points[0], tr.points[tr.points.length - 1]])).sort((a, b) => a[0] - b[0]);
+    const all = { R: pts('R', true), L: pts('L', true) }, key2 = { R: pts('R'), L: pts('L') };
+    if (!all.R.length || !all.L.length) out.add('onehand');
+    const times = [...new Set(all.R.concat(all.L).map((p) => p[0]))];
+    // where a hand is at time t: its last point, if not longer than a beat ago
+    const at = (h, t) => { const p = all[h].filter((q) => q[0] <= t + E).pop(); return p && t - p[0] <= 1 + E ? p : null; };
+    for (const t of times) {
+      const r = at('R', t), l = at('L', t);
+      if (r && l) {
+        if (r[2] >= 0.75 && l[2] >= 0.75 && Math.abs(r[1] + l[1]) < 0.7) out.add('banzai');
+        if ((r[1] > 0.25 && r[2] >= 0.6 && l[1] < -0.25 && l[2] <= -0.4) || (l[1] < -0.25 && l[2] >= 0.6 && r[1] > 0.25 && r[2] <= -0.4)) out.add('diagline');
+        if (r[1] < l[1] - 0.1) out.add('cross');
+      }
+      for (const [a, b] of [[r, l], [l, r]]) if (a && a[2] >= 0.75 && !(b && b[2] >= 0.5)) out.add('onehigh');
+    }
+    for (const h of ['R', 'L']) {
+      if (x.group !== 'circle' && key2[h].some((p) => Math.abs(p[1]) >= 0.85 && p[2] >= -0.15 && p[2] <= 0.5)) out.add('wide');
+      // up or down: the first long way of each hand, along a rail or from hit to hit (going back
+      // to do it again does not count)
+      const ways = [], notes = ex[h].concat(ex.B).filter((tr) => tr.kind !== 'rail' && !tr.endHit).flatMap((tr) => tr.points).sort((a, b) => a[0] - b[0]);
+      for (const tr of ex[h].concat(ex.B)) if (tr.kind === 'rail') ways.push([tr.points[0], tr.points[tr.points.length - 1]]);
+      for (let i = 1; i < notes.length; i++) ways.push([notes[i - 1], notes[i]]);
+      const way = ways.sort((a, b) => a[0][0] - b[0][0]).map(([a, b]) => b[2] - a[2]).find((d) => Math.abs(d) >= 0.8);
+      if (way) out.add(way > 0 ? 'rise' : 'drop');
+      const hits = [...new Set(ex[h].concat(ex.B).filter((tr) => tr.kind !== 'rail' && !tr.endHit).flatMap((tr) => tr.points.map((p) => p[0])))].sort((a, b) => a - b);
+      if (hits.some((t, i) => i && t - hits[i - 1] <= 0.5 + E)) out.add('quick');
+    }
+    if (x.id === 'alt_punch_up') out.delete('drop');          // the hand that starts up only comes back to punch
+    const every = all.R.concat(all.L);
+    if (every.reduce((n, p) => n + p[2], 0) / every.length <= -0.35) out.add('low');
+    // one hand then the other, or both at once with their places swapped at the next hit
+    const moves2 = ['R', 'L'].every((h) => key2[h].some((p) => Math.hypot(p[1] - key2[h][0][1], p[2] - key2[h][0][2]) > 0.3));
+    if (!isPose && moves2 && !ex.B.length) {
+      const near = (p, q) => Math.hypot(p[1] + q[1], p[2] - q[2]) < 0.2;
+      const pairs = key2.R.map((p) => [p, key2.L.find((q) => Math.abs(q[0] - p[0]) < 0.26)]).filter(([, q]) => q);
+      const swapped = x.group === 'hit' && pairs.length === key2.R.length && !pairs.some(([p, q]) => near(p, q)) && key2.R.every((p) => key2.L.some((q) => near(p, q)));
+      if (pairs.length <= Math.max(key2.R.length, key2.L.length) / 2 || swapped) out.add('alternate');
+    }
+    return out;
+  }
+
   global.DanceDictionary = {
     version: 2,
     poses, moves, groups, body, bodyIndex, phrases, combos,
     poseIndex, moveIndex,
     resolveMove, resolvePose, expandPhrase, expandItem, TRANSITION_BEATS, railAt, toGrid, gridY, gridX, SHOULDER_LINE, SHOULDER_X,
-    DEFAULT_SCALE, previewOnly, comboOnly, tooAlike, oneHand, QUALITIES, STYLES, stylesOf, styleUsed,
+    DEFAULT_SCALE, previewOnly, comboOnly, tooAlike, oneHand, QUALITIES, STYLES, stylesOf, styleUsed, TAGS, tagsOf,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

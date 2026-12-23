@@ -305,6 +305,47 @@
       source: {}, kime: 0.5, pair: 1,
       freq: { hit: 3, circle: 5, trace: 8, yellow: 5, walls: 2, onehand: 6 } },
   };
+  // opts.prefer: more or less of the moves and poses with a tag (dictionary TAGS), in the whole
+  // song or in the parts of one strength. The weight of each amount; it is used when the moves to
+  // compare are drawn and again when the one to dance is, or how well they flow would hide it.
+  const PREFER = { none: 0, less: 0.3, same: 1, more: 3, most: 10 };
+  // [{ place ('all' | 0 | 1 | 2: quiet, normal, loud), tag, amount (a key of PREFER) }] -> per
+  // strength, tag -> weight, or null where nothing is asked for. A strength's own amount wins over
+  // the whole song's, and the last one over those before.
+  function preferTable(list) {
+    const ok = (Array.isArray(list) ? list : []).filter((e) => e && D.TAGS[e.tag] && PREFER[e.amount] != null);
+    return [0, 1, 2].map((lv) => {
+      const out = new Map();
+      for (const place of ['all', lv]) for (const e of ok) if (e.place === place) out.set(e.tag, PREFER[e.amount]);
+      for (const [tag, w] of out) if (w === 1) out.delete(tag);
+      return out.size ? out : null;
+    });
+  }
+  // the weight of a move or pose: never with a tag that is out, else the strongest "more" times the
+  // strongest "less" of its tags (several "more" do not add up)
+  function preferWeight(want, x) {
+    if (!want) return 1;
+    let up = 1, down = 1;
+    const tags = D.tagsOf(x);
+    for (const [tag, w] of want) if (tags.has(tag)) { up = Math.max(up, w); down = Math.min(down, w); }
+    return up * down;
+  }
+  // the share of the danced counts whose move or pose has the tag, in the phrases of a strength
+  // ('all': everywhere), or null where nothing is danced
+  function tagShare(phrases, place, tag) {
+    let all = 0, n = 0;
+    for (const ph of phrases) {
+      if (ph.level < 0 || (place !== 'all' && ph.level !== place)) continue;
+      for (const st of ph.steps) {
+        const x = st.move ? D.moveIndex[st.move] : st.pose && st.pose !== 'neutral' ? D.poseIndex[st.pose] : null;
+        if (!x) continue;
+        const b = st.move ? x.beats * (st.stretch || 1) : st.beats || 1;
+        all += b;
+        if (D.tagsOf(x).has(tag)) n += b;
+      }
+    }
+    return all ? n / all : null;
+  }
   // how far the hands travel in a move, per beat (body units, the hand that moves most), and its
   // longest rail in beats
   const shapeCache = new Map();
@@ -392,6 +433,8 @@
    *   heads ('auto' (default): phrases start where the song changes; 1..4: at this bar of every
    *     four; 'off': from the first bar after leadIn on), steady (bool, default true: one
    *     strength per part of the song). Both need song.edges, except heads 1..4
+   *   prefer ([{ place, tag, amount }], default none): more or less of a kind of move, in the
+   *     whole song or in the parts of one strength (see preferTable),
    * }
    * Returns { phrases, steps, item, danceStep, problems }.
    */
@@ -436,6 +479,11 @@
     const offStyles = new Set(opts.offStyles || []);   // kinds of dance left out
     const styled = (st) => !st.pose || D.styleUsed(D.poseIndex[st.pose], offStyles);
     const off = new Set([...(opts.exclude || []), ...D.moves.filter((m) => !D.styleUsed(m, offStyles)).map((m) => m.id)]);   // moves turned off by hand
+    const wants = preferTable(opts.prefer), wanted = wants.some((w) => w);
+    const wantOf = (x, level) => preferWeight(wants[Math.max(0, level)], x);
+    const wantPose = (id, level) => (wanted ? wantOf(D.poseIndex[id], level) : 1);
+    // are two strengths asked for the same (then a part can be danced like one of the other)
+    const sameWants = (a, b) => a === b || JSON.stringify([...(wants[a] || [])].sort()) === JSON.stringify([...(wants[b] || [])].sort());
     const scale = opts.scale;
     const rng = mulberry32((opts.seed || 1) * 7919 + DIFFICULTIES.indexOf(difficulty) * 101 + 1);
     const def = DEFAULTS[difficulty] || DEFAULTS.Normal;
@@ -965,7 +1013,7 @@
         for (let from = 0; from < b.len; from += 16) bars.add(Array.from({ length: 16 }, (_, i) => (b.hit.has((from + i) % b.len) ? '1' : '0')).join(''));
         if (bars.size !== 1) continue;
         const key = [...bars][0], e = kinds.get(key) || { key, n: 0, w: 0 };
-        e.n++; e.w += (ENERGY_FIT[level][m.energy] || 1) * (GROUP_WEIGHT[m.group] || 1) * freqOf(m) * (SET_WEIGHT[m.set] || 1) * genreWeight(genre, m);
+        e.n++; e.w += (ENERGY_FIT[level][m.energy] || 1) * (GROUP_WEIGHT[m.group] || 1) * freqOf(m) * (SET_WEIGHT[m.set] || 1) * genreWeight(genre, m) * wantOf(m, level);
         kinds.set(key, e);
       }
       const good = [...kinds.values()].filter((e) => e.n >= GROOVE_MOVES);
@@ -1143,7 +1191,7 @@
         const limit = room - pos;                       // room for moves
         if (stepAt >= 0 && !stepped && pos >= stepAt && rem >= 4 * S) {
           stepped = true;
-          const units = STEP_UNITS.filter((u) => u.every(styled)), unit = units[Math.floor(rng() * units.length)].map((st) => sized(st, S));
+          const units = STEP_UNITS.filter((u) => u.every((st) => styled(st) && (!st.pose || wantPose(st.pose, level) > 0))), unit = units[Math.floor(rng() * units.length)].map((st) => sized(st, S));
           const ends = trimmedEnds(D.expandPhrase({ steps: [unit[0]] }));
           if (check(prev, tail, unit[0], ends, at0 + pos).ok) {
             for (const st of unit) {
@@ -1161,7 +1209,7 @@
         const wantAnswer = answerP >= 1 || rng() < answerP;
         const kindOf = (m) => info(m.id, false).hands;
         const choices = ppool.filter((m) => m.beats * S <= limit && m.id !== lastId &&
-          (kindOf(m) !== 'one' || oneK > 0) &&
+          (kindOf(m) !== 'one' || oneK > 0) && wantOf(m, level) > 0 &&
           (!wantAnswer || !lopsided(kindOf(m)) || m.beats > 4 || m.beats * S * 2 <= limit));
         // moves that pass the rules (a few, drawn by the usual weights), then the one that flows
         // best from where the hands are (flow(); the start of a phrase wants the opposite)
@@ -1172,14 +1220,17 @@
         const base = (c) => (fit[c.energy] || 1) * (GROUP_WEIGHT[c.group] || 1) * (role.hook && c.group === 'hit' ? HOOK_HIT : 1) * freqOf(c) * (SET_WEIGHT[c.set] || 1) * genreWeight(genre, c) * travelFit(c, lv);
         const norm = para ? null : kindNorm(choices, base, lv);
         const share = para ? paraPick(choices, base, lv, steps) : (c) => handBias(c.id, lv, norm) * fresh(c.id);
-        const inRhythm = (c) => (role.rhythm ? grooveFit(role.rhythm, moveBeats(c.id, S), Math.round(pos * k * 4)) : 1);
+        const want = (c) => wantOf(c, lv);           // not in base: bringing the hands to their shares would undo it
+        // a move asked for more of keeps less strictly to the rhythm of the part: long lines (waves)
+        // have few notes, and never came however much they were wanted
+        const inRhythm = (c) => (role.rhythm ? Math.pow(grooveFit(role.rhythm, moveBeats(c.id, S), Math.round(pos * k * 4)), 1 / Math.sqrt(Math.max(1, want(c)))) : 1);
         const done = phrasingK ? beatsHit(steps).hit : null, lastStep = steps[steps.length - 1];
         const before = lastStep && lastStep.move ? linkOf(lastStep.move, S) : null, at4 = Math.round(pos * k * 4);
         const inOrder = (c) => (done ? phrasingFit(done, moveBeats(c.id, S), at4, before, linkOf(c.id, S), ahead, idleOf(c.id, S)) : 1);
         const onAccent = (c, join) => accentFit(role.accents, notesOf([sized({ move: c.id }, S)], `${c.id}/${S}`), Math.round((at0 + pos) * k * 2), join);
         const failed = new Set();   // the steep weights of opts.para would draw a move that does not fit again and again
         for (let tries = 0; tries < (para ? choices.length + FLOW_CANDIDATES : 14) && good.length < FLOW_CANDIDATES; tries++) {
-          const m = wpick(rng, failed.size ? choices.filter((c) => !failed.has(c.id)) : choices, (c) => base(c) * share(c) * inRhythm(c) * inOrder(c) * onAccent(c));
+          const m = wpick(rng, failed.size ? choices.filter((c) => !failed.has(c.id)) : choices, (c) => base(c) * share(c) * want(c) * inRhythm(c) * inOrder(c) * onAccent(c));
           if (!m) break;
           if (para) failed.add(m.id);
           const first = rng() < 0.5;
@@ -1196,7 +1247,7 @@
             if (!best || tr.score > best.score + 1e-9) best = cand;
           }
         }
-        if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow) * (para ? share(g.m) : 1) * inRhythm(g.m) * inOrder(g.m) * onAccent(g.m, g.join));
+        if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow) * (para ? share(g.m) : 1) * want(g.m) * inRhythm(g.m) * inOrder(g.m) * onAccent(g.m, g.join));
         if (best && best.ok) stats.flow += best.flow;
         // nothing fits before the poses: wait for them
         if (!best && limit < rem) { steps.push({ rest: limit }); pos += limit; tail = extend(tail, { rest: limit }); lastId = null; continue; }
@@ -1241,7 +1292,7 @@
               if (put.some((x) => x.pose === a.pose)) continue;
               const st = Object.assign({ beats: it.beats, accent: true }, a), e = trimmedEnds(D.expandPhrase({ steps: [st] }));
               if (!check(p, tl, st, e, at).ok) continue;
-              good.push({ st, e, w: Math.exp(FLOW_SHARPNESS * flow(p, e, false) + (it.bonus ? it.bonus(joinOf(p, e)) : 0)) * poseAgain(a.pose) });
+              good.push({ st, e, w: Math.exp(FLOW_SHARPNESS * flow(p, e, false) + (it.bonus ? it.bonus(joinOf(p, e)) : 0)) * poseAgain(a.pose) * wantPose(a.pose, level) });
             }
             const g = wpick(rng, good, (x) => x.w);
             if (!g) break;
@@ -1281,7 +1332,7 @@
             if (!check(prev, tail, st, e, at0 + pos).ok) continue;
             good.push({ st, e, y, flow: flow(prev, e, false) });
           }
-          const g = wpick(rng, good, (x) => Math.exp(FLOW_SHARPNESS * x.flow) * poseAgain(x.st.pose));
+          const g = wpick(rng, good, (x) => Math.exp(FLOW_SHARPNESS * x.flow) * poseAgain(x.st.pose) * wantPose(x.st.pose, level));
           if (!g) break;
           steps.push(g.st); tail = extend(tail, g.st);
           prev = asHit(mergeLast(prev, lastOf(g.e, at0 + pos)));
@@ -1295,11 +1346,11 @@
         // the set: a two-hand pose on the last count, one that the hands can reach from here.
         // From its start: the start on the count before (the two counts kept for it). If no
         // pose can be hit that way, a count of rest and the pose alone.
-        const all = KIME_POSES[Math.min(2, Math.max(1, level))].filter((id) => D.poseIndex[id].level <= cap);
+        const all = KIME_POSES[Math.min(2, Math.max(1, level))].filter((id) => D.poseIndex[id].level <= cap && wantPose(id, level) > 0);
         const tryKime = (names, make, wait) => {
           for (let tries = 0; tries < 3 && names.length; tries++) {
             const own = para ? names.filter((x) => paraPart.moves[x]) : [];
-            const id = names.splice(own.length ? names.indexOf(own[Math.floor(rng() * own.length)]) : Math.floor(rng() * names.length), 1)[0];
+            const id = names.splice(wanted ? names.indexOf(wpick(rng, own.length ? own : names, (x) => wantPose(x, level))) : own.length ? names.indexOf(own[Math.floor(rng() * own.length)]) : Math.floor(rng() * names.length), 1)[0];
             const st = make(id);
             const e = trimmedEnds(D.expandPhrase({ steps: [st] }));
             const from = wait ? extend(tail, { rest: wait }) : tail;
@@ -1338,15 +1389,28 @@
     const flipCombo = (steps) => steps.map((st) => (st.rest ? st : Object.assign({}, st, { mirror: !st.mirror }, st.lean ? { lean: LEAN_FLIP[st.lean] } : {})));
     const comboFit = new Map();
     const meanSource = (c) => { const w = c.steps.filter((st) => st.pose).map((st) => genre.source[D.poseIndex[st.pose].source]).map((v) => (v != null ? v : 1)); return w.length ? w.reduce((n, v) => n + v, 0) / w.length : 1; };
+    // what is asked for (opts.prefer), the mean over the counts of a combination, squared: moves are
+    // weighed twice
+    function comboWant(c, level) {
+      if (!wants[level]) return 1;
+      let n = 0, sum = 0;
+      for (const st of c.steps) {
+        if (!st.move && !st.pose) continue;
+        const b = beatsOf(st);
+        n += b; sum += b * wantOf(st.move ? D.moveIndex[st.move] : D.poseIndex[st.pose], level);
+      }
+      return n ? Math.pow(sum / n, 2) : 1;
+    }
     function pickCombo(level, at0, prev, tail, rhythm, accents) {
       if (phraseRest || freq.combo <= 0 || rng() >= Math.min(0.9, COMBO_CHANCE[level] * freq.combo / 5)) return null;
       const S = stretchOf(level), Z = sizeOf(level);
       const wallsIn = opts.walls && wallsK > 0 && canStep && difficulty !== 'Easy';
       const usable = (c) => c.level <= cap && c.steps.every((st) => {
         if (st.body || st.lean) { if (!wallsIn) return false; }
+        if (st.pose && wantPose(st.pose, level) <= 0) return false;
         if (!st.move) return styled(st);
         const m = D.moveIndex[st.move];
-        return !off.has(m.id) && !EXCLUDE.has(m.id) && m.level <= cap && freqOf(m) > 0 && (oneK > 0 || info(m.id, false).hands !== 'one');
+        return !off.has(m.id) && !EXCLUDE.has(m.id) && wantOf(m, level) > 0 && m.level <= cap && freqOf(m) > 0 && (oneK > 0 || info(m.id, false).hands !== 'one');
       });
       const good = [];
       for (const c of D.combos) {
@@ -1377,7 +1441,7 @@
         const ms = c.steps.filter((st) => st.move).map((st) => D.moveIndex[st.move]);
         // a combination of poses alone goes by the genre's weight for where the poses come from
         const w = ms.length ? ms.reduce((n, m) => n + freqOf(m) * genreWeight(genre, m) * travelFit(m, level), 0) / ms.length : meanSource(c);
-        return (ENERGY_FIT[level][c.energy] || 1) * w * (para ? paraCombo(c.steps, level) : 1) * Math.exp(0.5 * f) * (rhythm ? grooveFit(rhythm, beatsHit(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), 0) : 1) * accentFit(accents, notesOf(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), Math.round(at0 * k * 2)) / (1 + 2 * (comboUsed[c.id] || 0));
+        return (ENERGY_FIT[level][c.energy] || 1) * w * comboWant(c, level) * (para ? paraCombo(c.steps, level) : 1) * Math.exp(0.5 * f) * (rhythm ? grooveFit(rhythm, beatsHit(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), 0) : 1) * accentFit(accents, notesOf(c.steps.map((st) => sized(st, S)), `combo ${c.id}/${S}`), Math.round(at0 * k * 2)) / (1 + 2 * (comboUsed[c.id] || 0));
       });
       if (!g) return null;
       comboUsed[g.c.id] = (comboUsed[g.c.id] || 0) + 1; stats.combos++;
@@ -1522,7 +1586,7 @@
         if (rep) ph.repeatSet = rep.of == null ? 'none' : 'copy';
         const next = slots[i + 1];
         const before = phrases[phrases.length - 1];
-        if (src && src.kind !== 'rest' && src.beats === units && (rep || sameStops(src))) {
+        if (src && src.kind !== 'rest' && src.beats === units && (rep || (sameStops(src) && sameWants(src.level, slot.level)))) {
           // the same part of the song comes again: dance it the same way
           ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.full || src.steps; ph.wall = src.wall;
         } else if (hook && sameStops(hook) && !slot.short && slot.level === 2 && !(before && before.level === 2) && !(rep && rep.of == null)) {
@@ -1531,7 +1595,8 @@
           stats.hooks++;
         } else if (!slot.short && !still && opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
           ph.kind = 'wall'; ph.wall = true;
-          ph.steps = wallPhrases[Math.floor(rng() * wallPhrases.length)].map((st) => sized(st, LEN / PHRASE));
+          const fits = wallPhrases.filter((w) => w.every((st) => !st.pose || wantPose(st.pose, slot.level) > 0));
+          ph.steps = fits[Math.floor(rng() * fits.length)].map((st) => sized(st, LEN / PHRASE));
         } else {
           // a clear start: the first phrase opens with the ready pose
           let prefix = started ? [] : [{ pose: 'neutral', beats: 2 }], presized = false;
@@ -1632,8 +1697,9 @@
     // swap by hand keeps it unless the hands can no longer reach it in time.
     const finRng = mulberry32((opts.seed || 1) * 104729 + DIFFICULTIES.indexOf(difficulty) * 31 + 7);
     const finales = [];
-    for (const left = FINALES.filter(styled); left.length;) {
-      const f = wpick(finRng, left, (x) => x.weight);
+    const endLevel = phrases.length ? phrases[phrases.length - 1].level : 1;
+    for (const left = FINALES.filter((f) => styled(f) && wantPose(f.pose, endLevel) > 0); left.length;) {
+      const f = wpick(finRng, left, (x) => x.weight * wantPose(x.pose, endLevel));
       finales.push(f); left.splice(left.indexOf(f), 1);
     }
     // opts.para: the shares danced and the ones aimed at, for the levels of this song
@@ -1892,5 +1958,5 @@
     return D.poseIndex[st.pose].name + (st.prep ? '（起点から）' : '') + lean;
   }
 
-  return { compose, GENRES, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };
+  return { compose, PREFER, preferTable, preferWeight, tagShare, GENRES, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };
 });

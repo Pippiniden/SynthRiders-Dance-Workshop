@@ -143,6 +143,8 @@
   details.help > summary { cursor: pointer; color: var(--muted); font-size: 12px; width: max-content; }
   details.help > summary:hover { color: var(--accent); }
   details.help p { margin: 4px 0; }
+  .prefer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .prefer select { min-width: 0; } .prefer .out { flex: 1 0 100%; }
   .diff-keys { display: none; }
   .diffs [data-auto] { display: block; font-size: 11px; min-height: 1.4em; }
   @media (hover: none) { .drop .mouse { display: none; } }
@@ -326,6 +328,17 @@
       <div class="row" style="margin-top:10px">
         <span class="with-info"><label class="chip" data-help="stops"><input type="checkbox" id="stops" checked>音が止まったら手も止める</label></span>
         <span class="with-info"><label class="chip" data-help="finale"><input type="checkbox" id="finale" checked>曲の最後は決めポーズ</label></span>
+      </div>
+    </details>
+    <details class="grp" id="preferBox">
+      <summary><span data-help="prefer" data-help-name="こだわり指定（サビは万歳を多めに、など）">こだわり指定（サビは万歳を多めに、など）</span></summary>
+      <p class="hint" style="margin:0 0 8px">細かく決めたい人向けです。入れなければ、譜面は変わりません。</p>
+      <div class="row"><label class="chip"><input type="checkbox" id="preferOn">こだわり指定を使う</label></div>
+      <div id="preferBody" hidden>
+        <div id="prefers"></div>
+        <div class="row" style="margin-top:8px"><button id="btnPreferAdd">＋ 指定を足す</button></div>
+        <p class="hint" id="preferNote" role="status" style="margin:8px 0 0"></p>
+        <details class="help"><summary>どの動きがどの分類に入るか</summary><div id="tagList"></div></details>
       </div>
     </details>
     <details class="grp">

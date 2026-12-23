@@ -182,7 +182,7 @@
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value, combo: +$('#f_combo').value },
     answer: +$('#answer').value / 100, kime: +$('#kime').value, rhythm: +$('#rhythm').value, contrast: +$('#contrast').value, accents: +$('#accents').value, phrasing: +$('#phrasing').value, stops: $('#stops').checked, finale: $('#finale').checked,
     genre: $('#genre').value, para: $('#para').checked,
-    exclude: [...state.off], offStyles: [...state.offStyles],
+    exclude: [...state.off], offStyles: [...state.offStyles], prefer: $('#preferOn').checked ? state.prefer.filter((e) => e.tag) : [],
   });
 
   // ---- moves on / off ---------------------------------------------------------------------
@@ -246,6 +246,64 @@
       lab.querySelector('.cnt').textContent = r ? `${r.comp.counts[id] || 0}回` : '';
     });
   }
+  // ---- more or less of a kind of move, by the part of the song (Composer opts.prefer) ---------
+  // One row per request; a row without a kind of move yet does nothing.
+  state.prefer = [];
+  const PLACES = [[2, '盛り上がり（サビなど）'], [1, '普通（メロなど）'], [0, '静かな所'], ['all', '曲全体']];
+  const AMOUNTS = [['most', 'すごく多め'], ['more', '多め'], ['same', 'ふつう'], ['less', '少なめ'], ['none', '出さない']];
+  const tagged = (list, tag) => list.filter((x) => D.tagsOf(x).has(tag));
+  const POSES = D.poses.filter((p) => p.id !== 'neutral');
+  const TAG_IDS = Object.keys(D.TAGS).filter((t) => tagged(usable, t).length);
+  const tagGroups = () => [...new Set(TAG_IDS.map((t) => D.TAGS[t].group))].map((g) => [g, TAG_IDS.filter((t) => D.TAGS[t].group === g)]);
+  const goodPrefer = (e) => !!e && PLACES.some(([p]) => p === e.place) && AMOUNTS.some(([a]) => a === e.amount) && (e.tag === '' || TAG_IDS.includes(e.tag));
+  function renderPrefers() {
+    const box = $('#prefers'); box.innerHTML = '';
+    state.prefer.forEach((e, i) => {
+      const row = document.createElement('div'); row.className = 'prefer';
+      row.innerHTML = `<select data-p="place" aria-label="場所">${PLACES.map(([v, t]) => opt(v, t, e.place)).join('')}</select>は` +
+        `<select data-p="tag" aria-label="動きの分類">${opt('', '動きを選ぶ…', e.tag)}${tagGroups().map(([g, ts]) => `<optgroup label="${g}">${ts.map((t) => opt(t, D.TAGS[t].name, e.tag)).join('')}</optgroup>`).join('')}</select>を` +
+        `<select data-p="amount" aria-label="多さ">${AMOUNTS.map(([v, t]) => opt(v, t, e.amount)).join('')}</select>` +
+        `<button aria-label="この指定を消す">×</button><span class="hint out"></span>`;
+      row.querySelectorAll('select').forEach((el) => el.addEventListener('change', () => {
+        e[el.dataset.p] = el.dataset.p === 'place' && el.value !== 'all' ? +el.value : el.value;
+        showPreferShares(); schedule();
+      }));
+      row.querySelector('button').addEventListener('click', () => { state.prefer.splice(i, 1); renderPrefers(); schedule(); });
+      box.appendChild(row);
+    });
+    showPreferShares();
+  }
+  // under each row, how much of the map shown has that kind of move; below, what leaves too little
+  function showPreferShares() {
+    const r = state.results[state.tab], pool = r && new Set(r.comp.pool);
+    document.querySelectorAll('#prefers .prefer').forEach((row, i) => {
+      const e = state.prefer[i], out = row.querySelector('.out');
+      if (!e.tag || !r) { out.textContent = ''; return; }
+      const n = tagged(usable, e.tag).filter((m) => pool.has(m.id)).length, v = C.tagShare(r.comp.phrases, e.place, e.tag);
+      out.textContent = `${state.tab} で使える動き ${n}個。` + (v == null ? 'この曲に、その強さの所はありません。' : `今の譜面では、踊る所の ${Math.round(v * 100)}%。`) +
+        (v != null && v < 0.1 && (e.amount === 'more' || e.amount === 'most') ? 'ここには入りにくい動きです。近い分類も足してみてください。' : '');
+    });
+    const table = C.preferTable(state.prefer), short = [];
+    for (const [lv, name] of [[0, '静か'], [1, '普通'], [2, '盛り上がり']]) {
+      if (!r || !table[lv]) continue;
+      const n = usable.filter((m) => pool.has(m.id) && C.preferWeight(table[lv], m) > 0).length;
+      if (n < 8 && n < pool.size) short.push(`${name} ${n}個`);
+    }
+    $('#preferNote').textContent = short.length ? `「出さない」が多く、${state.tab} で使える動きが少ない所があります：${short.join('、')}。同じ動きのくり返しや休みが増えます。` : '';
+    $('#preferNote').classList.toggle('warnText', short.length > 0);
+  }
+  $('#tagList').innerHTML = tagGroups().filter(([g]) => g !== 'ダンスの種類').map(([, ts]) => ts.map((t) => {
+    const names = (list) => tagged(list, t).map((x) => x.name).join('、'), poses = names(POSES);
+    return `<p><b>${D.TAGS[t].name}</b>：${names(usable)}${poses ? `／ポーズ：${poses}` : ''}</p>`;
+  }).join('')).join('');
+  const addPrefer = () => { state.prefer.push({ place: 2, tag: '', amount: 'more' }); renderPrefers(); };
+  $('#btnPreferAdd').addEventListener('click', () => { addPrefer(); keepSettings(); });
+  $('#preferOn').addEventListener('change', () => {
+    $('#preferBody').hidden = !$('#preferOn').checked;
+    if ($('#preferOn').checked && !state.prefer.length) addPrefer();
+    schedule();
+  });
+
   document.querySelectorAll('[data-diff]').forEach((c) => c.addEventListener('change', () => { markRows(); schedule(); }));
   function markRows() {
     document.querySelectorAll('[data-row]').forEach((tr) => tr.classList.toggle('off', !tr.querySelector('[data-diff]').checked));
@@ -281,10 +339,12 @@
       diffs[d] = { on: tr.querySelector('[data-diff]').checked };
       tr.querySelectorAll('[data-k]').forEach((el) => { diffs[d][el.dataset.k] = el.value; });
     }
-    return { genre: $('#genre').value, values, diffs, off: [...state.off].sort(), offStyles: [...state.offStyles].sort() };
+    return { genre: $('#genre').value, values, diffs, off: [...state.off].sort(), offStyles: [...state.offStyles].sort(), prefer: state.prefer.map((e) => Object.assign({}, e)) };
   };
   const FIRST = snapshot();
   function applySettings(v) {
+    // before the check box: turning it on with no rows adds an empty one
+    state.prefer = (Array.isArray(v.prefer) ? v.prefer : []).filter(goodPrefer).map((e) => ({ place: e.place, tag: e.tag, amount: e.amount })); renderPrefers();
     if (C.GENRES[v.genre]) { $('#genre').value = v.genre; showGenre(); }
     for (const el of own()) {
       const x = (v.values || {})[el.id];
@@ -306,7 +366,7 @@
     let n = now.genre !== FIRST.genre ? 1 : 0;
     for (const k in FIRST.values) if (now.values[k] !== FIRST.values[k]) n++;
     for (const d in FIRST.diffs) for (const k in FIRST.diffs[d]) if (now.diffs[d][k] !== FIRST.diffs[d][k]) n++;
-    n += now.off.length + now.offStyles.length;
+    n += now.off.length + now.offStyles.length + (now.values.preferOn ? now.prefer.filter((e) => e.tag).length : 0);
     $('#changed').textContent = n || ''; $('#btnReset').disabled = !n;
   }
   let restoring = true;
@@ -520,7 +580,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, prefer: st.prefer, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: state.sections.repeats }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -799,7 +859,7 @@
       li.className = 'note'; li.appendChild(b); warns.appendChild(li);
     }
     renderRuler(r.dance, state.before[state.tab]);
-    renderCounts(r);
+    renderCounts(r); showPreferShares();
     prepareView(r);
     drawStrip(); drawView();
   }
