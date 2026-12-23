@@ -205,7 +205,18 @@ function tempoMisfit(A,bpm){
     const e=A.env.combS.subarray(a,a+L),own=combBest(e,A.fps,bpm).score;let best=own;
     for(let k=-72;k<=88;k++)best=Math.max(best,combBest(e,A.fps,bpm*(1+k*0.0025)).score);
     n++;if(own<0.9*best)bad++}
-  return bad>=2&&bad>=0.2*n?bad/n:0;
+  return bad>=2&&bad>=0.2*n?bad/n:beatSlip(A,bpm);
+}
+// The tempo can stay the same while the beat does not: with half a beat too many (or too few) in the
+// song, one steady tempo is on the off-beat from there on. The share (0..1) of the beats, followed
+// one by one, on the lesser of the two sides of the steady beat; 0 when below SLIP_SHARE. In 26 songs
+// with a steady beat it was 0.04 at most, in the one with such a slip 0.17.
+const SLIP_SHARE=0.1;
+function beatSlip(A,bpm){
+  const p=60/bpm,t0=phaseToSec(A,combBest(A.env.combS,A.fps,bpm).phase,bpm),tr=trackBeats(A,bpm),times=tr?tr.times:[];let on=0,off=0;
+  for(const t of times){const o=Math.abs((((t-t0)/p)%1+1.5)%1-0.5);if(o<0.15)on++;else if(o>0.35)off++}
+  const v=times.length?Math.min(on,off)/times.length:0;
+  return v>=SLIP_SHARE?v:0;
 }
 
 /* ---------- the beats of a song whose tempo changes ---------- */
