@@ -5,9 +5,9 @@
  *
  * All positions are grid units, seen from the player, the body center at (0, 0).
  * The shapes are a drawing aid, not measured: what is known from Quest is which way each kind
- * is dodged (docs/dictionary.md, "壁"). Which side the slanted ones are open to is taken from
- * their names in the format (angle_right: the wall on the right, as 'right') and still to be
- * checked.
+ * is dodged (docs/dictionary.md, "壁") and which side the slanted ones are open to (a recording:
+ * angle_right runs from the upper left to the lower right and leaves the lower left free). The
+ * real walls are bands of a certain width; here they go on to the side of the view.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
