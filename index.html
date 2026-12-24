@@ -393,6 +393,12 @@
       <button id="btnBody">この長さで合わせる</button>
       <span class="hint" id="bodyOut" role="status"></span>
     </div>
+    <h3 class="sub" style="margin-top:16px"><span data-help="reachTest">届くかを試す</span></h3>
+    <div class="row">
+      <button id="btnReach">テスト用譜面を書き出す</button>
+      <button id="btnReachQuest">テスト用譜面を Quest に送る</button>
+    </div>
+    <p class="msg" id="reachNote" role="status" style="margin-top:10px" hidden></p>
     </details>
     <details class="grp">
       <summary>振りの大きさと届く距離</summary>
@@ -484,6 +490,7 @@
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
 <script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
 <script src="src/ogg-encode.js"></script>
+<script src="src/reach-test.js"></script>
 <script src="src/quest-send.js"></script>
 <script src="src/synth-reader.js"></script>
 <script src="src/song-print.js"></script>

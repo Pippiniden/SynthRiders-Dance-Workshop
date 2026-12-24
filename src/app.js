@@ -108,12 +108,13 @@
   const EYE_NOW = () => (+$('#eye').value !== EYE_DEFAULT ? +$('#eye').value : K.EYE_IN_GAME);
   const bodyFit = () => {
     const ok = Object.values(BODY_IDS).every((id) => $('#' + id).value !== '' && $('#' + id).checkValidity());
-    return ok ? K.fitBody(Object.fromEntries(Object.entries(BODY_IDS).map(([k, id]) => [k, +$('#' + id).value])), EYE_NOW()) : null;
+    return ok ? K.fitBody(bodyNow(), EYE_NOW()) : null;
   };
   // what a fit sets: [slider, value]
   const fitValues = (f) => [...Object.entries(f.limits), ...Object.entries(f.adjust)];
   const showBody = () => {
     const f = bodyFit(), out = $('#bodyOut'), b = $('#btnBody'), h = $('#bodyHeight');
+    $('#btnReach').disabled = $('#btnReachQuest').disabled = !f || h.value === '' || !h.checkValidity();
     if (h.value === '' || !h.checkValidity()) { b.disabled = true; out.textContent = `身長は ${K.HEIGHT.range.join('〜')} の範囲。`; return; }
     if (!f) { b.disabled = true; out.textContent = Object.entries(BODY_IDS).map(([k, id]) => [$('#' + id), K.BODY.range[k]]).filter(([el]) => el.value === '' || !el.checkValidity()).map(([el, r]) => `${nameOf(el)}は ${r[0]}〜${r[1]} の範囲`).join('。') + '。'; return; }
     const same = f.eye === +$('#eye').value && $('#shoulderFit').checked && fitValues(f).every(([id, v]) => +$('#' + id).value === v), l = f.limits;
@@ -127,8 +128,33 @@
   };
   const fitShoulder = () => { $('#shoulderFit').checked = true; $('#shoulderFit').dispatchEvent(new Event('change', { bubbles: true })); };
   $('#btnBody').addEventListener('click', () => { const f = bodyFit(); if (!f) return; applyFit(f); fitShoulder(); showBody(); });
+  // ---- the test map for these lengths (src/reach-test.js) ----
+  const bodyNow = () => Object.fromEntries(Object.entries(BODY_IDS).map(([k, id]) => [k, +$('#' + id).value]));
+  const reachSay = (text, kind) => window.DanceUI.message($('#reachNote'), text, kind);
+  async function reachTest() {
+    const T = window.DanceReachTest, height = +$('#bodyHeight').value, body = bodyNow();
+    const cover = await window.CoverArt.toPng(null, T.title(height, body));
+    const built = await T.build(body, { height, eye: EYE_NOW(), opposite: +$('#opposite').value, stretch: +$('#stretch').value, cover, coverBase64: base64(cover) });
+    const by = new Map();
+    for (const s of T.sameSpots(built.plan)) { const k = s.sounds.join('と'); by.set(k, (by.get(k) || []).concat(s.name)); }
+    const same = [...by].map(([k, names]) => `${names.join('・')}の${k}`);
+    built.same = same.length ? `「届く距離」の上限か下限のため、${same.join('、')}は同じ位置です。` : '';
+    return built;
+  }
+  $('#btnReach').addEventListener('click', async () => {
+    const b = $('#btnReach');
+    b.disabled = true; reachSay('テスト用譜面を作成中…', 'busy');
+    try {
+      const built = await reachTest(), name = window.ShareMap.save(built.zip, `${built.title}.synth`);
+      reachSay(`${name} を書き出しました。Quest の SynthRidersUC/CustomSongs に入れると遊べます。${built.same}`, 'ok');
+    } catch (err) { reachSay(`書き出せませんでした：${err.message}`, 'err'); }
+    b.disabled = false; showBody();
+  });
+  $('#btnReachQuest').hidden = !window.QuestSend.supported();
+  if (window.QuestSend.supported()) window.QuestSend.button($('#btnReachQuest'), { ready: () => !$('#btnReach').disabled, build: reachTest, status: (text, p) => setStatus(text, p), note: $('#reachNote') });
   for (const id of ['bodyHeight', ...Object.values(BODY_IDS)]) {
     if (id !== 'bodyHeight') $('#' + id).addEventListener('input', showBody);
+    $('#' + id).addEventListener('input', () => { if ($('#reachNote').dataset.kind !== 'busy') reachSay(''); });    // it was about the numbers before
     $('#' + id).addEventListener('change', (e) => {
       if (quiet) return;
       if (e.target.value === '') { e.target.value = firstOf(id); e.target.dispatchEvent(new Event('input')); }
