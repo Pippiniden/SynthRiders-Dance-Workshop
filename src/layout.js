@@ -92,13 +92,13 @@
     const notes = [];
     if (limits) {
       const side = cm(limits.side), top = cm(limits.top), bottom = -cm(limits.bottom);
-      if (x > side) { x = side; notes.push('真横に届く距離に合わせて、横を狭めました'); }
+      if (x > side) { x = side; notes.push('振りの横幅は「真横」の届く距離までに制限'); }
       // y + dy <= top and -y + dy >= bottom
       const room = (top - bottom) / 2;
-      if (y > room) { y = room; notes.push('真上・真下に届く距離に合わせて、縦を縮めました'); }
+      if (y > room) { y = room; notes.push('振りの縦幅は「真上」「真下」の届く距離までに制限'); }
       const dyMax = top - y, dyMin = bottom + y;
-      if (dy > dyMax) { dy = dyMax; notes.push('真上に届く距離に合わせて、高さを下げました'); }
-      if (dy < dyMin) { dy = dyMin; notes.push('真下に届く距離に合わせて、高さを上げました'); }
+      if (dy > dyMax) { dy = dyMax; notes.push('振りの高さは「真上」の届く距離までに制限'); }
+      if (dy < dyMin) { dy = dyMin; notes.push('振りの高さは「真下」の届く距離までに制限'); }
     }
     // the measured shoulder: its height, and its distance from the center as shoulderOf finds it
     const shoulderY = adjust.shoulder != null ? cm(adjust.shoulder) : null;

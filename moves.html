@@ -5,16 +5,12 @@
 <title>フリエディタ</title>
 <meta name="claude:search" content="Synth Riders 用の短い振り（フリ）を作るエディタ。人形の手の動きを見ながらノーツを置き、直線・弧・円・なぞり書きでレールを引き、壁を形で確かめる。譜面エディタ、ダンスの振り付けツール、rhythm game move editor。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="src/ui.css">
 <style>
-  :root {
-    --bg: #f6f5f2; --panel: #ffffff; --ink: #1f2328; --muted: #62676e; --line: #dedbd4;
-    --accent: #c2410c; --accent-soft: #fde7da; --warn: #b45309; --ok: #2f7d4f;
-    --wall: #8b6fc2; --right: #d14b6b; --left: #2f6fd6; --both: #b98708; --view: #191b22; color-scheme: light;
-  }
-  * { box-sizing: border-box; min-width: 0; }
-  body { margin: 0; font: 14px/1.55 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--ink); background: var(--bg); overflow-x: clip; }
-  header { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); }
-  h1 { margin: 0; font-size: 19px; } h2 { margin: 0 0 8px; font-size: 15px; }
+  :root { --both: #b98708; --view: #191b22; }
+  main * { min-width: 0; }
+  body { font-size: 14px; line-height: 1.55; overflow-x: clip; }
+  h2 { margin: 0 0 8px; font-size: 15px; }
   a { color: var(--accent); font-size: 13px; }
   main { display: grid; gap: 12px; padding: 12px 16px 40px; max-width: 1240px; margin: 0 auto; grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
   .stage, .panel { display: grid; gap: 10px; }
@@ -46,21 +42,21 @@
   #checks button { min-height: 0; padding: 0 4px; border: 0; background: none; color: inherit; text-decoration: underline; font-size: 13px; }
   textarea { width: 100%; min-height: 64px; font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
   summary { cursor: pointer; min-height: 32px; } #clock { font-variant-numeric: tabular-nums; min-width: 5em; white-space: nowrap; color: var(--muted); font-size: 13px; }
-  #status { flex: 1 1 200px; color: var(--muted); font-size: 13px; }
-  .spacer { flex: 1 1 0; } [hidden] { display: none !important; }
+  [hidden] { display: none !important; }
   .settings .row { gap: 4px 14px; }
   @media (max-width: 900px) {
-    main { grid-template-columns: minmax(0, 1fr); padding: 0 0 40px; gap: 8px; } header { padding: 6px 12px; }
+    main { grid-template-columns: minmax(0, 1fr); padding: 0 0 40px; gap: 8px; } #prev, #next { padding: 4px 10px; }
     .stage { gap: 0; } .viewbox { border-radius: 0; } .stage section:not(.viewbox) { border-radius: 0; border-width: 0 0 1px; } .panel { padding: 0 10px; }
     select, input[type=number], input[type=text] { font-size: 16px; }
   }
 </style>
 </head>
 <body>
-<header>
-  <h1>フリエディタ</h1>
-  <span id="links"><a href="index.html">譜面工房</a> ・ <a href="editor.html">譜面エディタ</a> ・ <a href="ideas.html">フリの候補</a></span>
-  <span id="status" role="status">画面を押すと、今の拍にノーツが入ります。</span>
+<header class="top">
+  <h1 class="sr">フリエディタ</h1>
+  <nav class="tools"></nav>
+  <span id="status" role="status"></span>
+  <span class="history" role="group" aria-label="元に戻す・やり直す"></span>
 </header>
 <main>
   <div class="stage">
@@ -70,8 +66,6 @@
         <button id="play" class="primary" style="min-width:84px">再生</button>
         <button id="prev" aria-label="前の拍へ">◀</button><button id="next" aria-label="次の拍へ">▶</button>
         <span id="clock"></span>
-        <span class="spacer"></span>
-        <button id="undo" aria-label="元に戻す" title="元に戻す（Ctrl+Z）">↶</button><button id="redo" aria-label="やり直す" title="やり直す（Ctrl+Y）">↷</button>
       </div>
       <canvas id="tl" style="margin-top:8px" aria-label="拍の並び。右手・左手・両手・壁"></canvas>
     </section>
@@ -104,20 +98,21 @@
     <section><h2>チェック</h2><ul id="checks"></ul>
       <div class="row"><label class="f">届く広さ <select id="diff"><option>Easy</option><option>Normal</option><option>Hard</option></select></label>
         <label class="f"><input type="checkbox" id="guide" checked>次の候補</label><label class="f"><input type="checkbox" id="man" checked>マネキン</label><span class="with-info"><label class="f" data-help="groove"><input type="checkbox" id="groove" checked>ノリ</label></span></div>
-      <p class="hint">緑の点線の中が、手が間に合う範囲です（出ていなければ、どこでも間に合います）。白い点線の丸は次に置きやすい場所で、近くを押すとそこに吸い付きます。</p></section>
+      <p class="hint">緑の点線は、手が間に合う範囲です。白い点線の丸は次の候補で、近くを押すと吸着します。</p></section>
     <section><h2>まとめて変える</h2>
       <div class="row"><button data-op="mirrorTo">反対の手を鏡にする</button><button data-op="canon">1拍遅れでまねる</button><button data-op="reverse">逆回し</button><button data-op="flip">左右を逆に</button><button data-op="clear">全部消す</button></div>
-      <p class="hint">「鏡」と「まねる」は、上で選んでいる手の動きを反対の手に写します。</p></section>
+      <p class="hint">「鏡にする」「まねる」は、選んでいる手の動きを反対の手に写します。</p></section>
     <section><h2>保存と取り出し</h2>
       <div class="row"><input type="text" id="name" aria-label="フリの名前" placeholder="フリの名前"><button id="save" class="primary">保存</button></div>
       <div class="row"><select id="saved" aria-label="保存したフリ"></select><button id="del">消す</button></div>
       <div class="row"><select id="dict" aria-label="辞書の動きから始める"></select></div>
-      <div class="row"><button id="synth">Questで試す .synth</button><button id="copyDict">辞書の形でコピー</button><button id="copyData">データをコピー</button></div>
+      <div class="row"><button id="synth">Quest で試す .synth</button><button id="copyDict">辞書の形でコピー</button><button id="copyData">データをコピー</button></div>
       <details><summary>データを貼り付けて開く</summary><textarea id="paste" aria-label="データ"></textarea><div class="row"><button id="load">開く</button></div></details>
-      <p class="hint">保存先はこのブラウザの中です。別の端末へ移すときは「データをコピー」を使います。</p></section>
+      <p class="hint">保存先はこのブラウザです。別の端末へは「データをコピー」で移します。</p></section>
   </div>
 </main>
 <script src="dictionary/dance-dictionary.js"></script>
+<script src="src/ui.js"></script>
 <script src="src/synth-writer.js"></script>
 <script src="src/layout.js"></script>
 <script src="src/cover-art.js"></script>

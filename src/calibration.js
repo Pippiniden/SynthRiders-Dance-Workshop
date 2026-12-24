@@ -39,26 +39,26 @@
   // yellow note at a time
   const MEASURE = [
     { id: 'shoulderY', kind: REACH, name: '肩の高さ', steps: range(-24, 8), at: (d) => [60, d],
-      ask: '手が肩と同じ高さ（腕が水平）で打てたのは何番目か', unit: '体の中心から上へ（下はマイナス）' },
+      ask: '腕が水平になったのは何番目か', unit: '体の中心からの高さ' },
     { id: 'side', kind: REACH, name: '真横', steps: range(60, 10), at: (d) => [d, 0],
       ask: '何番目まで楽に届いたか', unit: '体の中心から横へ' },
     { id: 'diagUp', kind: REACH, name: '斜め上', steps: range(50, 10), at: (d) => [d * Math.SQRT1_2, d * Math.SQRT1_2],
       ask: '何番目まで楽に届いたか', unit: '体の中心から斜め45°' },
-    { id: 'top', kind: REACH, name: '真上（肩幅で）', steps: range(35, 10), at: (d) => [25, d],
+    { id: 'top', kind: REACH, name: '真上・肩幅', steps: range(35, 10), at: (d) => [25, d],
       ask: '何番目まで楽に届いたか', unit: '体の中心からの高さ' },
     { id: 'diagDown', kind: REACH, name: '斜め下', steps: range(45, 10), at: (d) => [d * Math.SQRT1_2, -d * Math.SQRT1_2],
       ask: '何番目まで楽に届いたか', unit: '体の中心から斜め45°' },
-    { id: 'bottom', kind: REACH, name: '真下（肩幅で）', steps: range(35, 10), at: (d) => [25, -d],
+    { id: 'bottom', kind: REACH, name: '真下・肩幅', steps: range(35, 10), at: (d) => [25, -d],
       ask: '何番目まで楽に届いたか', unit: '体の中心からの低さ' },
   ];
   const EYE_STEPS = range(0, 8);
   const EYE = [
-    { id: 'eye', kind: LADDER, name: '目の高さ（立って）', steps: EYE_STEPS, at: (d) => [0, d],
-      ask: '黄色のノーツが真正面（目の高さ）に来たのは何番目か', unit: '体の中心から上へ' },
-    { id: 'eye2', kind: LADDER, name: '目の高さ（もう一度、立って）', steps: EYE_STEPS, at: (d) => [0, d],
-      ask: '同じく何番目か（1回目と同じなら確か）', unit: '体の中心から上へ' },
-    { id: 'eyeLow', kind: LADDER, name: '目の高さ（膝を曲げて、頭を20cmくらい下げて）', steps: EYE_STEPS, at: (d) => [0, d],
-      ask: '同じく何番目か（下がれば、ノーツの高さは遊び始めに決まって動かない）', unit: '体の中心から上へ' },
+    { id: 'eye', kind: LADDER, name: '目の高さ・1回目', steps: EYE_STEPS, at: (d) => [0, d],
+      ask: '黄色のノーツが目の高さに来たのは何番目か', unit: '体の中心からの高さ' },
+    { id: 'eye2', kind: LADDER, name: '目の高さ・2回目', steps: EYE_STEPS, at: (d) => [0, d],
+      ask: 'もう一度測って何番目か', unit: '体の中心からの高さ' },
+    { id: 'eyeLow', kind: LADDER, name: '目の高さ・膝を曲げて', steps: EYE_STEPS, at: (d) => [0, d],
+      ask: '頭を約20cm下げて何番目か', unit: '体の中心からの高さ' },
   ];
   const MAPS = {
     measure: { id: 'measure', file: 'measure', name: 'Measure - Reach and Shoulder', sections: MEASURE },
@@ -195,11 +195,11 @@
       height: clamp(round5(want.height), SLIDERS.height),
       lift: clamp(Math.round(want.lift), SLIDERS.lift),
     };
-    if (adjust.spread !== round5(want.spread)) notes.push(`振りの大きさは ${Math.round(want.spread)}% になるところを、設定の端（${adjust.spread}%）にしました`);
-    if (adjust.height !== round5(want.height)) notes.push(`縦の大きさは ${Math.round(want.height)}% になるところを、設定の端（${adjust.height}%）にしました`);
-    if (adjust.lift !== Math.round(want.lift)) notes.push(`全体の高さは ${Math.round(want.lift)}cm になるところを、設定の端（${adjust.lift}cm）にしました`);
-    if (guessed.eye) notes.push(`目の高さは測っていないので、肩から ${EYE_ABOVE_SHOULDER}cm 上の ${values.eye}cm にしました`);
-    if (guessed.shoulderY) notes.push(`肩の高さは測っていないので、目から ${EYE_ABOVE_SHOULDER}cm 下の ${values.shoulderY}cm にしました`);
+    if (adjust.spread !== round5(want.spread)) notes.push(`振りの大きさは設定の上限・下限の ${adjust.spread}%。計算では ${Math.round(want.spread)}%`);
+    if (adjust.height !== round5(want.height)) notes.push(`縦の大きさは設定の上限・下限の ${adjust.height}%。計算では ${Math.round(want.height)}%`);
+    if (adjust.lift !== Math.round(want.lift)) notes.push(`全体の高さは設定の上限・下限の ${adjust.lift}cm。計算では ${Math.round(want.lift)}cm`);
+    if (guessed.eye) notes.push(`目の高さは測定なし。肩より ${EYE_ABOVE_SHOULDER}cm 上の ${values.eye}cm を使用`);
+    if (guessed.shoulderY) notes.push(`肩の高さは測定なし。目より ${EYE_ABOVE_SHOULDER}cm 下の ${values.shoulderY}cm を使用`);
     return { limits: lim, adjust, shoulder: L.shoulderOf(lim), eye: values.eye, guessed, notes };
   }
 

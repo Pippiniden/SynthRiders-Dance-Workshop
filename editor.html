@@ -4,30 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Synth Riders ダンス譜面エディタ</title>
+<link rel="stylesheet" href="src/ui.css">
 <style>
   :root {
-    --bg: #f6f5f2; --panel: #ffffff; --ink: #1f2328; --muted: #6a6f76; --line: #dedbd4;
-    --accent: #c2410c; --accent-soft: #fde7da; --warn: #b45309;
-    --wall: #8b6fc2; --right: #d14b6b; --left: #2f6fd6; --both: #d4a017;
     --hit: #e0875a; --circle: #7fb08f; --trace: #9fb7d9; --pose: #c9a2d8; --body: #b9b3a6; --raw: #a3a8b0;
   }
-  * { box-sizing: border-box; }
   html { overflow-y: scroll; }      /* no shift when the page grows a scrollbar */
-  body { margin: 0; font: 14px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--ink); background: var(--bg); }
-  header { position: sticky; top: 0; z-index: 5; padding: 8px 18px; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; background: rgba(246,245,242,.96); border-bottom: 1px solid var(--line); }
-  header #status { flex: 1 1 260px; min-width: 0; }
-  header .files { display: flex; gap: 6px; }
+  body { font-size: 14px; line-height: 1.5; }
+  header .files { display: flex; gap: 6px; align-items: center; }
   body:not(.opened) .needs { display: none; }
-  header h1 { margin: 0; font-size: 19px; }
-  header a { color: var(--accent); font-size: 13px; }
-  main { padding: 6px 18px 30px; display: grid; gap: 12px; }
+  main { padding: 10px 18px 30px; display: grid; gap: 12px; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
   section h2 { margin: 0 0 8px; font-size: 15px; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
-  .hint { color: var(--muted); font-size: 12px; }
-  button { font: inherit; padding: 4px 12px; border-radius: 7px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button:disabled { opacity: .45; cursor: default; }
+  .hint { font-size: 12px; }
+  button { padding: 4px 12px; }
   input[type=number], input[type=text], select { font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   input[type=number] { width: 6.5em; }
   label.f { display: inline-flex; gap: 6px; align-items: center; }
@@ -55,8 +45,18 @@
   #openSec summary h2 { display: inline; margin: 0; }
   #openSec[open] summary { margin-bottom: 8px; }
   .start { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
-  .start > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
-  .start b { display: block; margin-bottom: 4px; }
+  .start > div { display: grid; gap: 6px; align-content: start; justify-items: start; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .start b { font-size: 15px; } .start .hint { font-size: 13px; } .start .btn, .start button { padding: 7px 16px; margin-top: 4px; }
+  /* nothing is open yet: this is the whole page */
+  body:not(.opened) main { max-width: 980px; margin: 4vh auto 0; } body:not(.opened) #openSec summary { display: none; } body:not(.opened) #openWrap { border: 0; background: none; padding: 0; }
+  body.opened #openLead { display: none; } #openLead { text-align: center; margin-bottom: 18px; } #openLead h2 { font-size: 26px; margin: 0 0 6px; line-height: 1.35; } #openLead p { margin: 0; font-size: 13px; }
+  #openSec summary { white-space: nowrap; } #openSec summary .hint { overflow: hidden; text-overflow: ellipsis; }
+  body.dragging main { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: 14px; }
+  /* what to give to other people */
+  .menu { position: relative; } .menu > summary { list-style: none; padding: 4px 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; cursor: pointer; } .menu > summary::-webkit-details-marker { display: none; }
+  .menu > summary:hover, .menu[open] > summary { border-color: var(--accent); }
+  .menu .pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 7; display: grid; gap: 10px; width: min(360px, calc(100vw - 24px)); padding: 14px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.14); }
+  .menu .pop p { margin: 0; } .menu .pop input { width: 100%; margin-top: 2px; }
   .spacer { flex: 1 1 auto; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 4px; }
   .toolbar button { padding: 3px 9px; font-size: 13px; }
@@ -73,31 +73,44 @@
   .seg input { position: absolute; opacity: 0; pointer-events: none; }
   .seg label:has(input:checked) { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .topbox { position: relative; aspect-ratio: 1 / .7; margin-top: 6px; } .topbox[hidden] { display: none; } .topbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; }
   .msgs a { color: var(--accent); cursor: pointer; font-variant-numeric: tabular-nums; }
   .insp input[type=number] { width: 5em; }
+  @media (max-width: 900px) { header .files { flex-wrap: wrap; } main { padding: 8px 8px 30px; } #openLead h2 { font-size: 21px; } .menu { position: static; } .menu .pop { left: 8px; right: 8px; top: calc(100% - 4px); width: auto; } }
   @media (max-width: 1150px) { .work { grid-template-columns: 220px minmax(0, 1fr); } .side { grid-column: 1 / -1; display: grid; grid-template-columns: 320px 1fr; gap: 12px; } }
+  /* a phone: the timeline, then the front view, then the parts */
+  @media (max-width: 720px) { .work, .side { grid-template-columns: minmax(0, 1fr); } .side { order: 1; } .palette { order: 2; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Synth Riders ダンス譜面エディタ</h1>
-  <a href="index.html">← 譜面工房（自動で作る）へ</a>
-  <a href="ideas.html">フリの候補</a> <a href="moves.html">フリエディタ</a>
-  <span id="status" class="hint">ファイルはこのブラウザの中だけで処理され、どこにも送られません。作業は自動でこのブラウザに保存されます。</span>
+<header class="top">
+  <h1 class="sr">譜面エディタ</h1>
+  <nav class="tools"></nav>
+  <span id="status" role="status"></span>
   <span class="files">
+    <span class="history needs" role="group" aria-label="元に戻す・やり直す"></span>
     <span class="with-info needs"><button id="btnSaveWork" data-help="edSave">作業を保存</button></span>
+    <span class="with-info needs"><button id="btnQuest" data-help="quest">Quest に送る</button></span>
+    <details class="menu needs" id="shareMenu"><summary>人に渡す</summary><div class="pop">
+      <p class="hint">曲とジャケットなしの譜面。相手が自分の曲を入れて遊びます。</p>
+      <label class="hint">相手へのメモ<input type="text" id="shareNote" maxlength="200" placeholder="例：CD 版の音源で作成"></label>
+      <div class="row"><span class="with-info"><button id="btnShare" data-help="share">曲なしで書き出す</button></span><button id="btnShareText" hidden>案内文をコピー</button></div>
+      <p class="msg" id="shareOut" role="status" hidden></p>
+    </div></details>
     <button id="btnExport" class="primary needs">.synth を書き出す</button>
   </span>
 </header>
 <main>
-  <section>
+  <section id="openWrap">
+   <div id="openLead"><h2>譜面を自分で直す</h2><p class="hint">ファイルをここにドロップしても開きます</p></div>
    <details id="openSec" open>
-    <summary><h2>開く</h2><span class="hint">自動で作った譜面・既にある譜面・作業ファイル・まっさらから</span></summary>
+    <summary><h2>開く</h2></summary>
     <div class="start">
-      <div><b>自動で作った譜面</b><span class="hint">譜面工房の「エディタで開く」を押すと、ここに入ります。パーツごとのまとまりのまま直せます。</span><div class="row" style="margin-top:6px"><button id="btnResume" disabled>保存してある作業を開く</button></div></div>
-      <div><b>既にある譜面（.synth）・作業ファイル</b><span class="hint">.synth はノーツとレールが1つずつ入ります（どのパーツかは分からないため）。「作業を保存」で作ったファイルは、パーツのまま続きから開きます。</span><div style="margin-top:6px"><input type="file" id="synthFile" accept=".synth,.zip"></div></div>
-      <div><b>まっさらから</b><span class="hint">曲を選ぶと、BPM と拍の位置を曲から測ります。パーツの一覧から入れていきます。</span><div style="margin-top:6px"><input type="file" id="audioFile" accept=".ogg,.mp3,.wav,audio/*"></div></div>
+      <div><b>作業の続き</b><span class="hint">編集中の作業は、このブラウザに自動で保存されます。</span><button id="btnResume" class="primary" hidden>続きを開く</button><span class="hint" id="noResume">保存した作業はありません。<a href="index.html">譜面工房で譜面を作る</a></span></div>
+      <div><b>譜面・作業ファイル</b><span class="hint">.synth はノーツ1つずつ、作業ファイルはパーツごとに編集できます。</span><input type="file" id="synthFile" class="file" accept=".synth,.zip"><label class="btn" for="synthFile">ファイルを選ぶ</label></div>
+      <div><b>新しく作る</b><span class="hint">空の譜面に、パーツを並べて作ります。</span><input type="file" id="audioFile" class="file" accept=".ogg,.mp3,.wav,audio/*"><label class="btn" for="audioFile">曲を選ぶ</label></div>
     </div>
+    <p class="hint" style="margin:10px 0 0">曲はこのブラウザの中だけで処理し、外部には送りません。</p>
    </details>
   </section>
 
@@ -107,20 +120,19 @@
       <label class="f">アーティスト <input type="text" id="artist" style="width:10em"></label>
       <label class="f">譜面作者 <input type="text" id="mapper" style="width:8em"></label>
       <label class="f">BPM <input type="number" id="bpm" min="40" max="300" step="0.01"></label>
-      <label class="f">1拍目の位置（秒） <input type="number" id="offset" min="0" step="0.001"></label>
+      <label class="f">1拍目の位置 <input type="number" id="offset" min="0" step="0.001"> 秒</label>
       <span class="with-info"><button id="btnMeasure" data-help="edMeasure">曲から測る</button></span>
       <span class="with-info"><button id="btnHalf" data-help="edHalf">半拍ずらす</button></span>
-      <span id="timesNote" class="hint" hidden>途中でテンポが変わる曲なので、拍の位置は曲から1拍ずつ測ってあります。ここでは変えられません（譜面工房の「曲とテンポ」で直せます）。</span>
+      <span id="timesNote" class="hint" hidden>テンポが変わる曲のため、拍の位置は譜面工房の「曲とテンポ」で変更します。</span>
     </div>
-    <p class="hint" style="margin:4px 0 0">BPM を変えると、ノーツは拍の上の位置を保ったまま時刻が変わります。1拍目の位置は、目盛りとパーツを入れる位置だけに効きます。目盛りが拍と拍のちょうど間に来ているときは「半拍ずらす」を押します。</p>
   </section>
 
   <section id="editSec" hidden>
     <div class="row" style="margin-bottom:8px">
       <div class="tabs" id="tabs"></div>
       <label class="f">1カウント <select id="countLen"><option value="0.5">半拍</option><option value="1">1拍</option><option value="2">2拍</option></select></label>
-      <label class="f">寄せる幅 <select id="snap"><option value="1">1カウント</option><option value="0.5">半カウント</option><option value="0.25">1/4カウント</option><option value="0">寄せない</option></select></label>
-      <label class="f">ほかの難易度から <select id="copyFrom"><option value="">コピー…</option></select></label>
+      <label class="f">吸着 <select id="snap"><option value="1">1カウント</option><option value="0.5">半カウント</option><option value="0.25">1/4カウント</option><option value="0">なし</option></select></label>
+      <label class="f">置き換え <select id="copyFrom"><option value="">ほかの難易度から…</option></select></label>
     </div>
     <div class="work">
       <div class="palette" id="palette">
@@ -128,32 +140,32 @@
         <label class="f hint"><input type="checkbox" id="insMirror"> 左右逆で入れる</label>
         <label class="f hint"><input type="checkbox" id="insPrep"> ポーズは起点から</label>
         <span class="with-info"><label class="f hint" data-help="edAnswer"><input type="checkbox" id="insAnswer"> 左右をくり返す</label></span>
-        <label class="f hint"><input type="checkbox" id="insFit"> すき間に入るものだけ <span id="gapInfo"></span></label>
+        <label class="f hint"><input type="checkbox" id="insFit"> すき間に入る長さだけ <span id="gapInfo"></span></label>
         <div id="palList"></div>
       </div>
       <div>
         <div class="toolbar">
           <button id="btnPlay" title="Space">再生</button>
+          <span class="with-info"><select id="rate" aria-label="再生の速さ" data-help="rate" data-help-name="再生の速さ"></select></span>
           <span id="clock" class="stats">0:00.0</span>
           <span class="sep"></span>
-          <button id="btnUndo" title="Ctrl+Z">元に戻す</button><button id="btnRedo" title="Ctrl+Y">やり直す</button>
-          <span class="sep"></span>
-          <button data-r="copy" title="Ctrl+C：範囲、なければ選んでいるもの">コピー</button><button data-r="cut" title="Ctrl+X">切り取り</button><button data-r="paste" title="Ctrl+V：再生位置に貼ります">貼り付け</button><button data-r="pasteMirror" title="Ctrl+Shift+V">左右逆で貼り付け</button><button data-r="del" title="Delete：選んでいるもの、なければ範囲">消す</button>
+          <button data-r="copy" title="Ctrl+C">コピー</button><button data-r="cut" title="Ctrl+X">切り取り</button><button data-r="paste" title="Ctrl+V">貼り付け</button><button data-r="pasteMirror" title="Ctrl+Shift+V">左右逆で貼り付け</button><button data-r="del" title="Delete">消す</button>
           <span class="spacer"></span>
           <details class="keys"><summary>キー操作</summary>
             <ul>
-              <li><kbd>Space</kbd> 再生・止める</li>
-              <li><kbd>←</kbd><kbd>→</kbd> 選んでいるものを前後に（なければ再生位置）</li>
-              <li><kbd>Shift</kbd>+矢印 ばらのノーツを上下左右に（<kbd>Alt</kbd> で細かく）</li>
+              <li><kbd>Space</kbd> 再生・停止</li>
+              <li><kbd>←</kbd><kbd>→</kbd> 選んだものか再生位置を前後に</li>
+              <li><kbd>Shift</kbd>+矢印 ノーツを上下左右に、<kbd>Alt</kbd> も押すと細かく</li>
               <li><kbd>M</kbd> 左右逆 ・ <kbd>Delete</kbd> 消す ・ <kbd>Ctrl</kbd>+<kbd>D</kbd> 複製</li>
-              <li><kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> コピー・切り取り・貼り付け（<kbd>Shift</kbd> で左右逆）</li>
-              <li><kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> 元に戻す・やり直す ・ <kbd>Esc</kbd> 選ぶのをやめる</li>
-              <li>ホイールで前後、<kbd>Ctrl</kbd>+ホイールで拡大</li>
-              <li>目盛りの上をドラッグで範囲、ダブルクリックで8カウント</li>
+              <li><kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> コピー・切り取り・貼り付け</li>
+              <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> 左右逆で貼り付け</li>
+              <li><kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> 元に戻す・やり直す ・ <kbd>Esc</kbd> 選択を解除</li>
+              <li>ホイール 前後に移動 ・ <kbd>Ctrl</kbd>+ホイール 拡大</li>
+              <li>目盛りをドラッグ 範囲を選ぶ ・ ダブルクリック 8カウント</li>
             </ul>
           </details>
         </div>
-        <div id="rangeInfo" class="hint rangeinfo">目盛りの上をドラッグすると範囲を選べます（ダブルクリックで8カウント）。</div>
+        <div id="rangeInfo" class="hint rangeinfo">目盛りをドラッグすると範囲を選べます。</div>
         <canvas id="timeline"></canvas>
         <canvas id="overview"></canvas>
         <p class="stats" id="stats"></p>
@@ -162,11 +174,12 @@
       <div class="side">
         <div>
           <canvas id="view" width="640" height="640"></canvas>
+          <div class="topbox" id="topbox" hidden><canvas id="viewTop" aria-label="上から見た譜面"></canvas></div>
           <label class="f hint"><input type="checkbox" id="mannequin" checked> マネキン</label>
           <span class="with-info"><label class="f hint" data-help="groove"><input type="checkbox" id="groove" checked> ノリ</label></span>
-          <div class="hint" style="margin-top:6px">正面の画面を押すと：</div>
-          <div class="seg">
-            <label title="ばらのノーツを選んでドラッグで動かす"><input type="radio" name="tool" value="select" checked>選ぶ・動かす</label><label title="再生位置に右手のノーツを置く"><input type="radio" name="tool" value="R"><span style="color:var(--right)">●</span>右手</label><label title="再生位置に左手のノーツを置く"><input type="radio" name="tool" value="L"><span style="color:var(--left)">●</span>左手</label><label title="再生位置に両手のノーツを置く"><input type="radio" name="tool" value="B"><span style="color:var(--both)">●</span>両手</label>
+          <label class="f hint"><input type="checkbox" id="showTop"> 上から見た画面</label>
+          <div class="seg" style="margin-top:6px">
+            <label title="ノーツを選び、ドラッグで動かす"><input type="radio" name="tool" value="select" checked>選ぶ・動かす</label><label title="再生位置に右手のノーツを置く"><input type="radio" name="tool" value="R"><span style="color:var(--right)">●</span>右手</label><label title="再生位置に左手のノーツを置く"><input type="radio" name="tool" value="L"><span style="color:var(--left)">●</span>左手</label><label title="再生位置に両手のノーツを置く"><input type="radio" name="tool" value="B"><span style="color:var(--both)">●</span>両手</label>
           </div>
           <div class="row" style="margin-top:4px"><label class="f hint"><input type="checkbox" id="placeNext" checked> 置いたら次へ進む</label></div>
           <div class="row" style="margin-top:6px; gap:6px"><select id="wallKind"></select><button id="btnWall">再生位置に壁を置く</button></div>
@@ -177,11 +190,13 @@
   </section>
 </main>
 <script src="dictionary/dance-dictionary.js"></script>
+<script src="src/ui.js"></script>
 <script src="src/synth-writer.js"></script>
 <script src="src/synth-reader.js"></script>
 <script src="src/layout.js"></script>
 <script src="src/audio-analysis.js"></script>
 <script src="src/tempo-map.js"></script>
+<script src="src/slow-play.js"></script>
 <script src="src/cover-art.js"></script>
 <script src="src/mannequin.js"></script>
 <script src="src/wall-view.js"></script>
@@ -190,6 +205,9 @@
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
 <script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
 <script src="src/ogg-encode.js"></script>
+<script src="src/quest-send.js"></script>
+<script src="src/song-print.js"></script>
+<script src="src/share-map.js"></script>
 <script src="src/help.js"></script>
 <script src="src/editor.js"></script>
 </body>

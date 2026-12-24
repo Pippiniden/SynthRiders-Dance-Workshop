@@ -112,6 +112,11 @@
   // does not move the phrases, a part that stays shifted does.
   const LINK_COST = 1.2, LINK_BAR_COST = 0.15;
   const PART_EDGE = 0.5;           // from here on an edge starts a new part of the song
+  // The ends of a part marked by hand (opts.levels with part: true) weigh more than any edges of
+  // the song, so a phrase starts there. Inside, the edges of the song do not count: whole phrases
+  // from its start on, and the bars left over in a link at its end (a link costs a little more per
+  // bar left after it). So two choruses marked by hand are cut the same way.
+  const MARK_EDGE = 20, MARK_LINK_COST = 0.02;
   // One strength per part: changing quiet / normal / loud costs this much where the song goes on
   // (nothing at a clear edge), against how far the phrases are from the strength they get (in
   // widths of the "normal" band). Phrases near a threshold flickered inside a part, and each
@@ -419,7 +424,10 @@
    *   maxHandSpeed (m/s, the fastest a hand may move inside a move),
    *   quietDb (dB: a part is quiet only this far below the loud parts; 0 = rank only),
    *   levels ([{ from, to, level }]: parts of the song set by hand, in music beats from beat 0;
-   *     level -1 rest, 0 quiet, 1 normal, 2 loud. A phrase whose middle is inside takes it),
+   *     level -1 rest, 0 quiet, 1 normal, 2 loud. A phrase whose middle is inside takes it.
+   *     part: true = a whole part of the song: with heads 'auto' phrases start at from and to
+   *     (bar lines). chorus: true (level 2) = a chorus: the chorus hook is made in the first of
+   *     them and opens each of them),
    *   repeats ([{ from, to, of }]: phrases starting inside from..to dance the phrase starting
    *     (from - of) beats earlier, the same way; of = null: never a repeat, not even the
    *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag)),
@@ -554,7 +562,10 @@
       return n ? 10 * Math.log10(pw / n) : null;
     };
     const edges = song.edges || null;
-    const edgeAt = (beat) => (edges && edges[beat / 4]) || 0;
+    const levelSet = (opts.levels || []).filter((e) => e && e.to > e.from && [-1, 0, 1, 2].includes(e.level));
+    const marked = levelSet.filter((e) => e.part), marks = new Set(marked.flatMap((e) => [e.from, e.to]));
+    const markAt = (beat) => marked.find((e) => e.from <= beat && beat < e.to);
+    const edgeAt = (beat) => (marks.has(beat) ? MARK_EDGE : (edges && edges[beat / 4]) || 0);
     const heads = opts.heads === 'off' || (!edges && !(opts.heads >= 1)) ? 'off' : opts.heads >= 1 ? +opts.heads : 'auto';
     // slots: { start, len (music beats), short (a link), part (a new part of the song starts) }
     const slots = heads === 'off' ? plainStarts(start) : heads === 'auto' ? bestStarts() : plainStarts(start + ((heads - 1 - start / 4) % (span / 4) + span / 4) % (span / 4) * 4);
@@ -570,6 +581,8 @@
     // best way to every bar line, from the first one on.
     function bestStarts() {
       const P = span / 4, a = start / 4, z = Math.floor((endBeat + 1) / 4);
+      const worth = (b) => (markAt(b * 4) && !marks.has(b * 4) ? 0 : edgeAt(b * 4));
+      const early = (b, n) => { const m = markAt(b * 4); return m ? MARK_LINK_COST * Math.max(0, m.to / 4 - b - n) : 0; };
       const best = new Array(z + 1).fill(-Infinity), from = new Array(z + 1).fill(null);
       best[a] = 0;
       for (let b = a; b < z; b++) {
@@ -577,7 +590,7 @@
         for (let n = 1; n <= P && b + n <= z; n++) {
           // a link before the first whole phrase or after the last is no break in the dance
           const outer = b === a || b + n === z;
-          const v = best[b] + (b > a ? edgeAt(b * 4) : 0) - (n < P ? (outer ? 0.1 : LINK_COST) + LINK_BAR_COST * n : 0);
+          const v = best[b] + (b > a ? worth(b) : 0) - (n < P ? (outer ? 0.1 : LINK_COST) + LINK_BAR_COST * n + early(b, n) : 0);
           if (v > best[b + n] + 1e-9) { best[b + n] = v; from[b + n] = b; }
         }
       }
@@ -654,11 +667,13 @@
     }
     // levels set by hand: they win over everything above (the last one set first)
     let levelEdits = 0;
-    const levelSet = (opts.levels || []).filter((e) => e && e.to > e.from && [-1, 0, 1, 2].includes(e.level));
     for (const sl of slots) {
       const mid = sl.start + sl.len / 2, e = levelSet.slice().reverse().find((x) => x.from <= mid && mid < x.to);
       if (e) { sl.auto = sl.level; sl.level = e.level; levelEdits++; }
+      // the chorus marked by hand it is in (a phrase set louder or quieter by itself stays part of it)
+      sl.chorus = levelSet.find((x) => x.chorus && x.from <= mid && mid < x.to) || null;
     }
+    const anyChorus = slots.some((sl) => sl.chorus && sl.level === 2);
     // repeats set by hand: the one covering a phrase's start
     const repeatSet = (opts.repeats || []).filter((e) => e && e.to > e.from);
     const repeatAt = (s) => repeatSet.slice().reverse().find((x) => x.from <= s && s < x.to) || null;
@@ -1597,10 +1612,13 @@
         if (rep) ph.repeatSet = rep.of == null ? 'none' : 'copy';
         const next = slots[i + 1];
         const before = phrases[phrases.length - 1];
-        if (src && src.kind !== 'rest' && src.beats === units && (rep || (sameStops(src) && sameWants(src.level, slot.level)))) {
+        // a chorus marked by hand starts; the hook belongs to the marked ones, if there are any
+        const opens = !!slot.chorus && slot.level === 2 && (!was || was.chorus !== slot.chorus);
+        const hooky = !slot.short && slot.level === 2 && (!anyChorus || !!slot.chorus);
+        if (src && !(opens && hook && !rep && !slot.short && sameStops(hook)) && src.kind !== 'rest' && src.beats === units && (rep || (sameStops(src) && sameWants(src.level, slot.level)))) {
           // the same part of the song comes again: dance it the same way
           ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.full || src.steps; ph.wall = src.wall;
-        } else if (hook && sameStops(hook) && !slot.short && slot.level === 2 && !(before && before.level === 2) && !(rep && rep.of == null)) {
+        } else if (hook && sameStops(hook) && !slot.short && slot.level === 2 && (opens || !(before && before.level === 2)) && !(rep && rep.of == null)) {
           // a loud part starts: open with the chorus hook (the first loud phrase)
           ph.kind = 'copy'; ph.copyOf = hook.start; ph.steps = hook.full || hook.steps; ph.wall = hook.wall; ph.hook = true;
           stats.hooks++;
@@ -1621,13 +1639,13 @@
           else if (next && next.level === slot.level) role.kime = KIME_OPEN * KIME_CHANCE[slot.level];
           // the build-up before a loud part; the chorus hook
           if (slot.level < 2 && next && next.level === 2 && rng() < BUILD_CHANCE) role.build = true;
-          if (!hook && slot.level === 2) { role.hook = true; role.kime = 1; }
+          if (!hook && slot.level === 2 && (!anyChorus || slot.chorus)) { role.hook = true; role.kime = 1; }
           // a link: moves only (or the build-up), no set at its end
           if (slot.short) { role.len = units; role.kime = 0; role.hook = false; }
           if (rhythm) { role.rhythm = rhythm; ph.rhythm = rhythm; }
           role.accents = ph.accents;
           role.still = still;
-          canStep = danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
+          canStep = !(opens && !hook) && danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
           const combo = started && !slot.short && ph.pairOf == null && !role.build && !role.hook && !still ? pickCombo(slot.level, at0, prev, tail, rhythm, ph.accents) : null;
           if (combo) {
             prefix = combo.steps; ph.combo = combo.id; ph.comboName = combo.name;
@@ -1637,8 +1655,10 @@
           ph.steps = built.steps;
           if (built.build) ph.build = true;
           if (built.stepped || built.steps.some((st) => st.body || st.lean)) ph.wall = true;
-          if (!hook && !slot.short && slot.level === 2 && !ph.wall && !still) hook = ph;
+          if (!hook && hooky && !ph.wall && !still) hook = ph;
         }
+        // the first marked chorus dances an earlier part again: that is its hook then
+        if (!hook && opens && hooky && ph.kind === 'copy' && !ph.wall && !still) hook = ph;
         // silence inside the phrase: those steps become rests (a copy keeps the full steps of
         // its source for the next copy)
         const sc = silenceCut(ph.steps, at0);
@@ -2035,10 +2055,10 @@
           if (!check(prv, tl, next.st, e, next.at).ok) why = '次の動きとつながらない';
         }
         const m = D.moveIndex[seq[0].move];
-        options.push({ steps: seq, name: m.name + (seq.length > 1 ? '（左右で）' : seq[0].mirror ? '（左右逆）' : ''), group: m.group, set: m.set || '', ok: !why, why });
+        options.push({ steps: seq, name: m.name + (seq.length > 1 ? '・左右で' : seq[0].mirror ? '・左右逆' : ''), group: m.group, set: m.set || '', ok: !why, why });
       }
       options.sort((a, b) => (b.ok - a.ok) || a.name.localeCompare(b.name, 'ja'));
-      return { length: len, current: stepName(cur) + (cur.mirror ? '（左右逆）' : ''), options };
+      return { length: len, current: stepName(cur) + (cur.mirror ? '・左右逆' : ''), options };
     }
     // put `seq` in place of step si of phrase pi. all: also in the repeats of that part of the
     // song (they share the steps); otherwise only here.
@@ -2057,10 +2077,10 @@
   }
 
   function stepName(st) {
-    const lean = st.lean ? `（体を${st.lean === 'right' ? '右' : '左'}へ・壁）` : '';
+    const lean = st.lean ? `・体を${st.lean === 'right' ? '右' : '左'}へ` : '';
     if (st.move) return D.moveIndex[st.move].name + lean;
     if (st.body) return D.bodyIndex[st.body].name;
-    return D.poseIndex[st.pose].name + (st.prep ? '（起点から）' : '') + lean;
+    return D.poseIndex[st.pose].name + (st.prep ? '・起点から' : '') + lean;
   }
 
   return { compose, PREFER, preferTable, preferWeight, tagShare, GENRES, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };

@@ -40,7 +40,7 @@
   // ideas not in the dictionary yet: poses (DanceDictionary.poseIndex only), moves, combinations
   const poses = [
     { id: 'ears', name: '両手を頭の横', level: 1, R: [0.5, 0.65], L: 'mirror', prep: { R: [0.2, 0], L: 'mirror' },
-      desc: 'ひじを曲げて、両手を頭の左右に構える。動画では10本に1割ほど出てくるのに、今の譜面にはほとんど無い形。ダガーと手の位置が約15cmしか違わないので、採用しても1つだけの決めには使わず、コンビの中で使う' },
+      desc: '肘を曲げて、両手を頭の左右に構える。コンビネーションの中だけで使う。' },
   ];
   const moves = [];
   // round 3 and 4: in the dictionary already. was: the id it was decided under on the page
@@ -48,22 +48,22 @@
   const ROUND3 = ['ppph_twice', 'circles_turn', 'punch_rush', 'arc_drop', 'cross_burst', 'round_rise', 'lift_drop'];
   const combos = [
     { id: 'idea_c_ears_v_t', fresh: true, name: '頭の横から V、T', level: 1, energy: 'high',
-      desc: '頭の横（1拍）→大きなV（1拍）→T で止める（2拍）。もう一度くり返して、最後は下に開いて止める。動画で多い「頭の横→V→T」のつながり',
+      desc: '頭の横、大きなV と1拍ずつ動き、T で2拍止める。2回目は下に開いて止める。',
       steps: [{ pose: 'ears', beats: 1 }, { pose: 'high_v', beats: 1 }, { pose: 't', beats: 2 }, { pose: 'ears', beats: 1 }, { pose: 'high_v', beats: 1 }, { pose: 'low_v', beats: 2 }] },
     { id: 'idea_c_up_guard', fresh: true, name: '真上から交差、構えて V', level: 1, energy: 'mid',
-      desc: '真上→頭の横→胸で交差→横に開く、を1拍ずつ。そのあと肩の横で構えて（2拍）、大きなV で止める（2拍）',
+      desc: '真上、頭の横、胸で交差、横に開く、を1拍ずつ。肩の横で2拍構え、大きなV で2拍止める。',
       steps: [{ pose: 'touchdown', beats: 1 }, { pose: 'ears', beats: 1 }, { move: 'cross_open' }, { pose: 'broken_t', beats: 2 }, { pose: 'high_v', beats: 2 }] },
     { id: 'idea_c_flap_v', fresh: true, name: 'はばたいて、V で止める', level: 1, energy: 'high',
-      desc: '頭の横と T を1拍ずつ2回くり返し、大きなV（2拍）→肩の横で構える（2拍）。前半は細かく、後半はゆっくり',
+      desc: '頭の横と T を1拍ずつ2回くり返す。大きなV で2拍、肩の横で2拍止める。',
       steps: [{ move: 'jd_elbow_flap' }, { pose: 'high_v', beats: 2 }, { pose: 'broken_t', beats: 2 }] },
     { id: 'idea_c_kazasu_v', fresh: true, name: 'かざして、V、T', level: 2, energy: 'mid',
-      desc: '右手、左手の順に、反対側の腰から頭の横へなぞり上げる（2拍ずつ）。両手が頭の横にそろったら、大きなV（2拍）→T（2拍）とゆっくり開く',
+      desc: '右手、左手の順に、反対側の腰から頭の横へ2拍ずつなぞり上げる。大きなV、T と2拍ずつゆっくり開く。',
       steps: [{ move: 'kazasu' }, { pose: 'high_v', beats: 2 }, { pose: 't', beats: 2 }] },
     { id: 'idea_c_cross_up', fresh: true, name: '胸で重ねて、上へ開く', level: 1, energy: 'mid',
-      desc: '右、左と横に開いて（1拍ずつ）、胸で重ねて止める（2拍）。頭の横（1拍）→真上（1拍）→大きなV で止める（2拍）',
+      desc: '右、左と1拍ずつ横に開き、胸で重ねて2拍止める。頭の横、真上と1拍ずつ動き、大きなV で2拍止める。',
       steps: [{ move: 'open_join' }, { pose: 'ears', beats: 1 }, { pose: 'touchdown', beats: 1 }, { pose: 'high_v', beats: 2 }] },
     { id: 'idea_c_three_lines', fresh: true, name: '線を3つつなぐ', level: 2, energy: 'mid',
-      desc: '右手、左手の順に頭の横から下へ落とす短い線（1拍ずつ）。1拍待って、両手で下から斜め上へ大きく広げる長い線（3拍）。なぞる線を続けて、最後の線が一番長い',
+      desc: '右手、左手の順に、頭の横から下へ1拍ずつ落とす。1拍待ち、両手で下から斜め上へ3拍かけて大きく広げる。',
       steps: [{ move: 'jd_drop_turns' }, { move: 'rising_wave' }] },
     ...D.combos.filter((c) => ROUND4[c.id]).map((c) => Object.assign({}, c, { id: ROUND4[c.id] })),
     ...D.combos.filter((c) => ROUND3.includes(c.id)),
@@ -75,8 +75,8 @@
   const moveItem = (id) => { const x = D.moveIndex[id]; return { id: `reach_${id}`, name: x.name, desc: x.desc, before: true, steps: [{ move: id }] }; };
   const review = [
     { id: 'reach', title: '腕の範囲を見直したもの', items: [...['k', 'l', 'bow', 'punch', 'touchdown'].map((id) => poseItem(id, true)), ...['side_down', 'pendulum', 'throw_diag', 'point_opposite'].map(moveItem)] },
-    { id: 'pose', title: '動画を参考にしたポーズ（採用済み）', items: ['diag_bow', 'side_pair', 'up_pair', 'over_front', 'elbow_up'].map((id) => Object.assign(poseItem(id), { id: `idea_${id}` })) },
-    { id: 'done', title: '動画を参考にした動き（採用済み）', items: ['stack_slash', 'slash_up_down', 'prayer_up', 'scoop_over', 'claw_pull', 'elbow_fan'].map((id) => Object.assign(moveItem(id), { id: `idea_${id}`, before: false, answer: ['stack_slash', 'prayer_up', 'claw_pull'].includes(id) ? false : undefined })) },
+    { id: 'pose', title: '採用済みのポーズ', items: ['diag_bow', 'side_pair', 'up_pair', 'over_front', 'elbow_up'].map((id) => Object.assign(poseItem(id), { id: `idea_${id}` })) },
+    { id: 'done', title: '採用済みの動き', items: ['stack_slash', 'slash_up_down', 'prayer_up', 'scoop_over', 'claw_pull', 'elbow_fan'].map((id) => Object.assign(moveItem(id), { id: `idea_${id}`, before: false, answer: ['stack_slash', 'prayer_up', 'claw_pull'].includes(id) ? false : undefined })) },
   ];
 
   for (const x of moves) { x.set = 'idea'; x.source = 'parapara'; x.quality = []; D.moveIndex[x.id] = x; }

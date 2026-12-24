@@ -4,36 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Synth Riders ダンス譜面工房</title>
+<link rel="stylesheet" href="src/ui.css">
 <style>
-  :root {
-    --bg: #f6f5f2; --panel: #ffffff; --ink: #1f2328; --muted: #6a6f76; --line: #dedbd4;
-    --accent: #c2410c; --accent-soft: #fde7da; --ok: #2f7d4f; --warn: #b45309;
-    --quiet: #9fb7d9; --normal: #7fb08f; --loud: #e0875a; --rest: #e5e2db; --wall: #8b6fc2; --copy: #d8a54a;
-    --right: #d14b6b; --left: #2f6fd6; --both: #d4a017;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-padding-top: 110px; }
-  body { margin: 0; font: 15px/1.6 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--ink); background: var(--bg); }
-  a { color: var(--accent); }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* the bar at the top: what is loaded, the state of the map, the main actions */
-  header.top { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; min-height: 56px; padding: 7px 18px; background: rgba(246,245,242,.97); border-bottom: 1px solid var(--line); }
-  header.top h1 { margin: 0; font-size: 18px; }
-  header.top nav { display: flex; gap: 12px; font-size: 13px; }
-  #status { flex: 1 1 180px; min-width: 0; }
+  :root { --quiet: #9fb7d9; --normal: #7fb08f; --loud: #e0875a; --rest: #e5e2db; --copy: #d8a54a; }
+  html { scroll-padding-top: calc(var(--head) + 54px); }
   header.top .bar { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 0; background: none; }
   /* before a song is chosen */
   #start { max-width: 720px; margin: 7vh auto 40px; padding: 0 20px; text-align: center; }
   #start h2 { font-size: 26px; line-height: 1.35; margin: 0 0 6px; }
-  .drop { display: grid; gap: 6px; place-items: center; margin: 22px 0; padding: 44px 20px; border: 2px dashed #c9c3b7; border-radius: 14px; background: var(--panel); cursor: pointer; }
-  .drop:hover, body.dragging .drop { border-color: var(--accent); background: #fff8f3; }
-  .drop b { padding: 10px 26px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 16px; }
-  .file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .drop { margin: 22px 0 12px; }
+  body.loading .drop { pointer-events: none; opacity: .45; }
+  #startMsg { text-align: left; } #startBar { margin-top: 6px; }
+  .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0; text-align: left; }
+  .ways a { display: grid; gap: 2px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); text-decoration: none; }
+  .ways a:hover { border-color: var(--accent); } .ways b { color: var(--accent); }
   /* the workbench: the map on the left stays in view, the work on the right */
   .bench { display: grid; grid-template-columns: minmax(300px, 490px) minmax(0, 1fr); gap: 16px; align-items: start; max-width: 1360px; margin: 0 auto; padding: 12px 18px 40px; }
-  .stage { position: sticky; top: 69px; display: grid; gap: 8px; }
+  .stage { position: sticky; top: calc(var(--head) + 13px); display: grid; gap: 8px; }
   .side { display: grid; gap: 10px; }
-  .panes { position: sticky; top: 57px; z-index: 4; display: flex; gap: 4px; padding: 6px 0 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .panes { position: sticky; top: var(--head); z-index: 4; display: flex; gap: 4px; padding: 6px 0 0; background: var(--bg); border-bottom: 1px solid var(--line); }
   .panes button { border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; padding: 7px 16px; color: var(--muted); }
   .panes button:hover { color: var(--accent); }
   .panes button.on { background: var(--panel); border-color: var(--line); color: var(--accent); font-weight: 600; margin-bottom: -1px; }
@@ -46,33 +35,57 @@
   .player { display: flex; gap: 6px; align-items: center; }
   .player button { min-height: 40px; padding: 4px 11px; white-space: nowrap; }
   .player #btnPlay { min-width: 76px; }
+  .player .info { min-height: 0; padding: 0; } .player select { min-height: 40px; padding: 4px 2px; } select.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .player svg { display: block; width: 18px; height: 18px; fill: currentColor; }
   .toggle[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
   #clock { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* the front view, the one from above, or both */
+  .looks { display: flex; align-items: stretch; } .looks #view { flex: 1 1 0; min-width: 0; }
+  .topbox { position: relative; flex: 1 1 0; min-width: 0; } .topbox canvas { position: absolute; inset: 0; height: 100%; border-radius: 0; }
+  [data-look=front] .topbox, [data-look=top] #view { display: none; }
+  [data-look=top] .topbox { aspect-ratio: 1 / .86; max-width: max(300px, calc((100vh - 338px) / .86)); margin: 0 auto; }
+  [data-look=both] .topbox { flex-grow: .8; border-left: 1px solid #3a3e4a; }
+  .lookpick { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; }
+  .seg { display: flex; border: 1px solid #4a4f5c; border-radius: 7px; overflow: hidden; background: rgba(25,27,34,.8); }
+  .seg label { padding: 3px 9px; font-size: 12px; color: #cfd3dd; cursor: pointer; user-select: none; } .seg label + label { border-left: 1px solid #4a4f5c; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label:has(input:checked) { background: #dfe4f2; color: #191b22; font-weight: 600; }
+  .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .bench.wide { grid-template-columns: minmax(300px, 720px) minmax(0, 1fr); }
+  #strip.marking { cursor: col-resize; }
+  .mark { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; } .mark:first-child { margin-top: 8px; }
+  .mark button { padding: 2px 9px; } .mark .end { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
   .keys { font-size: 12px; color: var(--muted); margin: 0; } kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; background: #fff; }
-  [hidden] { display: none !important; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }   /* wide tables scroll inside, not the page */
   section h2 { margin: 0 0 10px; font-size: 16px; }
   section h2 .n { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; margin-right: 6px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
-  .hint { color: var(--muted); font-size: 13px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 22px; align-items: start; }
   .field { display: grid; gap: 2px; font-size: 14px; }
   .field .top { display: flex; align-items: center; }
   .field output { margin-left: auto; padding-left: 8px; text-align: right; font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   input[type=number], input[type=text] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
-  button { font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button:disabled { opacity: .45; cursor: default; }
+  /* the first value of a setting, and the way back to it: a mark under a slider, an arrow beside a
+     select or a text box, a word on a check box */
+  .range { position: relative; padding-bottom: 19px; --x: calc(8px + var(--at, 0) * (100% - 16px)); }
+  .range input { display: block; margin: 2px 0; }
+  .range::after { content: ""; position: absolute; left: calc(var(--x) - 4px); bottom: 15px; border: 4px solid transparent; border-top: 0; border-bottom: 5px solid #a9a49a; }
+  .range .home { position: absolute; bottom: 0; left: var(--x); transform: translateX(calc(var(--at, 0) * -100%)); min-height: 0; padding: 0 2px; border: 0; background: none; color: var(--muted); font-size: 11px; line-height: 15px; white-space: nowrap; }
+  .field.moved .range::after { border-bottom-color: var(--accent); }
+  .field.moved .range .home { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; } .range .home::before { content: ""; position: absolute; inset: -6px -4px -3px; }
+  .back { min-height: 0; padding: 0 6px; margin-left: 5px; border-radius: 5px; border-color: var(--accent); font-size: 14px; line-height: 20px; color: var(--accent); }
+  select.moved, input.moved { border-color: var(--accent) !important; }
+  .chip.moved { border-color: var(--accent); } .chip.moved::after { content: "初期値は" attr(data-first); font-size: 11px; font-weight: 400; color: var(--accent); }
+  .chip.mode.moved::after { color: inherit; }
+  .firsts { display: inline-flex; align-items: center; gap: 5px; } .firsts::before { content: ""; border: 5px solid transparent; border-top: 0; border-bottom: 6px solid #a9a49a; }
+  .reset { min-height: 0; padding: 1px 10px; font-size: 12px; line-height: 20px; font-weight: 400; } .reset:enabled { color: var(--accent); border-color: var(--accent); }
   .chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; cursor: pointer; user-select: none; }
   .chip input { accent-color: var(--accent); }
   .chip.mode { padding: 6px 14px; font-weight: 600; }
   .chip.mode:has(input:checked) { border-color: var(--accent); background: var(--accent); color: var(--bg); }
   .chip.mode:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   .field.auto { opacity: .6; }
-  .bar { height: 6px; background: var(--rest); border-radius: 3px; overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
   .tabs button { padding: 3px 2px; line-height: 1.25; font-size: 14px; } .tabs small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
   .tabs button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -82,12 +95,15 @@
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   /* the empty top of the square view is cut off */
   #view { aspect-ratio: 1 / 1; max-width: max(300px, calc((100vh - 338px) / .86)); margin: -14% auto 0; border-radius: 0; }
+  .outs { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; margin-top: 8px; }
+  .out { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+  .out h3 { margin: 0; font-size: 15px; } .out p { margin: 0; } .out .field { margin: 0; }
   #coverImg { width: 96px; height: 96px; border-radius: 6px; background: var(--rest); object-fit: cover; }
   #resultSec .table { max-height: max(300px, calc(100vh - 262px)); }
   .table { overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { position: sticky; top: 0; background: #faf9f6; font-weight: 600; }
+  th { position: sticky; top: 0; background: #faf9f6; font-weight: 600; white-space: nowrap; }
   tr.now td { background: var(--accent-soft); }
   td.t { font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; color: var(--accent); }
   .tag { white-space: nowrap; display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; color: #fff; }
@@ -108,15 +124,15 @@
   .swap .opts button:hover { border-color: var(--accent); }
   .msgs { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
   #warns { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
-  #warns li { padding: 4px 10px; border-radius: 6px; background: #eef6f0; color: var(--ok); }
-  #warns li.warn { background: #fdf3e4; color: var(--warn); } #warns li.note { background: #f3f1ec; color: var(--ink); }
+  #warns li { padding: 4px 10px; border-radius: 6px; background: var(--ok-soft); color: var(--ok); }
+  #warns li.warn { background: var(--warn-soft); color: var(--warn); } #warns li.note { background: var(--note-soft); color: var(--ink); }
   #warns button { padding: 1px 10px; font-size: 13px; margin-left: 6px; }
   .msgs li.warn, .warnText { color: var(--warn); }
   .stats { font-size: 13px; color: var(--muted); }
   .ruler { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
   .ruler th, .ruler td { text-align: left; vertical-align: top; padding: 5px 10px 5px 0; border-top: 1px solid var(--line); }
   .ruler thead th { position: static; background: none; border-top: 0; color: var(--muted); font-weight: 500; font-size: 12px; }
-  .ruler tbody th { font-weight: 600; position: static; background: none; }
+  .ruler tbody th { font-weight: 600; position: static; background: none; white-space: normal; width: 46%; }
   .ruler tbody th small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
   .ruler td { font-variant-numeric: tabular-nums; } .ruler td.before { color: var(--muted); }
   h3.sub { margin: 14px 0 6px; font-size: 14px; }
@@ -138,29 +154,33 @@
   details.grp { border-top: 1px solid var(--line); padding: 8px 0 4px; }
   details.grp:first-of-type { border-top: 0; }
   details.grp > summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  details.grp > summary > .badge { margin-left: 8px; } details.grp > summary > .reset { float: right; }
   details.grp:not([open]) > summary { margin-bottom: 0; }
   details.help { margin: 4px 0 6px; }
   details.help > summary { cursor: pointer; color: var(--muted); font-size: 12px; width: max-content; }
   details.help > summary:hover { color: var(--accent); }
   details.help p { margin: 4px 0; }
   .prefer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-  .prefer select { min-width: 0; } .prefer .out { flex: 1 0 100%; }
+  .prefer select { min-width: 0; } .prefer .out { flex: 1 0 100%; padding: 0; border: 0; }
   .diff-keys { display: none; }
   .diffs [data-auto] { display: block; font-size: 11px; min-height: 1.4em; }
-  @media (hover: none) { .drop .mouse { display: none; } }
   @media (max-width: 900px) {
     html { scroll-padding: 0 0 84px; }
-    header.top { position: relative; padding: 7px 10px; } header.top nav { margin-left: auto; }
-    header.top #status { flex-basis: 100%; } #status:empty { display: none; }
+    .ways { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     #actions { width: 100%; flex-wrap: nowrap; } #actions > * { flex: 1 1 auto; justify-content: center; padding: 6px 6px; font-size: 13px; min-height: 40px; white-space: nowrap; border-radius: 7px; }
+    #topQuest { display: none; }
+    [data-look=both] .looks { flex-direction: column; } [data-look=both] #view { flex: none; } [data-look=both] .topbox { flex: none; aspect-ratio: 1 / .62; border-left: 0; border-top: 1px solid #3a3e4a; }
     #start { margin-top: 3vh; } #start h2 { font-size: 22px; }
-    .bench { grid-template-columns: minmax(0, 1fr); padding: 8px 10px 90px; gap: 10px; }
-    .stage { position: static; } #view { max-width: 100%; } .keys, #clockEnd { display: none; }
+    :root { --thumb: calc(74px + env(safe-area-inset-bottom)); }   /* above the player */
+    .bench { grid-template-columns: minmax(0, 1fr); padding: 8px 10px 130px; gap: 10px; }
+    .bench.wide { grid-template-columns: minmax(0, 1fr); } .mark button { min-height: 36px; min-width: 36px; }
+    .stage { position: static; } #view, [data-look=top] .topbox { max-width: 100%; } .keys, #clockEnd { display: none; }
     .side section { padding: 12px; } .panes { top: 0; overflow-x: auto; } .panes button { flex: 1 0 auto; padding: 9px 10px; }
     #resultSec .table { max-height: 60vh; }
     /* the player stays at the thumb */
     .player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; padding: 8px 10px max(8px, env(safe-area-inset-bottom)); background: rgba(255,255,255,.97); border-top: 1px solid var(--line); }
-    .player { gap: 5px; } .player button { min-height: 44px; padding: 4px 8px; } .player #btnPlay { min-width: 66px; }
+    .player { gap: 5px; } .player button { min-height: 44px; padding: 4px 8px; } .player #btnPlay { min-width: 60px; }
+    .player { gap: 4px; } .player button { padding: 4px 7px; } .player .info, #clickState { display: none; }   /* the button's color tells on from off */
     /* one block per difficulty in place of a wide table */
     .diff-keys { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--muted); }
     .diffs { overflow: visible; border: 0; } .diffs thead { display: none; }
@@ -174,12 +194,14 @@
 </head>
 <body>
 <header class="top">
-  <h1>ダンス譜面工房</h1>
-  <nav><a href="ideas.html">フリの候補</a><a href="moves.html">フリエディタ</a><a href="editor.html">譜面エディタ</a></nav>
-  <span id="status" class="hint" role="status"></span>
+  <h1 class="sr">ダンス譜面工房</h1>
+  <nav class="tools"></nav>
+  <span id="status" role="status"></span>
   <span class="row" id="actions" style="gap:6px" hidden>
-    <label class="chip" tabindex="0" id="btnFile">曲を変える</label>
+    <span class="history" role="group" aria-label="元に戻す・やり直す"></span>
+    <button id="btnFile">曲を変える</button>
     <button id="btnEditor">エディタで開く</button>
+    <button id="topQuest">Quest に送る</button>
     <button id="topExport" class="primary">.synth を書き出す</button>
   </span>
   <div class="bar"><i id="prog"></i></div>
@@ -187,25 +209,33 @@
 <input type="file" id="file" class="file" accept=".ogg,.mp3,.wav,audio/*" aria-label="曲のファイル">
 
 <main id="start">
-  <h2>手持ちの曲から、踊る譜面を作る</h2>
-  <p class="hint">パラパラやチアの動きを組み合わせて、Synth Riders の譜面（.synth）を作ります。</p>
-  <label class="drop" for="file"><b>曲を選ぶ</b><span class="mouse">ここに曲のファイルを落としても始められます</span><span class="hint">OGG・MP3・WAV など。OGG 以外は、書き出すときに OGG に変換します</span></label>
-  <p class="hint">曲を選ぶと、テンポを測って5つの難易度の譜面ができます。聴いて確かめ、気になる所だけ直して書き出します。<br>ファイルはこのブラウザの中だけで処理され、どこにも送られません。</p>
+  <h2>手持ちの曲からダンス譜面を作る</h2>
+  <p class="hint">パラパラやチアの動きで踊る Synth Riders の譜面を、5つの難易度で作ります。</p>
+  <label class="drop" for="file"><b>曲を選ぶ</b><span class="mouse">ここにドロップしても開きます</span><span class="hint">OGG・MP3・WAV</span></label>
+  <p class="msg" id="startMsg" role="status" hidden></p>
+  <div class="bar" id="startBar" hidden><i></i></div>
+  <div class="ways">
+    <a href="merge.html"><b>もらった譜面で遊ぶ</b><span class="hint">曲なしの譜面に、手持ちの曲を入れます</span></a>
+    <a href="editor.html"><b>譜面を自分で直す</b><span class="hint">作業の続きや、手元の .synth を開きます</span></a>
+  </div>
+  <p class="hint">曲はこのブラウザの中だけで処理し、外部には送りません。</p>
 </main>
 
 <main id="bench" class="bench" hidden>
   <div class="stage">
     <div class="tabs" id="tabs"></div>
-    <div class="viewbox">
-      <canvas id="view" width="640" height="640" aria-label="正面から見た譜面"></canvas>
+    <div class="viewbox" id="viewbox" data-look="front">
+      <div class="looks"><canvas id="view" width="640" height="640" aria-label="正面から見た譜面"></canvas><div class="topbox"><canvas id="viewTop" aria-label="上から見た譜面"></canvas></div></div>
+      <div class="lookpick"><span class="seg"><label><input type="radio" name="look" value="front" checked>正面</label><label><input type="radio" name="look" value="top">上から</label><label><input type="radio" name="look" value="both">両方</label></span><span class="with-info"><span data-help="look" data-help-name="見る向き"></span></span></div>
       <div class="viewkey"><span><span style="color:var(--right)">●</span> 右手</span><span><span style="color:#6aa5ff">●</span> 左手</span><span><span style="color:var(--both)">●</span> 両手</span><span class="opts"><span class="with-info"><label data-help="mannequin"><input type="checkbox" id="mannequin" checked>マネキン</label></span><span class="with-info"><label data-help="groove"><input type="checkbox" id="groove" checked>ノリ</label></span></span></div>
     </div>
     <div class="player">
       <button id="btnPlay" class="primary" title="Space">再生</button>
-      <button id="btnClickP" class="toggle" aria-pressed="false" title="C：拍に合わせてクリック音を重ねます。その間、曲の音は小さくなります">クリック音 <span id="clickState">OFF</span></button>
-      <button id="btnPrev" aria-label="前の区間へ" title="←：前の区間へ"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
-      <button id="btnNext" aria-label="次の区間へ" title="→：次の区間へ"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg></button>
-      <button id="btnLoop" class="toggle" aria-pressed="false" aria-label="この区間をくり返す" title="L：この区間（8カウント）をくり返し再生します"><svg viewBox="0 0 24 24"><path d="M7 7h9v3l5-4-5-4v3H5v7h2zM17 17H8v-3l-5 4 5 4v-3h11v-7h-2z"/></svg></button>
+      <button id="btnClickP" class="toggle" aria-pressed="false" title="C">クリック音 <span id="clickState">OFF</span></button>
+      <button id="btnPrev" aria-label="前の区間へ" title="前の区間へ　←"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
+      <button id="btnNext" aria-label="次の区間へ" title="次の区間へ　→"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg></button>
+      <button id="btnLoop" class="toggle" aria-pressed="false" aria-label="この区間をくり返す" title="この区間をくり返す　L"><svg viewBox="0 0 24 24"><path d="M7 7h9v3l5-4-5-4v3H5v7h2zM17 17H8v-3l-5 4 5 4v-3h11v-7h-2z"/></svg></button>
+      <span class="with-info"><select id="rate" aria-label="再生の速さ" data-help="rate" data-help-name="再生の速さ"></select></span>
       <span id="clock" class="hint"><span id="clockNow">0:00</span><span id="clockEnd"></span></span>
     </div>
     <canvas id="strip" height="46" aria-label="曲全体の区間。押すとそこへ移ります"></canvas>
@@ -214,12 +244,12 @@
       <span><i style="background:var(--loud)"></i>盛り上がり</span><span><i style="background:var(--copy)"></i>くり返し</span>
       <span><i style="background:var(--wall)"></i>壁</span><span><i style="background:var(--rest)"></i>休み</span><span><i style="background:rgba(120,120,120,.55);height:5px"></i>無音</span>
     </div>
-    <p class="keys"><kbd>Space</kbd> 再生　<kbd>C</kbd> クリック音　<kbd>←</kbd> <kbd>→</kbd> 区間　<kbd>L</kbd> くり返す</p>
+    <p class="keys"><kbd>Space</kbd> 再生　<kbd>C</kbd> クリック音　<kbd>←</kbd> <kbd>→</kbd> 区間　<kbd>L</kbd> くり返す　<kbd>[</kbd> <kbd>]</kbd> ここから・ここまで</p>
   </div>
 
   <div class="side">
-    <div class="panes" role="tablist">
-      <button role="tab" data-pane="resultSec">動き</button><button role="tab" data-pane="tempoSec">曲とテンポ</button><button role="tab" data-pane="settingsSec">調整 <span class="badge" id="changed" title="初めの値から変えた所の数"></span></button><button role="tab" data-pane="exportSec">書き出す</button>
+    <div class="panes" role="tablist" aria-label="作業の欄">
+      <button role="tab" data-pane="resultSec">動き</button><button role="tab" data-pane="tempoSec">曲とテンポ <span class="badge" id="songChanged" title="初期値から変えた数"></span></button><button role="tab" data-pane="settingsSec">調整 <span class="badge" id="changed" title="初期値から変えた数"></span></button><button role="tab" data-pane="exportSec">書き出す</button>
     </div>
 
     <section id="resultSec" role="tabpanel">
@@ -228,17 +258,24 @@
         <span class="row" style="gap:4px"><button id="btnSeedBack" aria-label="前のパターンに戻す">◀</button><span>パターン <b id="seedOut">1</b></span><span class="with-info"><button id="btnSeed" data-help="pattern">別のパターンにする</button></span></span>
       </div>
       <p class="hint" id="genreHint" style="margin:-4px 0 8px"></p>
+      <details class="grp" id="markBox"><summary><span class="with-info"><span data-help="marks">サビなどの範囲を決める</span></span> <span class="badge" id="markCount"></span></summary>
+        <p class="hint" style="margin:2px 0 6px">曲の帯をドラッグするか、再生しながら「ここから」「ここまで」を押し、種類を選びます。</p>
+        <div class="row" style="gap:6px 8px"><button id="markFrom">ここから</button><button id="markTo">ここまで</button><b id="markPick" aria-live="polite"></b></div>
+        <div class="row" id="markKinds" style="gap:6px; margin-top:6px"></div>
+        <div id="marks"></div>
+      </details>
       <ul id="warns"></ul>
-      <div class="table"><table><thead><tr><th>時刻</th><th><span class="with-info"><span data-help="section">区間</span></span></th><th><span class="with-info"><span data-help="parts" data-help-name="動き">動き（押すと入れ替え）</span></span></th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="table"><table><thead><tr><th>時刻</th><th><span class="with-info"><span data-help="section">区間</span></span></th><th><span class="with-info"><span data-help="parts">動き</span></span></th></tr></thead><tbody id="rows"></tbody></table></div>
       <p id="stats" class="stats" style="margin:8px 0 0"></p>
-      <details class="help"><summary>この譜面について</summary><ul id="msgs" class="msgs"></ul></details>
-      <details class="help" id="rulerBox"><summary>譜面の物差し（踊りの特徴を数字で見る）</summary>
-        <p class="hint">同じ曲の譜面どうしを比べるための数字です。<b>大きいほど良い、という点数ではありません。</b>「別のパターンにする」を押すか設定を変えると、ひとつ前の譜面の数字が右に残ります。</p>
-        <table class="ruler"><thead><tr><th>見る所</th><th>今</th><th>ひとつ前</th></tr></thead><tbody id="ruler"></tbody></table>
+      <details class="help"><summary>譜面の内訳</summary><ul id="msgs" class="msgs"></ul></details>
+      <details class="help" id="rulerBox"><summary>踊りの特徴</summary>
+        <p class="hint">設定やパターンを変える前と後を比べる数値です。高いほど良いという点数ではありません。</p>
+        <table class="ruler"><thead><tr><th>項目</th><th>今</th><th>変更前</th></tr></thead><tbody id="ruler"></tbody></table>
       </details>
     </section>
 
     <section id="tempoSec" role="tabpanel" hidden>
+      <div class="row" style="margin-bottom:8px"><span class="hint" style="flex:1 1 200px"><span class="firsts">は初期値</span></span><button id="btnSongReset" disabled>初期値に戻す</button></div>
       <div class="row" style="align-items:flex-end">
         <div class="field" style="width:120px"><div class="top"><label for="bpm" data-help="bpm">BPM</label></div><input type="number" id="bpm" step="0.01" min="40" max="300"></div>
         <div id="cands" class="row" style="gap:6px"></div>
@@ -249,13 +286,12 @@
       <p id="trackNote" class="hint" style="margin:6px 0 0" hidden></p>
       <p id="misfitNote" class="hint warnText" style="margin:6px 0 0" hidden></p>
       <p id="halfNote" class="hint warnText" style="margin:6px 0 0" hidden></p>
-      <p class="hint" style="margin:6px 0 12px">まず「クリック音で確かめる」を押して、曲の拍と合っているか聴いてください。ずれていたときの直し方は、横の i にあります。</p>
-      <div class="grid">
+      <div class="grid" style="margin-top:12px">
         <div class="field"><div class="top"><label for="nudge" data-help="nudge">拍の微調整</label><output id="nudgeOut" for="nudge"></output></div><input type="range" id="nudge" min="-150" max="150" step="5" value="0"></div>
         <div class="field"><div class="top"><label for="downbeat" data-help="downbeat">1拍目の位置</label></div>
-          <select id="downbeat"><option value="auto">自動</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></div>
+          <select id="downbeat"><option value="auto">自動</option><option value="0">1つ目</option><option value="1">2つ目</option><option value="2">3つ目</option><option value="3">4つ目</option></select></div>
         <div class="field"><div class="top"><label for="heads" data-help="heads">8カウントの始まり</label></div>
-          <select id="heads"><option value="auto">自動（曲の区切りに合わせる）</option><option value="1">4小節ごとの1小節目</option><option value="2">4小節ごとの2小節目</option><option value="3">4小節ごとの3小節目</option><option value="4">4小節ごとの4小節目</option><option value="off">合わせない</option></select></div>
+          <select id="heads"><option value="auto">自動</option><option value="1">4小節ごとの1小節目</option><option value="2">4小節ごとの2小節目</option><option value="3">4小節ごとの3小節目</option><option value="4">4小節ごとの4小節目</option><option value="off">合わせない</option></select></div>
         <div class="field"><div class="top"><label for="silence" data-help="silence">無音とみなす音量</label><output id="silenceOut" for="silence"></output></div><input type="range" id="silence" min="-48" max="-16" step="2" value="-32"></div>
       </div>
       <p class="hint" style="margin:10px 0 0" id="soundSpan"></p>
@@ -263,7 +299,7 @@
     </section>
 
     <section id="settingsSec" role="tabpanel" hidden>
-      <div class="row" style="margin-bottom:6px"><span class="hint" style="flex:1 1 240px">変えるとすぐに作り直し、次に開いたときも残ります。<b>i</b> にカーソルを置くか、押すと説明が出ます。</span><button id="btnReset">初めの値に戻す</button></div>
+      <div class="row" style="margin-bottom:6px"><span class="hint" style="flex:1 1 240px"><span class="firsts">は初期値。</span>変えた設定は次の曲でも使います。</span><button id="btnReset" disabled>全部初期値に戻す</button></div>
     <details class="grp" open>
       <summary>難易度ごとの忙しさ</summary>
     <div class="diff-keys">
@@ -283,13 +319,12 @@
       <span class="with-info"><label class="chip" data-help="steady"><input type="checkbox" id="steady" checked>サビなどのまとまりで強さをそろえる</label></span>
     </div>
     <div class="row" style="margin-top:8px; align-items:flex-end">
-      <span class="with-info"><label class="chip" data-help="quietAbs"><input type="checkbox" id="quietAbs">本当に小さい音の所だけ「静か」にする</label></span>
-      <div style="width:260px"><div class="field"><div class="top"><label for="quietDb" data-help="quietDb">「静か」とみなす音量の差</label><output id="quietDbOut" for="quietDb"></output></div><input type="range" id="quietDb" min="3" max="12" step="1" value="6" disabled></div></div>
+      <span class="with-info"><label class="chip" data-help="quietAbs"><input type="checkbox" id="quietAbs">音が小さい所だけ「静か」にする</label></span>
+      <div style="width:260px"><div class="field"><div class="top"><label for="quietDb" data-help="quietDb">「静か」にする音量の差</label><output id="quietDbOut" for="quietDb"></output></div><input type="range" id="quietDb" min="3" max="12" step="1" value="6" disabled></div></div>
     </div>
     </details>
     <details class="grp" open>
-      <summary>使う動き（出やすさ）</summary>
-    <p class="hint" style="margin:0 0 8px">0 で出なくなり、5 が初めの値、10 で一番よく出ます。「動き」の欄で曲のジャンルを選ぶと、ここの値も変わります。</p>
+      <summary>使う動き</summary>
     <div class="row" style="margin:0 0 10px">
       <span class="with-info"><label class="chip mode" data-help="para"><input type="checkbox" id="para">パラパラの割合を優先</label></span>
       <span class="hint" id="paraNote" role="status" style="flex:1 1 240px"></span>
@@ -298,7 +333,7 @@
       <div class="field"><div class="top"><label for="f_hit" data-help="f_hit">突き出す動き</label><output id="f_hitOut" for="f_hit"></output></div><input type="range" id="f_hit" min="0" max="10" step="1" value="5"></div>
       <div class="field"><div class="top"><label for="f_circle" data-help="f_circle">回す動き</label><output id="f_circleOut" for="f_circle"></output></div><input type="range" id="f_circle" min="0" max="10" step="1" value="5"></div>
       <div class="field"><div class="top"><label for="f_trace" data-help="f_trace">線をなぞる動き</label><output id="f_traceOut" for="f_trace"></output></div><input type="range" id="f_trace" min="0" max="10" step="1" value="5"></div>
-      <div class="field"><div class="top"><label for="f_yellow" data-help="f_yellow">両手をそろえる動き（黄色）</label><output id="f_yellowOut" for="f_yellow"></output></div><input type="range" id="f_yellow" min="0" max="10" step="1" value="5"></div>
+      <div class="field"><div class="top"><label for="f_yellow" data-help="f_yellow">黄色いノーツの動き</label><output id="f_yellowOut" for="f_yellow"></output></div><input type="range" id="f_yellow" min="0" max="10" step="1" value="5"></div>
       <div class="field"><div class="top"><label for="f_onehand" data-help="f_onehand">片手だけの動き</label><output id="f_onehandOut" for="f_onehand"></output></div><input type="range" id="f_onehand" min="0" max="10" step="1" value="5"></div>
       <div class="field"><div class="top"><label for="f_combo" data-help="f_combo">コンビネーション</label><output id="f_comboOut" for="f_combo"></output></div><input type="range" id="f_combo" min="0" max="10" step="1" value="5"></div>
       <div class="field"><div class="top"><label for="f_walls" data-help="f_walls">壁を避けるステップ</label><output id="f_wallsOut" for="f_walls"></output></div><input type="range" id="f_walls" min="0" max="10" step="1" value="5"></div>
@@ -310,7 +345,7 @@
       <p class="hint" id="styleNote" role="status" style="margin:0"></p>
     </div>
     <details id="moveList" class="moves">
-      <summary><span data-help="moveList" data-help-name="動きを1つずつ選ぶ">動きを1つずつ選ぶ（<span id="offCount">0</span> 個オフ）</span></summary>
+      <summary><span data-help="moveList">動きを1つずつ選ぶ</span> <span class="hint">オフ <span id="offCount">0</span></span></summary>
       <div class="row" style="margin:6px 0"><button id="btnAllOn">全部オン</button></div>
       <div id="moves"></div>
     </details>
@@ -332,21 +367,20 @@
       </div>
     </details>
     <details class="grp" id="preferBox">
-      <summary><span data-help="prefer" data-help-name="こだわり指定（サビは万歳を多めに、など）">こだわり指定（サビは万歳を多めに、など）</span></summary>
-      <p class="hint" style="margin:0 0 8px">細かく決めたい人向けです。入れなければ、譜面は変わりません。</p>
-      <div class="row"><label class="chip"><input type="checkbox" id="preferOn">こだわり指定を使う</label></div>
+      <summary><span data-help="prefer">こだわり指定</span></summary>
+      <div class="row"><label class="chip"><input type="checkbox" id="preferOn">こだわり指定を使う</label><span class="hint">この曲だけの指定です。曲を変えると解除されます。</span></div>
       <div id="preferBody" hidden>
         <div id="prefers"></div>
-        <div class="row" style="margin-top:8px"><button id="btnPreferAdd">＋ 指定を足す</button></div>
+        <div class="row" style="margin-top:8px"><button id="btnPreferAdd">指定を足す</button></div>
         <p class="hint" id="preferNote" role="status" style="margin:8px 0 0"></p>
-        <details class="help"><summary>どの動きがどの分類に入るか</summary><div id="tagList"></div></details>
+        <details class="help"><summary>分類ごとの動き</summary><div id="tagList"></div></details>
       </div>
     </details>
     <details class="grp">
-      <summary><span data-help="fit">体に合わせる（測って決める）</span></summary>
-    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面（measure.synth）</a>を Quest で遊び、楽に届いた番号を選びます。くわしい遊び方は <a href="calibration/README.md">calibration/README.md</a> にあります。</p>
+      <summary><span data-help="fit">体に合わせる</span></summary>
+    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面</a>を Quest で遊び、楽に届いた番号を選びます。<a href="calibration/README.md">測り方</a></p>
     <div class="row reach">
-      <span class="with-info"><label for="reachSource" data-help="reachSource">測った譜面</label><select id="reachSource" style="margin-left:8px"><option value="measure">測定用の譜面（8段階）</option><option value="trial10">試作10（6段階）</option></select></span>
+      <span class="with-info"><label for="reachSource" data-help="reachSource">測った譜面</label><select id="reachSource" style="margin-left:8px"><option value="measure">測定用の譜面・8段階</option><option value="trial10">試作10・6段階</option></select></span>
     </div>
     <div class="row reach" style="margin-top:6px">
       <label>肩の高さ <select data-reach="shoulderY"></select></label>
@@ -362,7 +396,7 @@
     </div>
     <p class="hint" id="shoulderOut" style="margin:6px 0 10px"></p>
     <div class="row reach">
-      <span class="with-info" style="flex-wrap:wrap"><label for="reachEye" data-help="eyeMeasure">目の高さ</label><select id="reachEye" data-reach="eye" style="margin:0 8px"></select><span class="hint"><a href="calibration/eye-check.synth" download>eye-check.synth</a> の1回目の番号</span></span>
+      <span class="with-info" style="flex-wrap:wrap"><label for="reachEye" data-help="eyeMeasure">目の高さ</label><select id="reachEye" data-reach="eye" style="margin:0 8px"></select><span class="hint"><a href="calibration/eye-check.synth" download>目の高さの譜面</a>で、1回目の番号</span></span>
     </div>
     </details>
     <details class="grp">
@@ -373,7 +407,7 @@
       <div class="field"><div class="top"><label for="height" data-help="height">縦の大きさ</label><output id="heightOut" for="height"></output></div><input type="range" id="height" min="70" max="130" step="5" value="100"></div>
       <div class="field"><div class="top"><label for="lift" data-help="lift">全体の高さ</label><output id="liftOut" for="lift"></output></div><input type="range" id="lift" min="-20" max="20" step="1" value="0"></div>
     </div>
-    <h3 class="sub">届く距離（体の中心から）</h3>
+    <h3 class="sub">届く距離</h3>
     <div class="grid">
       <div class="field"><div class="top"><label for="side" data-help="side">真横</label><output id="sideOut" for="side"></output></div><input type="range" id="side" min="60" max="135" step="5" value="105"></div>
       <div class="field"><div class="top"><label for="top" data-help="top">真上</label><output id="topOut" for="top"></output></div><input type="range" id="top" min="30" max="105" step="5" value="75"></div>
@@ -381,11 +415,11 @@
       <div class="field"><div class="top"><label for="diagUp" data-help="diagUp">斜め上</label><output id="diagUpOut" for="diagUp"></output></div><input type="range" id="diagUp" min="50" max="125" step="5" value="95"></div>
       <div class="field"><div class="top"><label for="diagDown" data-help="diagDown">斜め下</label><output id="diagDownOut" for="diagDown"></output></div><input type="range" id="diagDown" min="40" max="115" step="5" value="85"></div>
     </div>
-    <h3 class="sub">肩と目の高さ（体の中心から）</h3>
+    <h3 class="sub">肩と目の高さ</h3>
     <div class="grid">
       <div style="display:grid; gap:6px; justify-items:start">
         <div style="width:100%"><div class="field"><div class="top"><label for="shoulderY" data-help="shoulderY">肩の高さ</label><output id="shoulderYOut" for="shoulderY"></output></div><input type="range" id="shoulderY" min="-30" max="40" step="1" value="0"></div></div>
-        <span class="with-info"><label class="chip" data-help="shoulderFit"><input type="checkbox" id="shoulderFit">横に伸ばす腕を肩の高さにする</label></span>
+        <span class="with-info"><label class="chip" data-help="shoulderFit"><input type="checkbox" id="shoulderFit">横の腕を肩の高さに</label></span>
       </div>
       <div class="field"><div class="top"><label for="eye" data-help="eye">目の高さ</label><output id="eyeOut" for="eye"></output></div><input type="range" id="eye" min="0" max="60" step="1" value="27"></div>
     </div>
@@ -393,8 +427,8 @@
     <div class="grid">
       <div class="field"><div class="top"><label for="opposite" data-help="opposite">両手を広げるときの伸ばし具合</label><output id="oppositeOut" for="opposite"></output></div><input type="range" id="opposite" min="70" max="100" step="5" value="90"></div>
       <div class="field"><div class="top"><label for="stretch" data-help="stretch">片腕・同じ側の伸ばし具合</label><output id="stretchOut" for="stretch"></output></div><input type="range" id="stretch" min="0" max="100" step="10" value="100"></div>
-      <div class="field"><div class="top"><label for="minMove" data-help="minMove">次の動きまでの移動（最低）</label><output id="minMoveOut" for="minMove"></output></div><input type="range" id="minMove" min="0" max="50" step="5" value="20"></div>
-      <div class="field"><div class="top"><label for="maxSpeed" data-help="maxSpeed">次の動きへ移る速さ（最高）</label><output id="maxSpeedOut" for="maxSpeed"></output></div><input type="range" id="maxSpeed" min="2" max="6" step="0.5" value="4"></div>
+      <div class="field"><div class="top"><label for="minMove" data-help="minMove">次の動きまでの最低移動</label><output id="minMoveOut" for="minMove"></output></div><input type="range" id="minMove" min="0" max="50" step="5" value="20"></div>
+      <div class="field"><div class="top"><label for="maxSpeed" data-help="maxSpeed">次の動きへ移る最高速度</label><output id="maxSpeedOut" for="maxSpeed"></output></div><input type="range" id="maxSpeed" min="2" max="6" step="0.5" value="4"></div>
     </div>
     </details>
     </section>
@@ -405,27 +439,40 @@
         <label class="field"><span class="top">アーティスト</span><input type="text" id="artist"></label>
         <label class="field"><span class="top">譜面作者</span><input type="text" id="mapper" value="SynthRiders Dance Workshop"></label>
       </div>
-      <p class="hint" id="asciiWarn" style="color:#b3261e" hidden>Synth Riders は日本語をほとんど表示できず、【】などの記号は文字化けします。曲名・アーティスト・譜面作者は英語（半角の英数字）にしてください。</p>
+      <p class="msg" id="asciiWarn" data-kind="warn" style="margin-top:10px" hidden>Synth Riders では、日本語や【】などの記号が正しく表示されません。曲名・アーティスト・譜面作者は半角英数字にしてください。</p>
       <div class="row" style="margin-top:12px">
         <img id="coverImg" alt="ジャケット">
         <div style="display:grid; gap:6px; flex:1 1 220px; min-width:0">
           <span class="hint" id="coverInfo"></span>
           <div class="row" style="gap:8px">
-            <label class="chip">別の画像にする <input type="file" id="coverFile" accept="image/*" style="display:none"></label>
-            <button id="btnCoverSong" hidden>曲のジャケットに戻す</button>
-            <button id="btnCoverDrawn">曲名の画像にする</button>
+            <input type="file" id="coverFile" class="file" accept="image/*"><label class="btn" for="coverFile">画像を選ぶ</label>
+            <button id="btnCoverSong" hidden>曲の画像を使う</button>
+            <button id="btnCoverDrawn">曲名の画像を使う</button>
           </div>
         </div>
       </div>
-      <div class="row" style="margin-top:14px">
-        <button id="btnExport" class="primary">.synth を書き出す</button>
-        <span class="hint" id="exportInfo"></span>
+      <p class="hint" id="exportInfo" style="margin:14px 0 0"></p>
+      <div class="outs">
+        <div class="out">
+          <h3>自分で遊ぶ</h3>
+          <p class="hint">曲とジャケット入りの譜面</p>
+          <div class="row"><button id="btnExport" class="primary">.synth を書き出す</button><span class="with-info"><button id="btnQuest" data-help="quest">Quest に送る</button></span></div>
+          <p class="msg" id="questNote" role="status" hidden></p>
+        </div>
+        <div class="out">
+          <h3><span class="with-info"><span data-help="share">人に渡す</span></span></h3>
+          <p class="hint">曲とジャケットなしの譜面。相手が自分の曲を入れて遊びます。</p>
+          <label class="field"><span class="top">相手へのメモ</span><input type="text" id="shareNote" maxlength="200" placeholder="例：CD 版の音源で作成"></label>
+          <div class="row"><button id="btnShare">曲なしで書き出す</button><button id="btnShareText" hidden>案内文をコピー</button></div>
+          <p class="msg" id="shareOut" role="status" hidden></p>
+        </div>
       </div>
     </section>
   </div>
 </main>
 
 <script src="dictionary/dance-dictionary.js"></script>
+<script src="src/ui.js"></script>
 <script src="src/synth-writer.js"></script>
 <script src="src/layout.js"></script>
 <script src="src/composer.js"></script>
@@ -433,6 +480,7 @@
 <script src="src/calibration.js"></script>
 <script src="src/audio-analysis.js"></script>
 <script src="src/tempo-map.js"></script>
+<script src="src/slow-play.js"></script>
 <script src="src/cover-art.js"></script>
 <script src="src/mannequin.js"></script>
 <script src="src/wall-view.js"></script>
@@ -441,6 +489,10 @@
 <script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
 <script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
 <script src="src/ogg-encode.js"></script>
+<script src="src/quest-send.js"></script>
+<script src="src/synth-reader.js"></script>
+<script src="src/song-print.js"></script>
+<script src="src/share-map.js"></script>
 <script src="src/help.js"></script>
 <script src="src/app.js"></script>
 </body>

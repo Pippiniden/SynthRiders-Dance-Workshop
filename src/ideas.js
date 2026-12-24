@@ -26,8 +26,23 @@
   ];
   let decided = {};
   try { decided = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* no storage: this visit only */ }
-  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(decided)); } catch (e) { $('copied').textContent = 'このブラウザには残せません。閉じる前に結果をコピーしてください。'; } };
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(decided)); } catch (e) { $('copied').textContent = 'このブラウザには保存できません。閉じる前に結果をコピーしてください。'; } };
   const of = (it) => decided[it.id] || {};
+
+  // ---- undo and redo: a verdict or a note, with the idea it was for ----------------------
+  const hist = { undo: [], redo: [] };
+  function changedFrom(was, name) {
+    if (was === JSON.stringify(decided)) return;
+    hist.undo.push({ was, name, it: S.sel }); hist.redo = []; showHist();
+  }
+  function travel(from, to) {
+    const e = hist[from].pop(); if (!e) return;
+    hist[to].push({ ...e, was: JSON.stringify(decided) });
+    decided = JSON.parse(e.was); keep(); select(e.it); showHist();
+  }
+  const histButtons = window.DanceUI.history(() => travel('undo', 'redo'), () => travel('redo', 'undo'));
+  const lastName = (list) => { const e = list[list.length - 1]; return e ? `「${e.it.data.name}」の${e.name}` : ''; };
+  const showHist = () => histButtons(lastName(hist.undo), lastName(hist.redo));
 
   const S = { sel: items[0], T: 0, playing: !matchMedia('(prefers-reduced-motion: reduce)').matches, last: 0, shows: [], beat: -1 };
   const bpm = () => Math.min(240, Math.max(50, +$('bpm').value || 120));
@@ -44,7 +59,7 @@
     return { canvas, view, beats, one, limits: sc.limits };
   }
   const beatsOf = (step) => D.expandPhrase({ steps: [step] }).beats;
-  const nameOf = (s) => (s.rest ? '溜め' : (s.pose ? D.poseIndex[s.pose].name + '（決め）' : s.body ? D.bodyIndex[s.body].name : D.moveIndex[s.move].name) + (s.mirror ? '・左右逆' : ''));
+  const nameOf = (s) => (s.rest ? '溜め' : (s.pose ? `決め：${D.poseIndex[s.pose].name}` : s.body ? D.bodyIndex[s.body].name : D.moveIndex[s.move].name) + (s.mirror ? '・左右逆' : ''));
 
   // ---- drawing --------------------------------------------------------------------------
   function draw(sh, T0) {
@@ -117,7 +132,7 @@
   const visible = () => { const f = $('filter').value; return items.filter((it) => !f || (of(it).v || 'none') === f); };
   function renderList() {
     const box = $('list'), focused = box.contains(document.activeElement); box.textContent = '';
-    for (const [kind, title, fresh] of [['combo', '新しいコンビの候補', true], ['newpose', '新しいポーズの候補'], ...I.review.map((g) => [g.id, g.title]), ['move', 'プレイリストを参考にした動き'], ['combo', '組んだコンビネーション（採用済み）']]) {
+    for (const [kind, title, fresh] of [['combo', '新しいコンビの候補', true], ['newpose', '新しいポーズの候補'], ...I.review.map((g) => [g.id, g.title]), ['move', '角度を変えた動き'], ['combo', '採用済みのコンビネーション']]) {
       const own = visible().filter((it) => it.kind === kind && !it.fresh === !fresh);
       if (!own.length) continue;
       const h = document.createElement('h3'); h.textContent = `${title} ${own.length}`; box.append(h);
@@ -130,9 +145,9 @@
         if (it === S.sel && focused) b.focus({ preventScroll: true });
       }
     }
-    if (!box.children.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = '当てはまる候補はありません。'; box.append(p); }
+    if (!box.children.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = '該当する候補はありません。'; box.append(p); }
     const done = items.filter((it) => of(it).v);
-    $('count').textContent = `${items.length}個中 ${done.length}個を決定（採用 ${done.filter((it) => of(it).v === 'yes').length}）`;
+    $('count').textContent = `決定 ${done.length} / ${items.length}・採用 ${done.filter((it) => of(it).v === 'yes').length}`;
   }
   function renderVerdict() {
     for (const b of $('verdict').children) b.setAttribute('aria-pressed', of(S.sel).v === b.dataset.v);
@@ -146,7 +161,7 @@
     if (it.data.before) S.shows.push(Object.assign(show($('old'), it.steps, mirrored, unstretched), { mirrored: other(it.steps) }));
     const r = C.check([...it.steps, ...(mirrored ? flip(it.steps) : it.steps)], scale, bpm());
     $('check').className = r.problems.length ? 'hint warn' : 'hint';
-    $('check').textContent = r.problems.length ? `気になる所：${r.problems.join('、')}` : `辞書のチェック（顔の前・目の高さ・両手の間隔・速さなど）は問題なし。手の速さは最大 ${r.vmax.toFixed(1)} m/秒`;
+    $('check').textContent = r.problems.length ? `要確認：${r.problems.join('、')}` : `チェック：問題なし・手の速さは最大 ${r.vmax.toFixed(1)} m/秒`;
   }
   // for looking at one moment: DanceIdeasPage.at('combo_drop_rise', 2.5)
   window.DanceIdeasPage = { at: (id, T) => { playing(false); select(items.find((it) => it.id === id)); S.T = T; paint(); } };
@@ -156,17 +171,17 @@
     $('style').textContent = `種類：${D.stylesOf(it.data.steps && it.data.steps.length === 1 ? D.moveIndex[it.data.steps[0].move] || D.poseIndex[it.data.steps[0].pose] : it.data).map((k) => D.STYLES[k]).join('・')}`;
     const beside = it.from || it.data.before;
     $('oldFig').hidden = !beside; $('views').classList.toggle('one', !beside);
-    if (beside) { $('oldLabel').textContent = it.from ? '元の動き：' : '前の腕の範囲'; $('oldName').textContent = it.from ? it.from.name : ''; }
+    if (beside) { $('oldLabel').textContent = it.from ? '元の動き：' : '変更前の腕の範囲'; $('oldName').textContent = it.from ? it.from.name : ''; }
     $('newCap').hidden = !beside;
-    $('newCap').textContent = it.from ? `変えた角度：${it.data.angle}` : it.data.before ? '今の腕の範囲' : '';
+    $('newCap').textContent = it.from ? `変えた角度：${it.data.angle}` : it.data.before ? '変更後の腕の範囲' : '';
     const ol = $('steps'); ol.textContent = ''; ol.hidden = it.kind !== 'combo';
     if (it.kind === 'combo') { let t = 0; for (const s of it.steps) { const li = document.createElement('li'), n = beatsOf(s) || s.rest; li.style.flex = `${n} 1 0`; li.textContent = nameOf(s); li.dataset.from = t; li.dataset.to = t += n; ol.append(li); } }
     $('memo').value = of(it).memo || '';
     build(); renderList(); renderVerdict(); paint();
   }
   function decide(v) {
-    const d = { ...of(S.sel) }; if (d.v === v) delete d.v; else d.v = v;
-    decided[S.sel.id] = d; keep(); renderList(); renderVerdict();
+    const was = JSON.stringify(decided), d = { ...of(S.sel) }; if (d.v === v) delete d.v; else d.v = v;
+    decided[S.sel.id] = d; keep(); changedFrom(was, '判定'); renderList(); renderVerdict();
   }
   function go(n) {
     const list = visible(), i = list.indexOf(S.sel);
@@ -177,9 +192,9 @@
   function result() {
     const line = (it) => `- ${it.data.name}（${it.id}）${of(it).memo ? `：${of(it).memo.replace(/\s+/g, ' ')}` : ''}`;
     const out = ['フリの候補を決めた結果'];
-    for (const [v, title] of [...Object.entries(VERDICT), ['', 'まだ決めていない']]) {
+    for (const [v, title] of [...Object.entries(VERDICT), ['', '未決定']]) {
       const own = items.filter((it) => (of(it).v || '') === v);
-      if (own.length) out.push('', `${title}（${own.length}）`, ...own.map(line));
+      if (own.length) out.push('', `${title}：${own.length}個`, ...own.map(line));
     }
     return out.join('\n');
   }
@@ -211,13 +226,15 @@
   $('play').onclick = () => playing(!S.playing);
   $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
   $('verdict').onclick = (e) => { const b = e.target.closest('button'); if (b) { decide(b.dataset.v); if (b.dataset.v === 'fix' && of(S.sel).v) $('memo').focus(); } };
-  $('memo').oninput = () => { decided[S.sel.id] = { ...of(S.sel), memo: $('memo').value.trim() }; keep(); };
+  let typed = null;             // a note typed letter by letter is taken back as one change
+  $('memo').oninput = () => { typed = typed || JSON.stringify(decided); decided[S.sel.id] = { ...of(S.sel), memo: $('memo').value.trim() }; keep(); };
+  $('memo').onchange = () => { if (typed) changedFrom(typed, 'メモ'); typed = null; };
   $('filter').onchange = renderList;
   $('answer').onchange = () => { build(); paint(); }; $('bpm').onchange = () => { $('bpm').value = bpm(); build(); }; $('man').onchange = $('groove').onchange = paint;
   $('click').onchange = () => { if ($('click').checked) { audio = audio || new AudioContext(); audio.resume(); } };
   $('copy').onclick = async () => {
     const text = result(), box = $('result'); box.value = text; box.hidden = false;
-    try { await navigator.clipboard.writeText(text); $('copied').textContent = 'コピーしました。'; } catch (e) { box.select(); $('copied').textContent = '自動でコピーできませんでした。下の文章を選んでコピーしてください。'; }
+    try { await navigator.clipboard.writeText(text); $('copied').textContent = 'コピーしました。'; } catch (e) { box.select(); $('copied').textContent = 'コピーできませんでした。下の文章を選んでコピーしてください。'; }
   };
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('textarea, select, input[type=number]')) return;

@@ -23,7 +23,7 @@
   const DIFFS = ['Easy', 'Normal', 'Hard', 'Expert', 'Master'];
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const mmss = (s, d = 1) => `${Math.floor(s / 60)}:${(s % 60).toFixed(d).padStart(d ? 3 + d : 2, '0')}`;
-  const setStatus = (t) => { $('#status').textContent = t; };
+  const setStatus = window.DanceUI.status($('#status'));
 
   const ed = {
     project: null, audio: null, buffer: null,
@@ -42,7 +42,7 @@
     : st.body ? (st.beats || D.bodyIndex[st.body].beats || 1) : st.beats || 1);
   function stepName(st) {
     const base = st.move ? D.moveIndex[st.move].name : st.body ? D.bodyIndex[st.body].name : D.poseIndex[st.pose].name;
-    return base + (st.prep ? '（起点から）' : '') + (st.mirror ? '（左右逆）' : '');
+    return base + (st.prep ? '・起点から' : '') + (st.mirror ? '・左右逆' : '');
   }
   const kindOf = (st) => (st.move ? D.moveIndex[st.move].group : st.body ? 'body' : 'pose');
   const partTicks = (it) => beatsOf(it.step) * it.k * TPB;
@@ -149,17 +149,17 @@
         const a = seq[i - 1], b = seq[i], ia = c.owner.get(a.o), ib = c.owner.get(b.o);
         if (ia === ib && ib.type === 'part') continue;
         const dist = Math.hypot(b.x0 - a.x1, b.y0 - a.y1), dt = secOf(b.t0) - secOf(a.t1);
-        if (dt <= 1e-6) { if (b.t0 < a.t1 - 1e-6 || dist > 0.5) add(b.o, 'overlap', `${HAND[h]}のノーツが同時か、レールの途中にあります`); continue; }
+        if (dt <= 1e-6) { if (b.t0 < a.t1 - 1e-6 || dist > 0.5) add(b.o, 'overlap', `${HAND[h]}のノーツが重なっています`); continue; }
         const v = dist * W.GRID_M / dt;
-        if (v > STEP_SPEED) add(b.o, 'fast', `${HAND[h]}の移りが速すぎます（${v.toFixed(1)} m/秒）`);
+        if (v > STEP_SPEED) add(b.o, 'fast', `${HAND[h]}の移動が速すぎます：${v.toFixed(1)} m/秒`);
         // (a rail's end may be gone on from within a count: the next head marks where it ends)
-        else if (dist < sameSpot && !(a.o.nodes && (b.t0 - a.t1) <= k * TPB + 1e-6)) add(b.o, 'same', `${HAND[h]}が同じ場所を続けて叩きます`);
+        else if (dist < sameSpot && !(a.o.nodes && (b.t0 - a.t1) <= k * TPB + 1e-6)) add(b.o, 'same', `${HAND[h]}が同じ場所を続けて叩いています`);
       }
     }
     const byTick = new Map();
     for (const o of notes) {
       if (Math.hypot(o.head.x - head.x, o.head.y - head.y) < head.r) add(o, 'head', '顔の前にノーツがあります');
-      if (c.owner.get(o).type === 'obj' && L.armFactor(o.head.x, o.head.y, o.hand, lim) < 0.999) add(o, 'reach', `${HAND[o.hand]}が届かない所です`);
+      if (c.owner.get(o).type === 'obj' && L.armFactor(o.head.x, o.head.y, o.hand, lim) < 0.999) add(o, 'reach', `${HAND[o.hand]}が届きません`);
       if (o.hand !== 'B') { const k = o.head.tick, m = byTick.get(k) || {}; m[o.hand] = o; byTick.set(k, m); }
     }
     for (const m of byTick.values()) if (m.R && m.L && Math.hypot(m.R.head.x - m.L.head.x, m.R.head.y - m.L.head.y) < 1) add(m.L, 'gap', '右手と左手が近すぎます');
@@ -169,36 +169,46 @@
   const endOfObj = (o) => (o.wall ? o.tick : o.nodes ? o.nodes[o.nodes.length - 1].tick : o.head.tick);
 
   // ---- edits (with undo) ----------------------------------------------------------------
-  const snapshot = () => JSON.stringify({ diffs: ed.project.diffs, bpm: ed.project.bpm });
-  function edit(fn, keepRedo) {
-    ed.undo.push(snapshot());
+  const FIELDS = ['title', 'artist', 'mapper', 'bpm', 'offset'];
+  const snapshot = () => JSON.stringify(Object.assign({ diffs: ed.project.diffs }, ...FIELDS.map((k) => ({ [k]: ed.project[k] }))));
+  // was: the work before the change; name: what the change is, for the button and the message
+  function changedFrom(was, name) {
+    if (was === snapshot()) { changed(); return; }
+    ed.undo.push({ was, name, diff: ed.diff });
     if (ed.undo.length > 200) ed.undo.shift();
-    if (!keepRedo) ed.redo = [];
-    fn();
+    ed.redo = [];
+    ed.project.touched = true;          // the main tool asks before it puts another map here
     changed();
   }
-  function restore(s) {
-    const o = JSON.parse(s);
-    ed.project.diffs = o.diffs; ed.project.bpm = o.bpm;
-    $('#bpm').value = o.bpm;
+  function edit(name, fn) { const was = snapshot(); fn(); changedFrom(was, name); }
+  function showFields() {
+    for (const k of ['title', 'artist', 'mapper', 'bpm']) $('#' + k).value = ed.project[k] || '';
+    $('#offset').value = (+ed.project.offset).toFixed(3);
+  }
+  function travel(from, to, done) {
+    if (!ed.project || !ed[from].length) return;
+    const e = ed[from].pop();
+    ed[to].push(Object.assign({}, e, { was: snapshot() }));
+    Object.assign(ed.project, JSON.parse(e.was)); ed.diff = e.diff; halfMoved = null;
+    showFields();
     if (ed.sel && !findItem(ed.sel)) ed.sel = null;
-    changed();
+    changed(); setStatus(`「${e.name}」を${done}。`);
   }
-  $('#btnUndo').addEventListener('click', () => { if (ed.undo.length) { ed.redo.push(snapshot()); restore(ed.undo.pop()); } });
-  $('#btnRedo').addEventListener('click', () => { if (ed.redo.length) { ed.undo.push(snapshot()); restore(ed.redo.pop()); } });
+  const histButtons = window.DanceUI.history(() => travel('undo', 'redo', '元に戻しました'), () => travel('redo', 'undo', 'やり直しました'));
+  const lastName = (list) => (list.length ? list[list.length - 1].name : '');
   const findItem = (id) => dd().items.find((it) => it.id === id) || null;
 
   let saveTimer = 0;
   function changed() {
     ed.cache = null;
     renderTabs(); renderInspector(); renderRange(); drawAll();
-    $('#btnUndo').disabled = !ed.undo.length; $('#btnRedo').disabled = !ed.redo.length;
+    histButtons(lastName(ed.undo), lastName(ed.redo));
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 600);
   }
   async function save() {
     if (!ed.project) return;
-    try { await Store.save('current', ed.project); } catch (e) { setStatus(`作業を保存できませんでした（${e.message}）`); }
+    try { await Store.save('current', ed.project); } catch (e) { setStatus(`作業を保存できませんでした：${e.message}`); }
   }
 
   // ---- opening ---------------------------------------------------------------------------
@@ -221,11 +231,10 @@
       try {
         const ac = ensureAC();
         ed.buffer = await ac.decodeAudioData(audio.bytes.slice(0));
-      } catch (e) { note = (note ? note + ' ' : '') + `曲を再生できません（${e.message}）。`; }
+      } catch (e) { note = (note || '') + '曲の音声を読み込めないため、再生できません。'; }
     }
     computeEnvelope();
-    $('#title').value = project.title || ''; $('#artist').value = project.artist || ''; $('#mapper').value = project.mapper || '';
-    $('#bpm').value = project.bpm; $('#offset').value = (+project.offset).toFixed(3);
+    showFields();
     for (const id of ['bpm', 'offset', 'btnMeasure', 'btnHalf']) $('#' + id).disabled = !!project.times;
     $('#timesNote').hidden = !project.times;
     $('#songSec').hidden = $('#editSec').hidden = false;
@@ -243,23 +252,35 @@
     const p = await Store.load('current');
     if (!p) return false;
     const audio = await Store.load('current-audio');
-    await open(p, audio || null, p.handoff ? '譜面工房から受け取りました。' : '保存してあった作業を開きました。');
+    await open(p, audio || null, p.handoff ? '譜面工房の譜面を開きました。' : '保存した作業を開きました。');
     if (p.handoff) { delete p.handoff; save(); }
     return true;
   }
   $('#btnResume').addEventListener('click', resume);
 
-  $('#synthFile').addEventListener('change', async (e) => {
+  // One work at a time is kept in the browser: ask before another takes its place.
+  const replacing = async () => {
+    let p = ed.project;
+    if (!p) { try { p = await Store.load('current'); } catch (e) { /* no storage */ } }
+    return !p || !p.touched || confirm(`編集中の「${p.title || '無題'}」を閉じて、別のものを開きます。残す場合は、先に「作業を保存」を押してください。`);
+  };
+  for (const [id, open] of [['synthFile', openMap], ['audioFile', openSong]]) $('#' + id).addEventListener('change', (e) => {
     const f = e.target.files[0]; e.target.value = '';
-    if (!f) return;
+    if (f) open(f);
+  });
+  window.DanceUI.files(([f]) => (/\.(synth|zip)$/i.test(f.name) ? openMap : openSong)(f));
+
+  async function openMap(f) {
+    if (!await replacing()) return;
     setStatus('読み込んでいます…');
     let map;
     try {
       const bytes = new Uint8Array(await f.arrayBuffer());
       const files = await R.unzip(bytes);
       if (files[WORK_FILE]) { await openWork(files, f.name); return; }
+      if (files[window.ShareMap.ENTRY]) { setStatus('曲なしの譜面です。「曲を合わせる」で曲を入れてから開いてください。', 'warn'); return; }
       map = await R.read(bytes);
-    } catch (err) { setStatus(`読み込めませんでした（${err.message}）。`); return; }
+    } catch (err) { setStatus(`譜面を読み込めませんでした：${err.message}`); return; }
     const diffs = emptyDiffs(1);
     for (const d of Object.keys(map.difficulties)) {
       if (!diffs[d]) continue;
@@ -276,20 +297,19 @@
     const audio = map.audio ? Object.assign({ name: map.audio.name, ext, bytes: map.audio.bytes.buffer.slice(map.audio.bytes.byteOffset, map.audio.bytes.byteOffset + map.audio.bytes.byteLength) }, audioInfo(map.audio.bytes)) : null;
     const skipped = Object.entries(map.skipped).map(([d, n]) => `${d} ${n}個`).join('・');
     const notes = [`${f.name} を開きました。`];
-    if (skipped) notes.push(`読めない種類のもの（四角・三角の壁など）を飛ばしました：${skipped}。`);
-    if (map.meta.offset) notes.push(`この譜面にはオフセット（${map.meta.offset}）があります。時刻はそのまま読んでいます。`);
-    notes.push('1拍目の位置は「曲から測る」で合わせられます。');
-    await open(project, audio, notes.join(' '));
-  });
+    if (skipped) notes.push(`四角や三角の壁など、扱えないものを除きました：${skipped}。`);
+    if (map.meta.offset) notes.push(`譜面のオフセット ${map.meta.offset} は反映していません。`);
+    notes.push('目盛りと拍のずれは「曲から測る」で合わせます。');
+    await open(project, audio, notes.join(''));
+  }
 
-  $('#audioFile').addEventListener('change', async (e) => {
-    const f = e.target.files[0]; e.target.value = '';
-    if (!f) return;
+  async function openSong(f) {
+    if (!await replacing()) return;
     const bytes = await f.arrayBuffer();
     const ext = (f.name.match(/\.([a-z0-9]+)$/i) || [, 'ogg'])[1].toLowerCase();
     setStatus('曲を解析しています…');
     let an;
-    try { an = await S.analyzeFile(bytes); } catch (err) { setStatus(`読み込めませんでした（${err.message}）。`); return; }
+    try { an = await S.analyzeFile(bytes); } catch (err) { setStatus(`曲を読み込めませんでした：${err.message}`); return; }
     const c = an.candidates[0] || { bpm: 120, phase: 0, unsure: true };
     // a song one tempo does not fit: its beats are followed one by one
     const tr = S.tempoMisfit(an.A, c.bpm) ? S.trackBeats(an.A, c.bpm) : null;
@@ -300,20 +320,13 @@
       limits: Object.assign({}, L.REACH_DEFAULTS), eye: null, cover: art || null, diffs: emptyDiffs(1),
     };
     const info = ext === 'ogg' ? audioInfo(new Uint8Array(bytes)) : { rate: an.buffer.sampleRate, channels: Math.min(2, an.buffer.numberOfChannels) };
-    await open(project, Object.assign({ name: f.name, ext, bytes }, info), `${f.name} を開きました（BPM ${c.bpm}）。左の一覧からパーツを入れてください。` + (tr ? '' : misfitNote(an.A, c.bpm) + (c.unsure ? HALF_NOTE : '')));
-  });
+    await open(project, Object.assign({ name: f.name, ext, bytes }, info), `${f.name} を開きました。BPM は ${c.bpm} です。` + (tr ? '' : misfitNote(an.A, c.bpm) + (c.unsure ? HALF_NOTE : '')));
+  }
 
   // ---- the work file: the project (parts as parts), the song and the cover in one zip -----
   const WORK_FILE = 'dance-project.json';
   const bytesOf = (b) => (b instanceof Uint8Array ? b : new Uint8Array(b));
-  function download(bytes, name) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-    a.download = name.replace(/[\\/:*?"<>|]/g, '_');
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    return a.download;
-  }
+  const download = window.ShareMap.save;
   $('#btnSaveWork').addEventListener('click', () => {
     if (!ed.project) return;
     const p = ed.project, a = ed.audio;
@@ -323,7 +336,7 @@
     const files = [{ name: WORK_FILE, data: new TextEncoder().encode(JSON.stringify(proj)) }];
     if (a) files.push({ name: `song.${a.ext}`, data: bytesOf(a.bytes) });
     const name = download(W.makeZip(files), `${(p.title || '').trim() || 'dance'}.dance-work.zip`);
-    setStatus(`${name} に保存しました。「開く」の「作業ファイル」で続きから開けます。`);
+    setStatus(`${name} に保存しました。`);
   });
   async function openWork(files, fname) {
     const proj = JSON.parse(new TextDecoder().decode(files[WORK_FILE]));
@@ -331,7 +344,7 @@
     delete proj.audio;
     proj.cover = proj.cover ? { mime: proj.cover.mime, bytes: Uint8Array.from(atob(proj.cover.base64), (ch) => ch.charCodeAt(0)) } : null;
     const audio = ab ? { name: am.name, ext: am.ext, rate: am.rate, channels: am.channels, bytes: ab.buffer.slice(ab.byteOffset, ab.byteOffset + ab.byteLength) } : null;
-    await open(proj, audio, `${fname} を開きました（作業ファイル）。` + (am && !ab ? '曲が入っていません。' : ''));
+    await open(proj, audio, `${fname} を開きました。` + (am && !ab ? '曲は入っていません。' : ''));
   }
 
   // sample rate / channels of an Ogg Vorbis / Opus file (else null: taken from the decoded audio)
@@ -347,23 +360,27 @@
   }
 
   // ---- song settings ----------------------------------------------------------------------
-  for (const k of ['title', 'artist', 'mapper']) $('#' + k).addEventListener('input', () => { ed.project[k] = $('#' + k).value; changed(); });
+  // typed letter by letter, taken back as one change
+  let typed = null;
+  for (const [k, name] of [['title', '曲名'], ['artist', 'アーティスト'], ['mapper', '譜面作者']]) {
+    $('#' + k).addEventListener('input', () => { typed = typed || snapshot(); ed.project[k] = $('#' + k).value; changed(); });
+    $('#' + k).addEventListener('change', () => { if (typed) changedFrom(typed, name); typed = null; });
+  }
   $('#bpm').addEventListener('change', () => {
     const bpm = +$('#bpm').value;
     if (!(bpm >= 40 && bpm <= 300)) { $('#bpm').value = ed.project.bpm; return; }
-    edit(() => { ed.project.bpm = bpm; });
+    edit('BPM', () => { ed.project.bpm = bpm; });
   });
-  $('#offset').addEventListener('change', () => { ed.project.offset = Math.max(0, +$('#offset').value || 0); changed(); });
-  const misfitNote = (A, bpm) => { const v = S.tempoMisfit(A, bpm); return v ? `この BPM では、曲の約${Math.round(v * 10) * 10}%で拍がずれていきそうです（途中でテンポが変わる曲かもしれません）。` : ''; };
-  const HALF_NOTE = '拍が半拍ずれているかもしれません。曲を聴いて、ずれていたら「半拍ずらす」を押してください。';
+  $('#offset').addEventListener('change', () => edit('1拍目の位置', () => { ed.project.offset = Math.max(0, +$('#offset').value || 0); }));
+  const misfitNote = (A, bpm) => { const v = S.tempoMisfit(A, bpm); return v ? `この BPM では、曲の約${Math.round(v * 10) * 10}%で拍がずれます。` : ''; };
+  const HALF_NOTE = '拍が半拍ずれている可能性があります。目盛りが拍と拍の間にあるときは「半拍ずらす」を押してください。';
   // half a beat later; pressed again at the same place, back to where it was
   let halfMoved = null;
   $('#btnHalf').addEventListener('click', () => {
     const p = ed.project, half = 30 / p.bpm, back = halfMoved != null && Math.abs(p.offset - halfMoved) < 1e-6 && p.offset >= half;
-    p.offset += back ? -half : half; halfMoved = back ? null : p.offset;
-    $('#offset').value = p.offset.toFixed(3);
-    setStatus(`1拍目の位置を ${p.offset.toFixed(3)} 秒にしました（${back ? '元に戻しました' : '半拍うしろ'}）。`);
-    changed();
+    edit('半拍ずらす', () => { p.offset += back ? -half : half; });
+    halfMoved = back ? null : p.offset; $('#offset').value = p.offset.toFixed(3);
+    setStatus(`1拍目の位置を ${p.offset.toFixed(3)} 秒にしました。`);
   });
   $('#btnMeasure').addEventListener('click', async () => {
     if (!ed.audio) { setStatus('曲がありません。'); return; }
@@ -371,11 +388,10 @@
     try {
       const an = await S.analyzeFile(ed.audio.bytes.slice(0));
       const beat = S.phaseFor(an.A, ed.project.bpm), grid = S.beatGrid(an.A, an.snd, ed.project.bpm, beat.phase, 0, null);
-      ed.project.offset = grid.offset; halfMoved = null; $('#offset').value = grid.offset.toFixed(3);
+      edit('曲から測る', () => { ed.project.offset = grid.offset; }); halfMoved = null; $('#offset').value = grid.offset.toFixed(3);
       const c = an.candidates[0];
-      setStatus(`1拍目の位置を ${grid.offset.toFixed(3)} 秒にしました。` + (c && Math.abs(c.bpm - ed.project.bpm) > 0.5 ? `（曲から測った BPM の候補は ${an.candidates.slice(0, 3).map((x) => x.bpm).join('・')}）` : '') + misfitNote(an.A, ed.project.bpm) + (beat.unsure ? HALF_NOTE : ''));
-      changed();
-    } catch (err) { setStatus(`解析できませんでした（${err.message}）。`); }
+      setStatus(`1拍目の位置を ${grid.offset.toFixed(3)} 秒にしました。` + (c && Math.abs(c.bpm - ed.project.bpm) > 0.5 ? `曲から測った BPM は ${an.candidates.slice(0, 3).map((x) => x.bpm).join('、')} です。` : '') + misfitNote(an.A, ed.project.bpm) + (beat.unsure ? HALF_NOTE : ''));
+    } catch (err) { setStatus(`曲を解析できませんでした：${err.message}`); }
   });
 
   // ---- difficulties ------------------------------------------------------------------------
@@ -391,19 +407,19 @@
     }
     $('#countLen').value = String(dd().k);
     const cf = $('#copyFrom');
-    cf.innerHTML = '<option value="">コピー…</option>' + DIFFS.filter((d) => d !== ed.diff && ed.project.diffs[d].items.length).map((d) => `<option value="${d}">${d} の中身で置き換える</option>`).join('');
+    cf.innerHTML = '<option value="">ほかの難易度から…</option>' + DIFFS.filter((d) => d !== ed.diff && ed.project.diffs[d].items.length).map((d) => `<option value="${d}">${d} からコピー</option>`).join('');
   }
-  $('#countLen').addEventListener('change', () => { dd().k = +$('#countLen').value; changed(); });
+  $('#countLen').addEventListener('change', () => edit('1カウントの長さ', () => { dd().k = +$('#countLen').value; }));
   $('#copyFrom').addEventListener('change', () => {
     const from = $('#copyFrom').value;
     if (!from) return;
-    if (dd().items.length && !confirm(`${ed.diff} の中身を ${from} の中身で置き換えます。`)) { $('#copyFrom').value = ''; return; }
-    edit(() => {
+    edit(`${from} からコピー`, () => {
       const src = ed.project.diffs[from];
       dd().items = JSON.parse(JSON.stringify(src.items)).map((it) => Object.assign(it, { id: newId() }));
       dd().k = src.k; dd().scale = src.scale ? Object.assign({}, src.scale) : null;
       ed.sel = null;
     });
+    setStatus(`${ed.diff} を ${from} と同じ譜面に置き換えました。`);
   });
 
   // ---- palette ------------------------------------------------------------------------------
@@ -416,7 +432,7 @@
     if ($('#insFit').checked && ed.project) {
       const at = insertAt(), next = dd().items.filter((it) => it.type === 'part' && it.tick >= at - 0.5).map((it) => it.tick);
       if (next.length) gap = (Math.min(...next) - at) / (dd().k * TPB);
-      $('#gapInfo').textContent = gap === Infinity ? '（後ろは空き）' : `（${Math.round(gap * 100) / 100}カウント）`;
+      $('#gapInfo').textContent = gap === Infinity ? '' : `${Math.round(gap * 100) / 100}カウント`;
     } else $('#gapInfo').textContent = '';
     const add = (title, list) => {
       const shown = list.filter((x) => hit(x.name, x.id) && x.counts() <= gap + 1e-6);
@@ -426,7 +442,7 @@
       for (const x of shown) {
         const b = document.createElement('button'); b.className = 'p';
         b.innerHTML = `<span>${x.name}${x.extra || ''}</span><span class="len">${x.len}</span>`;
-        b.title = (x.desc || '') + '\nクリックで入れる（パーツを選んでいるときはその後ろ、ほかは再生位置）';
+        b.title = x.desc || '';
         b.addEventListener('click', () => insert(x.step()));
         g.appendChild(b);
       }
@@ -436,7 +452,7 @@
     const answer = $('#insAnswer').checked;
     for (const grp of D.groups) {
       add(grp.name, D.moves.filter((m) => m.group === grp.id).map((m) => ({
-        id: m.id, name: m.name, extra: (D.oneHand(m.id) ? ' ✋' : '') + (D.tooAlike(m) ? '（似た動きあり）' : D.comboOnly(m) ? '（コンビ用）' : D.previewOnly(m) ? '（試作）' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
+        id: m.id, name: m.name, extra: (D.oneHand(m.id) ? ' ✋' : '') + (D.tooAlike(m) ? '・似た動きあり' : D.comboOnly(m) ? '・コンビ用' : D.previewOnly(m) ? '・試作' : ''), len: `${m.beats * (answer ? 2 : 1)}カウント`,
         desc: `${m.desc}\n${D.stylesOf(m).map((k) => D.STYLES[k]).join('・')}${D.oneHand(m.id) ? '　✋ 片手だけの動き' : ''}`, counts: () => m.beats * (answer ? 2 : 1),
         step: () => {
           const mirror = $('#insMirror').checked;
@@ -457,7 +473,7 @@
         return { pose: p.id, beats: prep ? 2 : 1, prep: prep || undefined, mirror: $('#insMirror').checked || undefined };
       },
     })));
-    add('ステップ（壁）', D.body.map((b) => ({
+    add('壁のステップ', D.body.map((b) => ({
       id: b.id, name: b.name, len: '2カウント', desc: b.desc, counts: () => 2,
       step: () => ({ body: b.id, beats: 2, mirror: $('#insMirror').checked || undefined }),
     })));
@@ -486,7 +502,7 @@
       add.push(it); tick += partTicks(it);
     }
     // ending on a rest: nothing stays selected, so the next one goes in after the rest
-    edit(() => { dd().items.push(...add); ed.sel = list[list.length - 1].rest ? null : add[add.length - 1].id; });
+    edit('パーツを入れる', () => { dd().items.push(...add); ed.sel = list[list.length - 1].rest ? null : add[add.length - 1].id; });
     P.cursor = secOf(tick);
     keepInView(t0, tick);
     drawAll();
@@ -504,33 +520,33 @@
     const box = $('#insp');
     const it = ed.sel && findItem(ed.sel);
     if (!it) {
-      box.innerHTML = '<p class="hint">タイムラインのパーツかノーツを押すと、ここで直せます。<br>パーツは左右逆・起点から・長さ・大きさを変えられます。「ばらす」とノーツ1つずつになり、正面の画面でドラッグして動かせます。<br>正面の画面の下で「右手」などを選んで画面を押すと、再生位置にノーツを置けます。</p>';
+      box.innerHTML = '<p class="hint">タイムラインのパーツやノーツを押すと、ここに編集項目が出ます。</p>';
       return;
     }
     if (it.type === 'obj') {
       const o = it.obj;
-      const kind = o.wall ? `壁（${V.WALL_NAMES[o.wall] || o.wall}）` : `${{ R: '右手', L: '左手', B: '両手' }[o.hand]}の${o.nodes ? 'レール' : 'ノーツ'}`;
+      const kind = o.wall ? V.WALL_NAMES[o.wall] || o.wall : `${{ R: '右手', L: '左手', B: '両手' }[o.hand]}の${o.nodes ? 'レール' : 'ノーツ'}`;
       const cmOf = (g) => Math.round(g * W.GRID_M * 100);
-      box.innerHTML = `<div class="name">${kind}</div><div class="row hint">${mmss(secOf(tickOfObj(o)), 2)}（${countLabel(tickOfObj(o))}カウント目）</div>` +
+      box.innerHTML = `<div class="name">${kind}</div><div class="row hint">${mmss(secOf(tickOfObj(o)), 2)}・${countLabel(tickOfObj(o))}カウント目</div>` +
         (o.wall
           ? `<div class="row"><label class="f">種類 <select data-a="wall">${Object.keys(W.SLIDE_TYPES).concat(['crouch']).map((w) => `<option value="${w}"${w === o.wall ? ' selected' : ''}>${V.WALL_NAMES[w] || w}</option>`).join('')}</select></label></div>`
           : `<div class="row"><label class="f">手 <select data-a="hand">${['R', 'L', 'B'].map((h) => `<option value="${h}"${h === o.hand ? ' selected' : ''}>${HAND[h]}</option>`).join('')}</select></label></div>` +
             `<div class="row"><label class="f">横 <input type="number" step="1" data-a="x" value="${cmOf(o.head.x)}">cm</label><label class="f">縦 <input type="number" step="1" data-a="y" value="${cmOf(o.head.y)}">cm</label></div>` +
-            `<div class="row">${o.nodes ? '<button data-a="unrail" title="頭と終わりの2つのノーツにします">レールを切る</button>' : '<button data-a="rail" title="次の同じ手のノーツまでをレールでつなぎます">次のノーツとレールにする</button>'}</div>` +
-            '<p class="hint" style="margin:2px 0">正面の画面でドラッグして動かせます（<kbd>Alt</kbd> を押しながらで細かく）。</p>') +
+            `<div class="row">${o.nodes ? '<button data-a="unrail" title="始まりと終わりの2つのノーツに分ける">レールを切る</button>' : '<button data-a="rail" title="同じ手の次のノーツまでをレールにする">次のノーツとレールにする</button>'}</div>` +
+            '<p class="hint" style="margin:2px 0">正面の画面でドラッグして移動。<kbd>Alt</kbd> で細かく</p>') +
         '<div class="row"><button data-a="dup">複製</button><button data-a="del">消す</button></div>';
     } else {
       const st = it.step, pose = st.pose && D.poseIndex[st.pose];
-      const lens = st.move ? [1, 2].map((s) => [s, `${D.moveIndex[st.move].beats * s}カウント${s === 2 ? '（ゆっくり）' : ''}`])
+      const lens = st.move ? [1, 2].map((s) => [s, `${D.moveIndex[st.move].beats * s}カウント`])
         : [1, 2, 4].map((b) => [b, `${b}カウント`]);
       const curLen = st.move ? (st.stretch || 1) : (st.beats || 1);
       box.innerHTML = `<div class="name">${stepName(st)}</div>` +
-        `<div class="row hint">${mmss(secOf(it.tick), 2)} から（${countLabel(it.tick)}カウント目）・1カウント ${it.k === 0.5 ? '半拍' : it.k + '拍'}</div>` +
+        `<div class="row hint">${mmss(secOf(it.tick), 2)}・${countLabel(it.tick)}カウント目・1カウント ${it.k === 0.5 ? '半拍' : it.k + '拍'}</div>` +
         `<div class="row"><label class="f"><input type="checkbox" data-a="mirror"${st.mirror ? ' checked' : ''}> 左右逆</label>` +
         (pose && pose.prep ? `<label class="f"><input type="checkbox" data-a="prep"${st.prep ? ' checked' : ''}> 起点から</label>` : '') + '</div>' +
         `<div class="row"><label class="f">長さ <select data-a="len">${lens.map(([v, t]) => `<option value="${v}"${v === curLen ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
         `<label class="f">大きさ <select data-a="size">${[70, 80, 85, 90, 100, 110, 120].map((v) => `<option value="${v}"${Math.round((st.size || 1) * 100) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select></label></div>` +
-        '<div class="row"><button data-a="explode" title="このパーツをノーツ1つずつに分けます">ばらす</button><button data-a="dup">複製</button><button data-a="del">消す</button></div>';
+        '<div class="row"><button data-a="explode" title="ノーツ1つずつに分ける">ばらす</button><button data-a="dup">複製</button><button data-a="del">消す</button></div>';
     }
     box.querySelectorAll('[data-a]').forEach((el) => {
       const a = el.dataset.a;
@@ -541,7 +557,7 @@
         if (a === 'rail') return railSel();
         if (a === 'unrail') return unrailSel();
         if (it.type === 'obj') {
-          return edit(() => {
+          return edit({ wall: '壁の種類', hand: '手', x: '位置', y: '位置' }[a], () => {
             const o = it.obj;
             if (a === 'wall') o.wall = el.value;
             if (a === 'hand') o.hand = el.value;
@@ -552,7 +568,7 @@
             }
           });
         }
-        edit(() => {
+        edit({ mirror: '左右逆', prep: '起点から', len: '長さ', size: '大きさ' }[a], () => {
           const st = it.step;
           if (a === 'mirror') { if (el.checked) st.mirror = true; else delete st.mirror; }
           if (a === 'prep') { if (el.checked) { st.prep = true; st.beats = Math.max(2, st.beats || 1); } else delete st.prep; }
@@ -565,7 +581,7 @@
   function removeSel() {
     const it = ed.sel && findItem(ed.sel);
     if (!it) return;
-    edit(() => { dd().items = dd().items.filter((x) => x !== it); ed.sel = null; });
+    edit('消す', () => { dd().items = dd().items.filter((x) => x !== it); ed.sel = null; });
   }
   function duplicateSel() {
     const it = ed.sel && findItem(ed.sel);
@@ -577,7 +593,7 @@
       const dt = Math.max(TPB * dd().k, endOfObj(it.obj) - tickOfObj(it.obj) + TPB * dd().k);
       moveObj(copy.obj, dt);
     }
-    edit(() => { dd().items.push(copy); ed.sel = copy.id; });
+    edit('複製', () => { dd().items.push(copy); ed.sel = copy.id; });
   }
   // a part -> its notes, each an object of its own (they stay where the part put them)
   function explodeSel() {
@@ -585,11 +601,11 @@
     if (!it || it.type !== 'part') return;
     const c = compute(ed.diff);
     const mine = c.objects.filter((o) => c.owner.get(o) === it);
-    edit(() => {
+    edit('ばらす', () => {
       dd().items = dd().items.filter((x) => x !== it).concat(mine.map((o) => ({ id: newId(), type: 'obj', obj: JSON.parse(JSON.stringify(o)) })));
       ed.sel = null;
     });
-    setStatus(`${stepName(it.step)} を ${mine.length} 個のノーツに分けました。`);
+    setStatus(`「${stepName(it.step)}」を ${mine.length}個のノーツに分けました。`);
   }
   function moveObj(o, dt) {
     if (o.wall) { o.tick += dt; return; }
@@ -599,7 +615,7 @@
   function mirrorSel() {
     const it = ed.sel && findItem(ed.sel);
     if (!it) return;
-    edit(() => {
+    edit('左右逆', () => {
       if (it.type === 'part') { if (it.step.mirror) delete it.step.mirror; else it.step.mirror = true; return; }
       mirrorObj(it.obj);
     });
@@ -617,8 +633,8 @@
     const o = it.obj;
     const next = dd().items.filter((x) => x.type === 'obj' && !x.obj.wall && x.obj.hand === o.hand && x.obj.head.tick > o.head.tick)
       .sort((a, b) => a.obj.head.tick - b.obj.head.tick)[0];
-    if (!next) { setStatus(`後ろに${HAND[o.hand]}のばらのノーツがありません（パーツのノーツは「ばらす」とつなげられます）。`); return; }
-    edit(() => {
+    if (!next) { setStatus(`後ろに${HAND[o.hand]}のノーツがありません。パーツの中のノーツとつなぐときは、先に「ばらす」を押してください。`); return; }
+    edit('レールにする', () => {
       const a = o.head, mid = next.obj.head;
       const nodes = [], span = mid.tick - a.tick;
       for (let t = a.tick + 16; t < mid.tick; t += 16) { const u = (t - a.tick) / span; nodes.push({ tick: t, x: a.x + (mid.x - a.x) * u, y: a.y + (mid.y - a.y) * u }); }
@@ -631,7 +647,7 @@
   function unrailSel() {
     const it = ed.sel && findItem(ed.sel);
     if (!it || it.type !== 'obj' || !it.obj.nodes) return;
-    edit(() => {
+    edit('レールを切る', () => {
       const e = it.obj.nodes[it.obj.nodes.length - 1];
       it.obj.nodes = null;
       dd().items.push({ id: newId(), type: 'obj', obj: { hand: it.obj.hand, head: { tick: e.tick, x: e.x, y: e.y }, nodes: null } });
@@ -642,7 +658,7 @@
     if (!it) return;
     const sn = +$('#snap').value || 0.25;
     const dt = Math.round(dir * sn * (it.type === 'part' ? it.k : dd().k) * TPB);
-    edit(() => { if (it.type === 'part') it.tick = Math.max(0, it.tick + dt); else moveObj(it.obj, dt); });
+    edit('移動', () => { if (it.type === 'part') it.tick = Math.max(0, it.tick + dt); else moveObj(it.obj, dt); });
   }
 
   // ---- timeline -------------------------------------------------------------------------
@@ -785,29 +801,31 @@
     const marked = it ? new Set(c.objects.filter((o) => c.owner.get(o) === it)) : null;
     const p = ed.project, b = timeMap().beat(songTime());
     const groove = $('#groove').checked ? window.DanceMannequin.grooveAt(b, { bpm: p.bpm, from: 0 }) : null;
-    V.draw(view, c.view, { T: songTime(), groove, limits: ed.project.limits, eye: ed.project.eye, mannequin: $('#mannequin').checked, colors: COLORS(), marked });
+    const opts = { T: songTime(), groove, limits: ed.project.limits, eye: ed.project.eye, mannequin: $('#mannequin').checked, colors: COLORS(), marked };
+    V.draw(view, c.view, opts);
+    if ($('#showTop').checked) V.drawTop($('#viewTop'), c.view, Object.assign(opts, { map: timeMap() }));
   }
   function drawStats() {
     const c = compute(ed.diff);
     const notes = c.objects.filter((o) => !o.wall), walls = c.objects.length - notes.length;
     const rails = notes.filter((o) => o.nodes).length;
     const ts = notes.map((o) => secOf(o.head.tick)), span = ts.length > 1 ? Math.max(...ts) - Math.min(...ts) : 0;
-    $('#stats').textContent = `${ed.diff}：ノーツ ${notes.length}（うちレール ${rails}）・壁 ${walls}` + (span ? `・1秒あたり ${(notes.length / span).toFixed(2)}` : '') +
+    $('#stats').textContent = `${ed.diff}：ノーツ ${notes.length}・レール ${rails}・壁 ${walls}` + (span ? `・1秒あたり ${(notes.length / span).toFixed(2)}` : '') +
       `・パーツ ${dd().items.filter((x) => x.type === 'part').length}・ばらのノーツ ${dd().items.filter((x) => x.type === 'obj').length}`;
     const msgs = [];
     const parts = dd().items.filter((x) => x.type === 'part').sort((a, b) => a.tick - b.tick);
     const over = [];
     for (let i = 1; i < parts.length; i++) {
       const prev = parts[i - 1];
-      if (parts[i].tick < prev.tick + partTicks(prev) - 0.5) over.push(`${countLabel(parts[i].tick)}（${stepName(prev.step)} と ${stepName(parts[i].step)}）`);
+      if (parts[i].tick < prev.tick + partTicks(prev) - 0.5) over.push(countLabel(parts[i].tick));
     }
-    if (over.length) msgs.push(['warn', `重なっているパーツがあります：${over.slice(0, 5).join('、')}${over.length > 5 ? ` ほか ${over.length - 5} か所` : ''}。重なったところは両方のノーツが出ます。`]);
-    if (c.pulled) msgs.push(['warn', `上限の外に出るノーツ ${c.pulled} 個を、体の中心へ寄せて書き出します。`]);
+    if (over.length) msgs.push(['warn', `パーツが重なっています：${over.slice(0, 5).join('、')}${over.length > 5 ? ` ほか ${over.length - 5}か所` : ''}カウント目`]);
+    if (c.pulled) msgs.push(['warn', `届く距離を超えるノーツ ${c.pulled}個は、内側へ寄せて書き出します。`]);
     for (const pr of c.problems || []) msgs.push(['warn', `壁のルール違反：${pr}`]);
     // the checks (red marks on the timeline): each with its time, to jump there
     const SHOW = 8;
     const ck = c.checks.slice(0, SHOW).map((x) => ['warn', `<a data-t="${x.tick}">${mmss(secOf(x.tick), 1)}</a> ${x.text}`]);
-    if (c.checks.length > SHOW) ck.push(['warn', `ほか ${c.checks.length - SHOW} か所（タイムラインの赤い印）`]);
+    if (c.checks.length > SHOW) ck.push(['warn', `ほか ${c.checks.length - SHOW}か所。タイムラインに赤い印で表示`]);
     const html = msgs.concat(ck).map(([cl, t]) => `<li class="${cl}">${t}</li>`).join('');
     if ($('#msgs').innerHTML !== html) $('#msgs').innerHTML = html;
   }
@@ -899,7 +917,7 @@
       return;
     }
     if (!drag) return;
-    if (drag.moved) { ed.undo.push(drag.base); ed.redo = []; changed(); }
+    if (drag.moved) changedFrom(drag.base, '移動');
     drag = null;
   });
   // a double click on the ruler: the 8 counts there
@@ -939,9 +957,9 @@
   function renderRange() {
     const r = ed.range;
     $('#rangeInfo').textContent = r
-      ? `範囲：${countLabel(r.a)}〜（${Math.round((r.b - r.a) / (dd().k * TPB) * 100) / 100}カウント、${itemsIn(r).length} 個）`
-      : ed.clip ? `コピーしたもの：${ed.clip.items.length} 個（${Math.round(ed.clip.len / (dd().k * TPB) * 100) / 100}カウント）。貼り付けは再生位置に入ります。`
-        : '目盛りの上をドラッグすると範囲を選べます（ダブルクリックで8カウント）。';
+      ? `範囲：${countLabel(r.a)} から ${Math.round((r.b - r.a) / (dd().k * TPB) * 100) / 100}カウント・${itemsIn(r).length}個`
+      : ed.clip ? `コピー中：${Math.round(ed.clip.len / (dd().k * TPB) * 100) / 100}カウント・${ed.clip.items.length}個。再生位置に貼り付けます。`
+        : '目盛りをドラッグすると範囲を選べます。';
     document.querySelectorAll('[data-r]').forEach((b) => {
       const a = b.dataset.r;
       b.disabled = a.startsWith('paste') ? !ed.clip : !ed.range && !ed.sel;
@@ -957,8 +975,8 @@
     const src = copySource();
     if (!src || !src.items.length) { setStatus('コピーするものがありません。'); return; }
     ed.clip = { len: src.len, items: src.items.map((it) => { const c = clone(it); shiftItem(c, -src.from); return c; }) };
-    if (cut) edit(() => { const gone = new Set(src.items); dd().items = dd().items.filter((x) => !gone.has(x)); ed.sel = null; });
-    setStatus(`${src.items.length} 個を${cut ? '切り取り' : 'コピー'}しました。`);
+    if (cut) edit('切り取り', () => { const gone = new Set(src.items); dd().items = dd().items.filter((x) => !gone.has(x)); ed.sel = null; });
+    setStatus(`${src.items.length}個を${cut ? '切り取り' : 'コピーし'}ました。`);
     renderRange();
   }
   function pasteClip(mirror) {
@@ -969,17 +987,17 @@
       if (mirror) { if (c.type === 'part') { if (c.step.mirror) delete c.step.mirror; else c.step.mirror = true; } else mirrorObj(c.obj); }
       return c;
     });
-    edit(() => { dd().items.push(...add); ed.sel = null; ed.range = { a: at, b: Math.round(at + ed.clip.len) }; });
+    edit('貼り付け', () => { dd().items.push(...add); ed.sel = null; ed.range = { a: at, b: Math.round(at + ed.clip.len) }; });
     P.cursor = secOf(at + ed.clip.len); keepInView(at, at + ed.clip.len);
     renderRange(); drawAll();
-    setStatus(`${add.length} 個を${mirror ? '左右逆で' : ''}貼り付けました。`);
+    setStatus(`${add.length}個を${mirror ? '左右逆で' : ''}貼り付けました。`);
   }
   function deleteRange() {
     if (!ed.range) return removeSel();
     const gone = new Set(itemsIn(ed.range));
     if (!gone.size) return;
-    edit(() => { dd().items = dd().items.filter((x) => !gone.has(x)); ed.sel = null; });
-    setStatus(`範囲の ${gone.size} 個を消しました。`);
+    edit('範囲を消す', () => { dd().items = dd().items.filter((x) => !gone.has(x)); ed.sel = null; });
+    setStatus(`範囲の ${gone.size}個を消しました。`);
     renderRange();
   }
   document.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => {
@@ -1015,7 +1033,7 @@
     if (!best) { ed.sel = null; renderInspector(); drawAll(); return; }
     const it = c.owner.get(best.src);
     ed.sel = it.id; renderInspector(); drawAll();
-    if (it.type !== 'obj') { setStatus('パーツのノーツは、右の欄の「ばらす」でノーツに分けると動かせます。'); return; }
+    if (it.type !== 'obj') { setStatus('パーツの中のノーツは、「ばらす」を押すと1つずつ動かせます。'); return; }
     view.setPointerCapture(e.pointerId);
     vdrag = { it, g0: g, orig: clone(it.obj), base: snapshot(), moved: false };
   });
@@ -1031,7 +1049,7 @@
   });
   view.addEventListener('pointerup', () => {
     if (!vdrag) return;
-    if (vdrag.moved) { ed.undo.push(vdrag.base); ed.redo = []; changed(); }
+    if (vdrag.moved) changedFrom(vdrag.base, '移動');
     vdrag = null;
   });
   function moveXY(o, dx, dy) {
@@ -1042,7 +1060,7 @@
   function placeNote(hand, x, y) {
     const k = dd().k, tick = snapTick(tickOfSec(songTime()), k);
     const it = { id: newId(), type: 'obj', obj: { hand, head: { tick, x, y }, nodes: null } };
-    edit(() => { dd().items.push(it); ed.sel = it.id; });
+    edit('ノーツを置く', () => { dd().items.push(it); ed.sel = it.id; });
     if ($('#placeNext').checked) {
       const sn = +$('#snap').value || 1;
       P.cursor = secOf(tick + sn * k * TPB) - 0.02;
@@ -1054,14 +1072,12 @@
     if (!ed.project) return;
     const tick = snapTick(tickOfSec(songTime()), dd().k);
     const it = { id: newId(), type: 'obj', obj: { wall: $('#wallKind').value, tick } };
-    edit(() => { dd().items.push(it); ed.sel = it.id; });
+    edit('壁を置く', () => { dd().items.push(it); ed.sel = it.id; });
   });
 
   document.addEventListener('keydown', (e) => {
     if (!ed.project || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && !/checkbox|radio/.test(document.activeElement.type)) return;
     if (e.key === ' ') { e.preventDefault(); P.src ? stopPlay() : play(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? '#btnRedo' : '#btnUndo').click(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); $('#btnRedo').click(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSel(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); copyRange(false); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') { e.preventDefault(); copyRange(true); return; }
@@ -1072,7 +1088,7 @@
     if (e.shiftKey && selIt && selIt.type === 'obj' && !selIt.obj.wall && /^Arrow/.test(e.key)) {
       e.preventDefault();
       const st = e.altKey ? 0.05 : 0.25, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, st], ArrowDown: [0, -st] }[e.key];
-      edit(() => moveXY(selIt.obj, d[0], d[1]));
+      edit('移動', () => moveXY(selIt.obj, d[0], d[1]));
       return;
     }
     if (e.key.toLowerCase() === 'm' && !e.ctrlKey) { mirrorSel(); return; }
@@ -1086,25 +1102,26 @@
   });
 
   // ---- playback ---------------------------------------------------------------------------
-  const P = { ac: null, src: null, t0: 0, cursor: 0, raf: 0 };
+  const P = { ac: null, src: null, cursor: 0, raf: 0, rate: 1 };      // src: SlowPlay.start, rate: how fast
   function ensureAC() { if (!P.ac) P.ac = new (window.AudioContext || window.webkitAudioContext)(); return P.ac; }
-  function songTime() { return P.src ? P.ac.currentTime - P.t0 : P.cursor; }
+  function songTime() { return P.src ? P.src.time() : P.cursor; }
   function play(from = P.cursor) {
-    if (!ed.buffer) { setStatus('曲がないので再生できません。'); return; }
+    if (!ed.buffer) { setStatus('曲がないため再生できません。'); return; }
     stopPlay(true);
     const ac = ensureAC();
-    const s = ac.createBufferSource(); s.buffer = ed.buffer; s.connect(ac.destination);
-    s.start(0, Math.max(0, from)); P.src = s; P.t0 = ac.currentTime - from;
-    s.onended = () => { if (P.src === s) { P.src = null; P.cursor = 0; $('#btnPlay').textContent = '再生'; drawAll(); } };
+    const s = P.src = window.SlowPlay.start(ac, ed.buffer, { from, rate: P.rate, onended: () => { if (P.src === s) { P.src = null; P.cursor = 0; $('#btnPlay').textContent = '再生'; drawAll(); } } });
     $('#btnPlay').textContent = '停止';
     loop();
   }
   function stopPlay(keep) {
-    if (P.src) { const s = P.src; P.src = null; if (!keep) P.cursor = P.ac.currentTime - P.t0; try { s.stop(); } catch (e) { /* already stopped */ } }
+    if (P.src) { const s = P.src; P.src = null; if (!keep) P.cursor = s.time(); s.stop(); }
     $('#btnPlay').textContent = '再生';
   }
   function seek(t) { P.cursor = Math.max(0, t); if (P.src) play(P.cursor); else { if ($('#insFit').checked && !ed.sel) renderPalette(); drawAll(); } }
   $('#btnPlay').addEventListener('click', () => (P.src ? stopPlay() : play()));
+  $('#showTop').addEventListener('change', () => { $('#topbox').hidden = !$('#showTop').checked; drawFront(); });
+  $('#rate').innerHTML = window.SlowPlay.options();
+  $('#rate').addEventListener('change', (e) => { const t = songTime(); P.rate = +e.target.value; e.target.blur(); if (P.src) play(t); });
   function loop() {
     cancelAnimationFrame(P.raf);
     const step = () => {
@@ -1139,36 +1156,61 @@
     if (btn.dataset.busy) return;
     btn.dataset.busy = '1';
     try {
-      const p = ed.project, title = (p.title || '').trim() || 'Dance Map';
-      const difficulties = {};
-      for (const d of DIFFS) {
-        const objs = compute(d).objects;
-        if (objs.some((o) => !o.wall)) difficulties[d] = timeMap().toFile(objs.slice().sort((a, b) => tickOfObj(a) - tickOfObj(b)));
-      }
-      if (!Object.keys(difficulties).length) { setStatus('ノーツのある難易度がありません。'); return; }
-      const song = await songAudio();
-      const cover = await window.CoverArt.toPng(p.cover, title);
-      const meta = {
-        name: title, artist: (p.artist || '').trim() || 'Unknown', mapper: (p.mapper || '').trim(),
-        bpm: p.bpm, audioName: 'song.ogg', audioRate: song.rate, audioChannels: song.channels,
-        coverName: 'cover.png', coverBase64: base64(cover),
-      };
-      const zip = W.buildSynth({ meta, difficulties, audio: song.bytes, cover, durationSeconds: ed.buffer ? ed.buffer.duration : songLen() });
-      const name = download(zip, `${title}.synth`);
-      setStatus(`${name} を書き出しました（${Object.keys(difficulties).join('・')}）。`);
+      const built = await buildMap();
+      if (!built) { setStatus('ノーツのある難易度がありません。'); return; }
+      const name = download(built.zip, `${built.title}.synth`);
+      setStatus(`${name} を書き出しました：${built.diffs.join('・')}`);
     } catch (err) {
-      setStatus(`書き出せませんでした（${err.message}）。`);
+      setStatus(`書き出せませんでした：${err.message}`);
     } finally { delete btn.dataset.busy; }
   });
+  // the map itself: { meta, difficulties }, or null when no difficulty has a note
+  function mapParts() {
+    const p = ed.project, difficulties = {};
+    for (const d of DIFFS) {
+      const objs = compute(d).objects;
+      if (objs.some((o) => !o.wall)) difficulties[d] = timeMap().toFile(objs.slice().sort((a, b) => tickOfObj(a) - tickOfObj(b)));
+    }
+    if (!Object.keys(difficulties).length) return null;
+    return { meta: { name: (p.title || '').trim() || 'Dance Map', artist: (p.artist || '').trim() || 'Unknown', mapper: (p.mapper || '').trim(), bpm: p.bpm }, difficulties };
+  }
+  // as a .synth: { zip, title, diffs } or null
+  async function buildMap() {
+    const parts = mapParts();
+    if (!parts) return null;
+    const { meta, difficulties } = parts, title = meta.name;
+    const song = await songAudio();
+    const cover = await window.CoverArt.toPng(ed.project.cover, title);
+    Object.assign(meta, { audioName: 'song.ogg', audioRate: song.rate, audioChannels: song.channels, coverName: 'cover.png', coverBase64: base64(cover) });
+    const zip = W.buildSynth({ meta, difficulties, audio: song.bytes, cover, durationSeconds: ed.buffer ? ed.buffer.duration : songLen() });
+    return { zip, title, diffs: Object.keys(difficulties) };
+  }
+  // for other people: without the song and its jacket (src/share-map.js)
+  window.ShareMap.button($('#btnShare'), {
+    note: $('#shareNote'), copy: $('#btnShareText'), out: $('#shareOut'), status: (text) => setStatus(text),
+    build: () => {
+      if (!ed.project) return null;
+      if (!ed.buffer) throw new Error('曲が入っていません');
+      const parts = mapParts();
+      return parts && Object.assign(parts, { audio: ed.buffer });
+    },
+  });
+  // straight to the headset (src/quest-send.js); the header line says what to do there
+  if (!window.QuestSend.supported()) $('#btnQuest').parentElement.style.display = 'none';
+  else window.QuestSend.button($('#btnQuest'), { ready: () => !!ed.project, build: buildMap, status: () => {}, note: $('#status') });
+
+  // the small box closes on a click beside it, or Esc
+  document.addEventListener('pointerdown', (e) => { const m = $('#shareMenu'); if (m.open && !m.contains(e.target) && !e.target.closest('#helpPop')) m.open = false; });
+  $('#shareMenu').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#shareMenu').open = false; $('#shareMenu summary').focus(); } });
 
   // ---- start ------------------------------------------------------------------------------
   window.DanceEditor = ed;   // for checking from the browser console
   (async () => {
     try {
       const p = await Store.load('current');
-      $('#btnResume').disabled = !p;
+      $('#btnResume').hidden = !p; $('#noResume').hidden = !!p;
       if (p && (p.handoff || new URLSearchParams(location.search).has('resume'))) await resume();
-      else if (p) $('#btnResume').textContent = `保存してある作業を開く（${p.title || '無題'}）`;
-    } catch (e) { setStatus(`ブラウザの保存領域が使えません（${e.message}）。`); }
+      else if (p) $('#btnResume').textContent = `「${p.title || '無題'}」の続きを開く`;
+    } catch (e) { setStatus(`ブラウザの保存領域が使えません：${e.message}`); }
   })();
 })();

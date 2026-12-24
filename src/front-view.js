@@ -6,6 +6,7 @@
  *   const v = DanceFrontView.prepare(objects, bpm);       // writer objects (grid, ticks); or
  *                                     // a function tick -> s (TempoMap) in place of bpm
  *   DanceFrontView.draw(canvas, v, { T, limits, eye, mannequin, groove, colors, marked });
+ *   DanceFrontView.drawTop(canvas, v, { ...the same, map });     // from above: left-right and time
  */
 (function (root) {
   'use strict';
@@ -140,5 +141,104 @@
     g.setLineDash([]);
   }
 
-  root.DanceFrontView = { prepare, draw, WALL_NAMES };
+  /*
+   * The same moment from above: left and right as in the front view, the time to come going up.
+   * The player is at the bottom and every note comes down to one line; the depth of the hands is
+   * not in a map, so the hands stay on that line. A higher note is drawn bigger (closer to the eye).
+   * opts: as draw(), and map (TempoMap, optional): lines on the beats, thick at the bars.
+   * The canvas takes the shape of its box.
+   */
+  const TOP_AHEAD = 2.4, TOP_LINE = 0.8;       // s shown above the line; where the line is
+  const wallSpan = (kind) => {                 // left and right end of a wall a little above the center
+    const p = WV.KINDS[kind].poly, xs = [], y = 1;
+    p.forEach((a, i) => { const b = p[(i + 1) % p.length]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])); });
+    return [Math.min(...xs), Math.max(...xs)];
+  };
+  function drawTop(canvas, v, opts) {
+    const w0 = canvas.clientWidth, h0 = canvas.clientHeight;
+    if (!w0 || !h0) return;
+    const W = 640, H = Math.round(640 * h0 / w0);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    const g = canvas.getContext('2d'), U = W / 17, line = H * TOP_LINE, T = opts.T, col = opts.colors;
+    const px = (x) => W / 2 + x * U, py = (t) => line - (t - T) / TOP_AHEAD * line, size = (y) => U * Math.max(0.32, 0.5 + y * 0.045);
+    g.fillStyle = '#191b22'; g.fillRect(0, 0, W, H);
+    if (opts.map) {
+      const last = Math.floor(opts.map.beat(T + TOP_AHEAD));
+      for (let b = Math.max(0, Math.ceil(opts.map.beat(T))); b <= last; b++) {
+        const y = py(opts.map.sec(b)), bar = b % 4 === 0;
+        g.fillStyle = `rgba(255,255,255,${bar ? 0.26 : 0.09})`; g.fillRect(0, y - (bar ? 1 : 0.5), W, bar ? 2 : 1);
+      }
+    }
+    g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(px(0) - 0.5, 0, 1, line);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, line - 1.5, W, 3);
+    if (!v) return;
+    // walls: where they block, as a band across
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${U * 0.6}px system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif`;
+    for (const o of v.walls) {
+      if (o.t < T - 0.1 || o.t > T + TOP_AHEAD || !WV.KINDS[o.wall]) continue;
+      const [a, b] = wallSpan(o.wall), y = py(o.t);
+      g.globalAlpha = 0.6; g.fillStyle = WALL_ON_DARK; g.fillRect(px(a), y - U * 0.45, (b - a) * U, U * 0.9);
+      g.globalAlpha = 1; g.fillStyle = '#191b22'; g.fillText(WV.KINDS[o.wall].text, px(Math.max(-5, Math.min(5, (a + b) / 2))), y);
+    }
+    // the way each hand goes from note to note
+    g.lineWidth = 2;
+    for (const h of ['R', 'L']) {
+      g.strokeStyle = col[h]; g.globalAlpha = 0.35; g.beginPath();
+      const ps = v.handPaths[h];
+      for (let i = 1; i < ps.length; i++) {
+        const a = ps[i - 1].pts[ps[i - 1].pts.length - 1], b = ps[i].pts[0];
+        if (b.t < T || a.t > T + TOP_AHEAD || b.t - a.t > 2) continue;
+        const u = a.t < T ? (T - a.t) / (b.t - a.t) : 0;      // from the line on
+        g.moveTo(px(a.x + (b.x - a.x) * u), py(a.t + (b.t - a.t) * u)); g.lineTo(px(b.x), py(b.t));
+      }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    // the player: the shoulders, the head and an arm to each hand on the line
+    if (opts.mannequin && M) {
+      const lm = opts.limits || L.REACH_DEFAULTS, sh = L.shoulderOf(lm), body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
+      const rest = (k) => M.restWith(M.restOf(body, k), opts.groove);
+      const hands = { R: M.handAt(v.handPaths.R, T, rest(1)), L: M.handAt(v.handPaths.L, T, rest(-1)) };
+      const lean = M.leanWith(WV.bodyAt(v.walls, T), L.leanFor(hands.R, hands.L, lm)).x + L.cm(opts.groove ? opts.groove.x : 0);
+      const y = line + Math.min(H - line, U * 4) * 0.5;
+      g.lineCap = 'round';
+      for (const [h, k] of [['R', 1], ['L', -1]]) {
+        g.strokeStyle = 'rgba(223,228,242,.55)'; g.lineWidth = U * 0.42;
+        g.beginPath(); g.moveTo(px(lean + body.x * k), y); g.lineTo(px(hands[h][0]), line); g.stroke();
+        g.fillStyle = col[h]; g.beginPath(); g.arc(px(hands[h][0]), line, U * 0.3, 0, Math.PI * 2); g.fill();
+      }
+      g.fillStyle = 'rgba(223,228,242,.6)'; g.beginPath(); g.ellipse(px(lean), y, (body.x + 0.35) * U, U * 0.62, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#dfe4f2'; g.beginPath(); g.arc(px(lean), y, U * 0.62, 0, Math.PI * 2); g.fill();
+      g.lineCap = 'butt';
+    }
+    // the notes, the farthest first
+    const seen = v.data.filter((o) => !o.wall && o.t <= T + TOP_AHEAD && (o.nodes ? o.nodes[o.nodes.length - 1].t : o.t) >= T - FLASH);
+    for (const o of seen) {
+      if (!o.nodes) continue;
+      const pts = [{ t: o.t, x: o.x }, ...o.nodes];
+      g.strokeStyle = col[o.hand] || col.R; g.globalAlpha = 0.8; g.lineWidth = U * 0.26; g.lineJoin = 'round'; g.beginPath();
+      let on = false;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        if (b.t <= T || b.t <= a.t) continue;
+        if (!on) { const u = a.t < T ? (T - a.t) / (b.t - a.t) : 0; g.moveTo(px(a.x + (b.x - a.x) * u), py(a.t + (b.t - a.t) * u)); on = true; }
+        g.lineTo(px(b.x), py(b.t));
+      }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    for (const o of seen.slice().sort((a, b) => b.t - a.t || a.y - b.y)) {
+      const c = col[o.hand] || col.R, r = size(o.y);
+      if (o.t >= T - 0.02) {
+        g.fillStyle = c; g.beginPath(); g.arc(px(o.x), py(o.t), r, 0, Math.PI * 2); g.fill();
+        if (opts.marked && opts.marked.has(o.src)) { g.strokeStyle = '#ffe066'; g.lineWidth = 3; g.stroke(); }
+      } else if (T - o.t < FLASH) {
+        const age = (T - o.t) / FLASH;
+        g.globalAlpha = 1 - age; g.strokeStyle = '#fff'; g.lineWidth = 4;
+        g.beginPath(); g.arc(px(o.x), line, r * (1 + 1.4 * age), 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
+      }
+    }
+  }
+
+  root.DanceFrontView = { prepare, draw, drawTop, WALL_NAMES };
 })(typeof self !== 'undefined' ? self : this);

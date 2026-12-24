@@ -9,6 +9,9 @@
  * quality: Vorbis VBR quality -1..10 (4 is about 128 kbit/s in stereo).
  * onProgress(0..1) is called as the encoding goes; it yields to the page between blocks so the
  * progress bar can move.
+ *
+ *   OggEncode.info(bytes) -> { rate, channels } of an Ogg Vorbis file, else null
+ *
  * Runs in the browser and in Node.
  */
 (function (root, factory) {
@@ -56,5 +59,15 @@
     return out;
   }
 
-  return { encode, QUALITY };
+  // from its first header, which is near the start of the file
+  function info(b) {
+    for (let i = 0; i < Math.min(b.length - 16, 4096); i++) {
+      if (b[i] === 1 && String.fromCharCode(...b.subarray(i + 1, i + 7)) === 'vorbis') {
+        return { channels: b[i + 11], rate: b[i + 12] | b[i + 13] << 8 | b[i + 14] << 16 | b[i + 15] << 24 };
+      }
+    }
+    return null;
+  }
+
+  return { encode, info, QUALITY };
 });

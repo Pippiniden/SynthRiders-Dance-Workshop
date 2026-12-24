@@ -29,7 +29,7 @@
       for (let i = 1; i < hits.length; i++) {
         const a = hits[i - 1], b = hits[i], dt = b.t0 - a.t1, d = Math.hypot(a.z[0] - b.a[0], a.z[1] - b.a[1]);
         if (d < SAME && dt > 1e-6 && dt <= AGAIN_BEATS && !(a.rail || a.end)) out.add(`${JA[h]}が同じ場所を続けて叩く`);
-        if ((a.rail || a.end) && d >= SAME && dt * sp < RAIL_EXIT_S) out.add(`${JA[h]}の線のあと、次まで短い`);
+        if ((a.rail || a.end) && d >= SAME && dt * sp < RAIL_EXIT_S) out.add(`${JA[h]}の線から次までが短い`);
       }
     }
     const yellowRails = ex.B.filter((tr) => tr.kind === 'rail');
