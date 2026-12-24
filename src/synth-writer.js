@@ -245,6 +245,17 @@
     return out;
   }
 
+  // the files in a .synth, for makeZip. audio / cover: Uint8Array
+  function synthFiles({ beatmap, trackData, audio, cover }) {
+    const files = [
+      { name: 'beatmap.meta.bin', data: utf8Bom(crlf(JSON.stringify(beatmap, null, 2))) },
+      { name: 'track.data.json', data: utf16leBom(crlf(JSON.stringify(trackData, null, 4))) },
+      { name: beatmap.AudioName, data: audio },
+    ];
+    if (cover && beatmap.Artwork) files.push({ name: beatmap.Artwork, data: cover });
+    return files;
+  }
+
   /*
    * Builds the whole .synth file.
    * audio / cover: Uint8Array. Returns Uint8Array (zip bytes).
@@ -252,17 +263,11 @@
   function buildSynth({ meta, difficulties, audio, cover, durationSeconds, deflateRaw }) {
     const beatmap = buildBeatmap(meta, difficulties);
     const trackData = buildTrackData(meta, difficulties, durationSeconds);
-    const files = [
-      { name: 'beatmap.meta.bin', data: utf8Bom(crlf(JSON.stringify(beatmap, null, 2))) },
-      { name: 'track.data.json', data: utf16leBom(crlf(JSON.stringify(trackData, null, 4))) },
-      { name: meta.audioName, data: audio },
-    ];
-    if (cover && meta.coverName) files.push({ name: meta.coverName, data: cover });
-    return makeZip(files, deflateRaw);
+    return makeZip(synthFiles({ beatmap, trackData, audio, cover }), deflateRaw);
   }
 
   return {
     GRID_M, TICKS_PER_BEAT, Z_PER_SECOND, DIFFICULTIES,
-    SLIDE_TYPES, buildTrack, buildWalls, buildBeatmap, buildTrackData, makeZip, buildSynth, crc32,
+    SLIDE_TYPES, buildTrack, buildWalls, buildBeatmap, buildTrackData, makeZip, synthFiles, buildSynth, crc32,
   };
 });

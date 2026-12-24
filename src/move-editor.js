@@ -38,11 +38,22 @@
   const byId = (id) => S.mv.ev.find((e) => e.id === id) || null;
   const endT = (e) => e.t + (e.kind === 'rail' ? e.len : 0);
   const clone = (x) => JSON.parse(JSON.stringify(x));
-  const say = (t) => { $('#status').textContent = t; };
+  const say = window.DanceUI.status($('#status'));
   const opt = (id) => +$('#' + id).value;
-  function edit(fn) { S.undo.push(JSON.stringify(S.mv)); if (S.undo.length > 100) S.undo.shift(); S.redo = []; fn(); changed(); }
+  // saved: the kept moves as well, for what changes that list (saving over one, deleting one)
+  const snapshot = (saved) => JSON.stringify({ mv: S.mv, ...(saved ? { saved: read(KEY, []) } : {}) });
+  function changedFrom(was, name) { S.undo.push({ was, name }); if (S.undo.length > 100) S.undo.shift(); S.redo = []; changed(); }
+  function edit(name, fn) { const was = snapshot(); fn(); changedFrom(was, name); }
   function changed() { S.cache = null; if (S.sel && !byId(S.sel)) S.sel = null; draft(); render(); }
-  function step(from, to) { if (!from.length) return; to.push(JSON.stringify(S.mv)); S.mv = JSON.parse(from.pop()); fields(); changed(); }
+  function travel(from, to, done) {
+    const e = S[from].pop(); if (!e) return;
+    const was = JSON.parse(e.was); S[to].push({ was: snapshot(was.saved), name: e.name });
+    if (S.play) stop();
+    S.mv = was.mv; if (was.saved) { write(KEY, was.saved); savedList(); }
+    S.T = Math.min(S.T, S.mv.beats - 0.25); fields(); changed(); say(`「${e.name}」を${done}。`);
+  }
+  const histButtons = window.DanceUI.history(() => travel('undo', 'redo', '元に戻しました'), () => travel('redo', 'undo', 'やり直しました'));
+  const lastName = (list) => (list.length ? list[list.length - 1].name : '');
 
   // ---- events -> dictionary tracks -> what the player gets ---------------------------------
   const circlePts = (c, t, len) => {
@@ -98,39 +109,39 @@
     const m = L.measure(one, c.scale, S.mv.bpm), head = L.headOf(c.scale);
     const evs = S.mv.ev.filter((e) => e.kind !== 'wall').slice().sort((a, b) => a.t - b.t);
     const g2 = (e) => { const tr = trackOf(e); return tr.points.map((p) => [p[0], ...D.toGrid(tr, p[1], p[2], c.scale)]); };
-    if (!evs.length) return [{ text: 'まだノーツがありません', t: null, info: true }];
+    if (!evs.length) return [{ text: 'ノーツがありません', t: null, info: true }];
     if (m.head) { const e = evs.find((x) => g2(x).some((p) => Math.hypot(p[1] - head.x, p[2] - head.y) < head.r)); warn('顔の前を通っています', e ? e.t : 0); }
-    if (m.eye) warn('目の高さの線があり、見えにくくなります', (evs.find((x) => x.kind === 'rail') || evs[0]).t);
-    if (m.gap) warn('両手が近すぎる所があります', null);
-    if (m.vmax > HAND_MS) warn(`手が速すぎます（${m.vmax.toFixed(1)} m/秒。上限 ${HAND_MS}）`, null);
+    if (m.eye) warn('線が目の高さを通っています', (evs.find((x) => x.kind === 'rail') || evs[0]).t);
+    if (m.gap) warn('両手の間隔が狭すぎます', null);
+    if (m.vmax > HAND_MS) warn(`手が速すぎます：${m.vmax.toFixed(1)} m/秒・上限 ${HAND_MS} m/秒`, null);
     for (const h of ['R', 'L']) {
       const own = evs.filter((e) => e.hand === h || e.hand === 'B');
       for (let i = 1; i < own.length; i++) {
         const a = own[i - 1], b = own[i], pa = g2(a).pop(), pb = g2(b)[0], dt = b.t - endT(a), d = Math.hypot(pa[1] - pb[1], pa[2] - pb[2]);
-        if (dt < -1e-6) warn(`${HAND_JA[h]}の線の途中に、次のものが重なっています`, b.t);
+        if (dt < -1e-6) warn(`${HAND_JA[h]}の線に次の動きが重なっています`, b.t);
         else if (d < SAME && dt > 1e-6 && a.kind === 'note' && b.kind === 'note') warn(`${HAND_JA[h]}が同じ場所を続けて叩いています`, b.t);
-        else if (a.kind === 'rail' && d >= SAME && dt * sp < RAIL_EXIT_S - 0.01) warn(`${HAND_JA[h]}の線の終わりから次まで ${(dt * sp).toFixed(2)} 秒しかなく、線が短く切られます。次を1拍あとへ`, b.t);
+        else if (a.kind === 'rail' && d >= SAME && dt * sp < RAIL_EXIT_S - 0.01) warn(`${HAND_JA[h]}の線が途中で切れます：次まで ${(dt * sp).toFixed(2)}秒・必要 ${RAIL_EXIT_S}秒`, b.t);
       }
     }
     for (const e of evs) if (e.hand === 'B' && e.kind === 'note') {
       const a = L.handAt(L.handTracks(one, 'R'), e.t - 1, c.scale), b = L.handAt(L.handTracks(one, 'L'), e.t - 1, c.scale);
       const open = one.R.length && one.L.length && e.t >= 1 ? Math.hypot(a[0] - b[0], a[1] - b[1]) * CM : 0;
-      if (open < 60) warn('手拍子の1拍前に、両手が60cm以上開いていません', e.t);
+      if (open < 60) warn('手拍子の1拍前に、両手の間隔が60cm未満です', e.t);
     }
     const walls = S.mv.ev.filter((e) => e.kind === 'wall').sort((a, b) => a.t - b.t);
     walls.forEach((w, i) => {
       if (!evs.some((e) => Math.abs(e.t - w.t) <= 2)) warn('壁の前後2拍にノーツがありません', w.t);
       const n = walls[i + 1];
-      if (n && n.wall === w.wall && !evs.some((e) => e.t > w.t && e.t < n.t)) warn('同じ壁が続いています。間に体を戻すノーツが要ります', n.t);
+      if (n && n.wall === w.wall && !evs.some((e) => e.t > w.t && e.t < n.t)) warn('同じ壁が続いています。間にノーツを入れてください', n.t);
       const touch = evs.find((e) => g2(e).some((p) => Math.abs(p[0] - w.t) <= 0.26 && WV.inside(w.wall, p[1], p[2])));
-      if (touch) warn(`${WALL_JA[w.wall]}と同じ側に${HAND_JA[touch.hand]}が出ています（おおよその形で判定）`, w.t);
+      if (touch) warn(`${WALL_JA[w.wall]}と${HAND_JA[touch.hand]}が重なっています`, w.t);
     });
-    if (walls.length && walls[walls.length - 1].t > Math.max(...evs.map(endT))) warn('最後が壁です。ノーツで終えます', walls[walls.length - 1].t);
-    if (c.objects.pulled) out.push({ text: `届く範囲の外のノーツを ${c.objects.pulled} 個、内側へ寄せて表示しています`, t: null, info: true });
+    if (walls.length && walls[walls.length - 1].t > Math.max(...evs.map(endT))) warn('最後が壁です。ノーツで終えてください', walls[walls.length - 1].t);
+    if (c.objects.pulled) out.push({ text: `届く範囲を超えるノーツ ${c.objects.pulled}個は、内側へ寄せて表示`, t: null, info: true });
     // danced again the other way round, as the composer answers a move
     const v2 = L.measure(expand([{ move: '__edit' }, { move: '__edit', mirror: true }, { move: '__edit' }]), c.scale, S.mv.bpm).vmax;
-    if (v2 > HAND_MS && m.vmax <= HAND_MS) warn(`左右逆を続けると、つなぎで手が速すぎます（${v2.toFixed(1)} m/秒）`, null);
-    if (!out.some((x) => !x.info)) out.unshift({ text: `気になる所はありません（手の速さは最大 ${m.vmax.toFixed(1)} m/秒）`, t: null, info: true });
+    if (v2 > HAND_MS && m.vmax <= HAND_MS) warn(`左右逆を続けたときに、手が速すぎます：${v2.toFixed(1)} m/秒`, null);
+    if (!out.some((x) => !x.info)) out.unshift({ text: `問題なし・手の速さは最大 ${m.vmax.toFixed(1)} m/秒`, t: null, info: true });
     return out;
   }
 
@@ -197,7 +208,7 @@
     return o;
   };
   function put(e, advance) {
-    edit(() => {
+    edit({ note: 'ノーツを置く', rail: '線を引く', wall: '壁を置く' }[e.kind], () => {
       const list = [e];
       if ($('#sym').checked && (e.hand === 'R' || e.hand === 'L')) list.push(mirrorEv(e));
       for (const x of list) {
@@ -341,11 +352,11 @@
     const q = at(e); e.preventDefault(); view.setPointerCapture(e.pointerId);
     if (S.tool === 'note' && S.play) { const t = beatNow(), [x, y] = body(snapG(q)); put({ hand: S.hand, kind: 'note', t, x, y }); return; }
     if (S.play) stop();
-    if (S.tool === 'wall') { say('壁は、下の絵を押すとこの拍に入ります。'); return; }
+    if (S.tool === 'wall') { say('下の絵を押すと、壁が入ります。'); return; }
     if (S.tool === 'select') {
       const cur = S.sel && byId(S.sel), h = handles(cur).find(([, p]) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.7), hit = h ? cur : nearest(q);
       S.sel = hit ? hit.id : null;
-      if (hit) S.drag = { sel: hit.id, h: h ? h[0] : null, a: q, orig: clone(hit), base: JSON.stringify(S.mv) };
+      if (hit) S.drag = { sel: hit.id, h: h ? h[0] : null, a: q, orig: clone(hit), base: snapshot() };
       render(); return;
     }
     const t = beatNow(); S.T = t;
@@ -372,10 +383,10 @@
   function drop() {
     const d = S.drag; S.drag = null; if (!d) return;
     if (d.make) { const e = made(d); if (e) put(e, e.kind === 'note' ? opt('step') : e.len); return; }
-    if (d.moved) { S.undo.push(d.base); S.redo = []; changed(); }
+    if (d.moved) changedFrom(d.base, d.h == null ? '移動' : '線の形');
   }
   view.addEventListener('pointerup', drop);
-  view.addEventListener('pointercancel', () => { const d = S.drag; S.drag = null; if (d && d.base && d.moved) S.mv = JSON.parse(d.base); S.cache = null; render(); });
+  view.addEventListener('pointercancel', () => { const d = S.drag; S.drag = null; if (d && d.base && d.moved) S.mv = JSON.parse(d.base).mv; S.cache = null; render(); });
 
   // ---- the beats ------------------------------------------------------------------------
   const tl = $('#tl'), tg = tl.getContext('2d'), LANES = ['R', 'L', 'B', 'W'], PAD = 44, RULER = 24, LH = 33;
@@ -402,7 +413,7 @@
     const [x, y] = tlAt(e), lane = LANES[Math.floor((y - RULER) / LH)]; e.preventDefault(); tl.setPointerCapture(e.pointerId);
     const own = y > RULER ? S.mv.ev.filter((v) => v.hand === lane) : [], tail = own.find((v) => v.kind === 'rail' && Math.abs(tx(endT(v)) - x) < 11 && x > tx(v.t) + 10);
     const hit = tail || own.find((v) => x > tx(v.t) - 13 && x < tx(endT(v)) + 13);
-    if (hit) { S.sel = hit.id; if (!S.play) S.T = clamp(hit.t, 0, S.mv.beats - 0.01); td = { id: hit.id, tail: !!tail, x, t: hit.t, len: hit.len, base: JSON.stringify(S.mv) }; if (S.tool !== 'select' && S.tool !== 'wall') setTool('select'); }
+    if (hit) { S.sel = hit.id; if (!S.play) S.T = clamp(hit.t, 0, S.mv.beats - 0.01); td = { id: hit.id, tail: !!tail, x, t: hit.t, len: hit.len, base: snapshot() }; if (S.tool !== 'select' && S.tool !== 'wall') setTool('select'); }
     else { if (lane && lane !== 'W') S.hand = lane; if (lane === 'W') setTool('wall'); S.sel = null; seek(snapT(tb(x))); td = { seek: true }; }
     render();
   });
@@ -414,7 +425,7 @@
     else { v.t = clamp(snapT(td.t + db), 0, S.mv.beats - (v.len || 0.25)); S.T = v.t; }
     S.cache = null; render();
   });
-  tl.addEventListener('pointerup', () => { if (td && td.moved) { S.undo.push(td.base); S.redo = []; changed(); } td = null; });
+  tl.addEventListener('pointerup', () => { if (td && td.moved) changedFrom(td.base, td.tail ? '長さ' : '移動'); td = null; });
 
   // ---- playing ----------------------------------------------------------------------------
   let ac = null, ticked = -1;
@@ -431,19 +442,19 @@
     }
     requestAnimationFrame(loop);
   }
-  const clock = () => { const T = S.T % S.mv.beats; $('#clock').textContent = `${S.play ? Math.floor(T) + 1 : r3(T + 1)} / ${S.mv.beats} 拍${S.T >= S.mv.beats ? '（左右逆）' : ''}`; };
+  const clock = () => { const T = S.T % S.mv.beats; $('#clock').textContent = `${S.play ? Math.floor(T) + 1 : r3(T + 1)} / ${S.mv.beats}拍${S.T >= S.mv.beats ? '・左右逆' : ''}`; };
   $('#play').addEventListener('click', () => { S.play ? stop() : start(S.T >= S.mv.beats ? 0 : S.T); render(); });
   const go = (d) => { if (S.play) stop(); const s = opt('step') * d, n = S.mv.beats; S.T = r3((beatNow() + s + n) % n); render(); };
   $('#prev').addEventListener('click', () => go(-1)); $('#next').addEventListener('click', () => go(1));
-  $('#undo').addEventListener('click', () => step(S.undo, S.redo)); $('#redo').addEventListener('click', () => step(S.redo, S.undo));
 
   // ---- the panels ----------------------------------------------------------------------------
-  const HINT = { select: 'ノーツや線をドラッグで動かします。黄色い点は、線の形を変える所です。', note: '押すと入り、次の拍へ進みます。再生中に押すと、その拍に入ります。', line: '始まりから終わりへドラッグ。動かさずに離すと、その場に止まる線になります。', arc: '始まりから終わりへドラッグ。肩を中心に、腕が自然に通る弧になります。', circle: '円の中心を押し、広げて離します。離した所から回り始めます。', free: '手が通る線を、指でなぞります。', wall: '絵を押すと、今の拍に入ります。形はおおよそです。' };
+  const HINT = { select: 'ノーツや線をドラッグで動かします。黄色い点は線の形を変えます。', note: '押した所に入り、次の拍へ進みます。', line: '始まりから終わりへドラッグします。動かさずに離すと、止まる線になります。', arc: '始まりから終わりへドラッグします。肩を中心にした弧になります。', circle: '中心を押し、広げて離します。離した所が回り始めです。', free: '手が通る線をなぞります。', wall: '絵を押すと、今の拍に入ります。' };
+  const EDIT_JA = { 拍: '拍の位置', 横: '位置', 縦: '位置', 半径cm: '半径', 量: '回る量', 向き: '回る向き', 種類: '壁の種類' };
   function setTool(t) { S.tool = t; if (t === 'wall' || t === 'select') S.drag = null; }
   function render() {
     $$('#hands button').forEach((b) => b.classList.toggle('on', b.dataset.hand === S.hand)); $$('#tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === S.tool));
     $$('[data-for]').forEach((el) => { el.hidden = !el.dataset.for.split(' ').includes(S.tool); }); $('#toolHint').textContent = HINT[S.tool];
-    $('#undo').disabled = !S.undo.length; $('#redo').disabled = !S.redo.length;
+    histButtons(lastName(S.undo), lastName(S.redo));
     const c = comp(); $('#checks').replaceChildren(...c.checks.map((x) => {
       const li = document.createElement('li'); if (!x.info) li.className = 'warn'; li.append(x.text);
       if (x.t != null) { const b = document.createElement('button'); b.textContent = `${r3(x.t + 1)}拍目`; b.addEventListener('click', () => { if (S.play) stop(); S.T = clamp(x.t, 0, S.mv.beats - 0.01); render(); }); li.append(' ', b); }
@@ -455,17 +466,17 @@
     const e = S.sel && byId(S.sel), box = $('#sel'); $('#selBox').hidden = !e; if (!e || box.contains(document.activeElement) && document.activeElement.type === 'number' && box.dataset.id === String(e.id)) return;
     box.dataset.id = e.id; box.replaceChildren();
     const row = () => { const d = document.createElement('div'); d.className = 'row'; box.append(d); return d; };
-    const num = (r, label, v, st, fn) => { const l = document.createElement('label'), i = document.createElement('input'); l.className = 'f'; i.type = 'number'; i.step = st; i.value = Math.round(v * 100) / 100; i.addEventListener('change', () => { if (isFinite(i.valueAsNumber)) edit(() => fn(i.valueAsNumber)); }); l.append(label, i); r.append(l); };
+    const num = (r, label, v, st, fn) => { const l = document.createElement('label'), i = document.createElement('input'); l.className = 'f'; i.type = 'number'; i.step = st; i.value = Math.round(v * 100) / 100; i.addEventListener('change', () => { if (isFinite(i.valueAsNumber)) edit(EDIT_JA[label] || label, () => fn(i.valueAsNumber)); }); l.append(label, i); r.append(l); };
     const btn = (r, label, fn) => { const b = document.createElement('button'); b.textContent = label; b.addEventListener('click', fn); r.append(b); };
-    const list = (r, label, items, v, fn) => { const l = document.createElement('label'), s = document.createElement('select'); l.className = 'f'; for (const [val, t] of items) s.add(new Option(t, val, false, String(val) === String(v))); s.addEventListener('change', () => edit(() => fn(s.value))); l.append(label, s); r.append(l); };
+    const list = (r, label, items, v, fn) => { const l = document.createElement('label'), s = document.createElement('select'); l.className = 'f'; for (const [val, t] of items) s.add(new Option(t, val, false, String(val) === String(v))); s.addEventListener('change', () => edit(EDIT_JA[label] || label, () => fn(s.value))); l.append(label, s); r.append(l); };
     const a = row(), n = document.createElement('b'); n.textContent = e.kind === 'wall' ? WALL_JA[e.wall] : `${HAND_JA[e.hand]}の${e.kind === 'note' ? 'ノーツ' : e.shape === 'line' && Math.hypot(e.p[0][0] - e.p[1][0], e.p[0][1] - e.p[1][1]) < 0.02 ? '止まる線' : SHAPE_JA[e.shape]}`; a.append(n);
     num(a, '拍', e.t + 1, 0.25, (v) => { e.t = clamp(v - 1, 0, S.mv.beats - 0.25); }); if (e.len) num(a, '長さ', e.len, 0.25, (v) => { e.len = clamp(v, 0.25, S.mv.beats - e.t); });
     if (e.kind === 'note') { const q = plain(e.x, e.y), s = comp().scale, r = row(); num(r, '横', Math.round(q[0] * CM), 5, (v) => { e.x = r3(v / CM / s.x); }); num(r, '縦', Math.round(q[1] * CM), 5, (v) => { e.y = r3((v / CM - (s.dy || 0)) / s.y); }); r.append('cm'); }
     if (e.c) { const r = row(), k = e.hand === 'L' ? -1 : 1; list(r, '向き', [[-1, '外回り'], [1, '内回り']], e.c.dir * k, (v) => { e.c.dir = v * k; }); list(r, '量', [[0.5, '半周'], [0.75, '4分の3'], [1, '1周'], [2, '2周']], e.c.turns, (v) => { e.c.turns = +v; }); num(r, '半径cm', Math.round(e.c.r * comp().scale.x * CM), 5, (v) => { e.c.r = r3(clamp(v, 15, 75) / CM / comp().scale.x); }); }
-    const b = row(); btn(b, '消す', () => edit(() => { S.mv.ev = S.mv.ev.filter((x) => x !== e); }));
-    if (e.kind !== 'wall') { if (e.hand !== 'B') btn(b, '反対の手へ', () => edit(() => { Object.assign(e, mirrorEv(e)); })); if (e.kind === 'rail') btn(b, '逆になぞる', () => edit(() => turnBack(e))); }
+    const b = row(); btn(b, '消す', () => edit('消す', () => { S.mv.ev = S.mv.ev.filter((x) => x !== e); }));
+    if (e.kind !== 'wall') { if (e.hand !== 'B') btn(b, '反対の手へ', () => edit('反対の手へ', () => { Object.assign(e, mirrorEv(e)); })); if (e.kind === 'rail') btn(b, '逆になぞる', () => edit('逆になぞる', () => turnBack(e))); }
     else list(b, '種類', Object.entries(WALL_JA), e.wall, (v) => { e.wall = v; });
-    btn(b, '後ろに複製', () => edit(() => { const o = clone(e), d = Math.max(opt('step'), e.len || 0); o.id = nid++; o.t = r3(Math.min(e.t + d, S.mv.beats - (e.len || 0.25))); S.mv.ev.push(o); S.sel = o.id; S.T = o.t; }));
+    btn(b, '後ろに複製', () => edit('複製', () => { const o = clone(e), d = Math.max(opt('step'), e.len || 0); o.id = nid++; o.t = r3(Math.min(e.t + d, S.mv.beats - (e.len || 0.25))); S.mv.ev.push(o); S.sel = o.id; S.T = o.t; }));
   }
   // the same way back
   function turnBack(e) { if (e.c) { e.c.a = e.c.a + e.c.dir * 360 * e.c.turns; e.c.dir = -e.c.dir; } else e.p = e.p.slice().reverse().map((p) => (p[2] != null ? [p[0], p[1], r3(1 - p[2])] : p)); }
@@ -482,17 +493,19 @@
     for (const e of S.mv.ev.filter((x) => x.hand === h)) { const o = mirrorEv(e); o.id = nid++; o.t = r3(e.t + late); if (o.t + (o.len || 0) <= S.mv.beats + 1e-6 && o.t < S.mv.beats) S.mv.ev.push(o); }
   }
   $$('[data-op]').forEach((b) => b.addEventListener('click', () => {
-    if (!S.mv.ev.length) return; if ((b.dataset.op === 'mirrorTo' || b.dataset.op === 'canon') && (S.hand === 'B' || !S.mv.ev.some((e) => e.hand === S.hand))) { say('先に、写したい動きのある右手か左手を選んでください。'); return; }
-    edit(OPS[b.dataset.op]); say(`「${b.textContent}」をしました。`);
+    if (!S.mv.ev.length) return; if ((b.dataset.op === 'mirrorTo' || b.dataset.op === 'canon') && (S.hand === 'B' || !S.mv.ev.some((e) => e.hand === S.hand))) { say('写す動きのある手を、右手か左手から選んでください。'); return; }
+    edit(b.textContent, OPS[b.dataset.op]); say(`「${b.textContent}」を適用しました。`);
   }));
   $$('#hands button').forEach((b) => b.addEventListener('click', () => { S.hand = b.dataset.hand; render(); }));
   $$('#tools button').forEach((b) => b.addEventListener('click', () => { setTool(b.dataset.tool); render(); }));
   for (const id of ['turns', 'dir', 'len', 'step', 'guide', 'man', 'groove', 'sym']) $('#' + id).addEventListener('change', render);
   for (const id of ['diff', 'answer']) $('#' + id).addEventListener('change', () => { S.cache = null; if (S.T >= S.mv.beats) S.T = 0; render(); });
-  $('#beats').addEventListener('change', () => edit(() => { S.mv.beats = opt('beats'); const n = S.mv.ev.length; S.mv.ev = S.mv.ev.filter((e) => e.t < S.mv.beats && endT(e) <= S.mv.beats); if (S.mv.ev.length < n) say(`${n - S.mv.ev.length} 個が拍の外に出たので外しました（元に戻せます）。`); S.T = Math.min(S.T, S.mv.beats - 0.25); }));
-  $('#bpm').addEventListener('change', () => { const v = opt('bpm'); if (v >= 40 && v <= 300) edit(() => { const b = S.T; S.mv.bpm = v; if (S.play) start(b); }); });
+  $('#beats').addEventListener('change', () => edit('全体の長さ', () => { S.mv.beats = opt('beats'); const n = S.mv.ev.length; S.mv.ev = S.mv.ev.filter((e) => e.t < S.mv.beats && endT(e) <= S.mv.beats); if (S.mv.ev.length < n) say(`長さからはみ出た ${n - S.mv.ev.length}個を消しました。`); S.T = Math.min(S.T, S.mv.beats - 0.25); }));
+  $('#bpm').addEventListener('change', () => { const v = opt('bpm'); if (v >= 40 && v <= 300) edit('BPM', () => { const b = S.T; S.mv.bpm = v; if (S.play) start(b); }); });
   $('#click').addEventListener('change', () => { if ($('#click').checked && !ac) ac = new (window.AudioContext || window.webkitAudioContext)(); });
-  $('#name').addEventListener('input', () => { S.mv.name = $('#name').value; draft(); });
+  let typed = null;             // a name typed letter by letter is taken back as one change
+  $('#name').addEventListener('input', () => { typed = typed || snapshot(); S.mv.name = $('#name').value; draft(); });
+  $('#name').addEventListener('change', () => { if (typed) changedFrom(typed, 'フリの名前'); typed = null; });
   function fields() { $('#name').value = S.mv.name || ''; if (![...$('#beats').options].some((o) => +o.value === S.mv.beats)) $('#beats').add(new Option(S.mv.beats)); $('#beats').value = S.mv.beats; $('#bpm').value = S.mv.bpm; }
 
   // the walls to pick, drawn small
@@ -501,7 +514,7 @@
     const q = c.getContext('2d'), u = 7.6, X = (x) => 68 + x * u, Y = (y) => 56 - y * u, s = L.shoulderOf(L.REACH_DEFAULTS), bd = { x: L.cm(s.x), y: L.cm(s.y), r: L.cm(s.r) }, lean = WV.bodyAt([{ wall: k, t: 0 }], 0);
     WV.draw(q, { px: X, py: Y, U: u, wall: k, dt: 0, ahead: 1, color: COL.W, label: false });
     M.draw(q, { px: X, py: Y, U: u, shoulder: bd, eye: 2, hands: { R: null, L: null }, lean, colors: { body: '#fff', R: '#fff', L: '#fff', warn: '#fff' }, alpha: { body: 0.8, arms: 0.8 } });
-    b.addEventListener('click', () => { if (S.play) stop(); put({ hand: 'W', kind: 'wall', t: beatNow(), wall: k }); say(`${WALL_JA[k]}を ${r3(S.T + 1)}拍目に入れました。`); });
+    b.addEventListener('click', () => { if (S.play) stop(); put({ hand: 'W', kind: 'wall', t: beatNow(), wall: k }); say(`${r3(S.T + 1)}拍目に${WALL_JA[k]}を入れました。`); });
   }
 
   // ---- keeping, opening, handing over -----------------------------------------------------------
@@ -515,7 +528,7 @@
     const ev = m.ev.filter((e) => ok(e.t) && (e.kind === 'wall' ? WALL_JA[e.wall] : HAND_JA[e.hand] && (e.kind === 'note' ? ok(e.x) && ok(e.y) : ok(e.len) && e.len > 0 && (e.c ? ['x', 'y', 'r', 'a', 'dir', 'turns'].every((k) => ok(e.c[k])) : Array.isArray(e.p) && e.p.length > 1 && e.p.every((p) => ok(p[0]) && ok(p[1]))))));
     return { name: String(m.name || '').slice(0, 60), beats: m.beats, bpm: clamp(+m.bpm || 128, 40, 300), ev: ev.map((e) => Object.assign(clone(e), { id: nid++, hand: e.kind === 'wall' ? 'W' : e.hand })) };
   }
-  function open(m, text) { const v = valid(m); if (!v) { say('このデータは開けませんでした。'); return false; } if (S.play) stop(); if (S.mv) S.undo.push(JSON.stringify(S.mv)); S.redo = []; S.mv = v; S.sel = null; S.T = 0; fields(); changed(); if (text) say(text); return true; }
+  function open(m, text) { const v = valid(m); if (!v) { say('データを開けませんでした。フリのデータではありません。'); return false; } if (S.play) stop(); const was = S.mv && snapshot(); S.mv = v; S.sel = null; S.T = 0; fields(); if (was) changedFrom(was, 'フリを開く'); else changed(); if (text) say(text); return true; }
   // a move of the dictionary as events
   function fromDict(id) {
     const m = D.moveIndex[id], r = D.resolveMove(m), ev = [];
@@ -526,17 +539,17 @@
     for (const w of m.walls || []) ev.push({ hand: 'W', kind: 'wall', t: w.beat, wall: w.wall });
     return { name: m.name, beats: m.beats, bpm: S.mv ? S.mv.bpm : 128, ev };
   }
-  function savedList() { const l = read(KEY, []); $('#saved').replaceChildren(new Option(l.length ? '保存したフリを開く…' : '保存したフリはまだありません', ''), ...l.map((m, i) => new Option(`${m.name}（${m.beats}拍）`, i))); $('#del').disabled = true; return l; }
+  function savedList() { const l = read(KEY, []); $('#saved').replaceChildren(new Option(l.length ? '保存したフリを開く…' : '保存したフリはありません', ''), ...l.map((m, i) => new Option(`${m.name}・${m.beats}拍`, i))); $('#del').disabled = true; return l; }
   $('#save').addEventListener('click', () => {
-    if (!S.mv.ev.length) { say('ノーツを置いてから保存してください。'); return; }
-    const l = read(KEY, []), name = (S.mv.name || '').trim() || `フリ ${l.length + 1}`, i = l.findIndex((m) => m.name === name); S.mv.name = name; $('#name').value = name;
-    if (i >= 0) l[i] = clone(S.mv); else l.push(clone(S.mv)); const ok = write(KEY, l); savedList(); say(ok ? `「${name}」を${i >= 0 ? '上書き' : ''}保存しました。` : 'このブラウザには保存できませんでした。「データをコピー」を使ってください。');
+    if (!S.mv.ev.length) { say('ノーツがないため保存できません。'); return; }
+    const was = snapshot(true), l = read(KEY, []), name = (S.mv.name || '').trim() || `フリ ${l.length + 1}`, i = l.findIndex((m) => m.name === name); S.mv.name = name; $('#name').value = name;
+    if (i >= 0) l[i] = clone(S.mv); else l.push(clone(S.mv)); const ok = write(KEY, l); savedList(); if (ok) changedFrom(was, '保存'); say(ok ? `「${name}」を${i >= 0 ? '上書き' : ''}保存しました。` : '保存できませんでした。「データをコピー」で書き出してください。');
   });
   $('#saved').addEventListener('change', () => { const i = $('#saved').value, m = read(KEY, [])[i]; if (i !== '' && m) { open(m, `「${m.name}」を開きました。`); $('#del').disabled = false; } });
-  $('#del').addEventListener('click', () => { const i = +$('#saved').value, l = read(KEY, []); if ($('#saved').value === '' || !l[i]) return; const [m] = l.splice(i, 1); write(KEY, l); savedList(); say(`保存した「${m.name}」を消しました。今の画面には残っています。`); });
-  $('#dict').replaceChildren(new Option('辞書の動きから始める…', ''), ...D.groups.map((q) => { const o = document.createElement('optgroup'); o.label = q.name; o.append(...D.moves.filter((m) => m.group === q.id).map((m) => new Option(`${m.name}（${m.beats}拍）`, m.id))); return o; }));
-  $('#dict').addEventListener('change', () => { const id = $('#dict').value; if (id) open(fromDict(id), `辞書の「${D.moveIndex[id].name}」を写しました。元の辞書は変わりません。`); $('#dict').value = ''; });
-  async function copy(text, done) { try { await navigator.clipboard.writeText(text); say(done); } catch (e) { $('#paste').value = text; $('#paste').closest('details').open = true; $('#paste').select(); say('自動でコピーできなかったので、下の欄に出しました。'); } }
+  $('#del').addEventListener('click', () => { const i = +$('#saved').value, l = read(KEY, []); if ($('#saved').value === '' || !l[i]) return; const was = snapshot(true), [m] = l.splice(i, 1); write(KEY, l); savedList(); changedFrom(was, '保存したフリを消す'); say(`保存した「${m.name}」を消しました。`); });
+  $('#dict').replaceChildren(new Option('辞書の動きから始める…', ''), ...D.groups.map((q) => { const o = document.createElement('optgroup'); o.label = q.name; o.append(...D.moves.filter((m) => m.group === q.id).map((m) => new Option(`${m.name}・${m.beats}拍`, m.id))); return o; }));
+  $('#dict').addEventListener('change', () => { const id = $('#dict').value; if (id) open(fromDict(id), `辞書の「${D.moveIndex[id].name}」を開きました。`); $('#dict').value = ''; });
+  async function copy(text, done) { try { await navigator.clipboard.writeText(text); say(done); } catch (e) { $('#paste').value = text; $('#paste').closest('details').open = true; $('#paste').select(); say('コピーできませんでした。下の欄の文字を選んでコピーしてください。'); } }
   // as it is written in dictionary/dance-dictionary.js
   function dictText() {
     const m = dictMove(S.mv), tr = (t) => { const p = JSON.stringify(t.points).replace(/,/g, ', '), i = t.interp === 'linear' ? ", 'linear'" : ''; return t.kind === 'notes' ? `notes(${p})` : t.pivot ? `shape(${p}, ${JSON.stringify(t.pivot)}${i})` : `rail(${p}${i})`; };
@@ -545,7 +558,7 @@
     return `    { id: 'custom_${Date.now().toString(36)}', group: '${S.mv.ev.some((e) => e.c) ? 'circle' : S.mv.ev.some((e) => e.kind === 'rail' && e.len >= 1) ? 'trace' : 'hit'}', set: 'candidate', name: ${JSON.stringify(m.name)}, source: 'original', beats: ${m.beats}, level: 2, energy: 'mid',\n      desc: '',\n${line.join(',\n')} },`;
   }
   $('#copyDict').addEventListener('click', () => copy(dictText(), '辞書の形でコピーしました。'));
-  $('#copyData').addEventListener('click', () => copy(JSON.stringify({ name: S.mv.name, beats: S.mv.beats, bpm: S.mv.bpm, ev: S.mv.ev.map(({ id, ...e }) => e) }), 'データをコピーしました。別の端末の「貼り付けて開く」に入れます。'));
+  $('#copyData').addEventListener('click', () => copy(JSON.stringify({ name: S.mv.name, beats: S.mv.beats, bpm: S.mv.bpm, ev: S.mv.ev.map(({ id, ...e }) => e) }), 'データをコピーしました。「データを貼り付けて開く」で読み込めます。'));
   $('#load').addEventListener('click', () => { let m = null; try { m = JSON.parse($('#paste').value); } catch (e) { /* said below */ } open(m, '開きました。'); });
 
   // A map to try on Quest, as the trial maps are laid out (docs/dictionary.md): the move three
@@ -569,23 +582,23 @@
     return { name: `${title}.synth`, bytes: W.buildSynth({ meta, difficulties, audio, cover, durationSeconds: total * sp }) };
   }
   $('#synth').addEventListener('click', async () => {
-    if (!S.mv.ev.some((e) => e.kind !== 'wall')) { say('ノーツを置いてから書き出してください。'); return; }
-    const b = $('#synth'); b.disabled = true; say('譜面を作っています…');
+    if (!S.mv.ev.some((e) => e.kind !== 'wall')) { say('ノーツがないため書き出せません。'); return; }
+    const b = $('#synth'); b.disabled = true; say('譜面を作成中…', 'busy');
     try {
       const f = await buildTrial(), hosted = window.claude && window.claude.use;
       if (hosted) { const dl = await window.claude.use('downloads'); if (!dl) throw new Error('この画面からは保存できません'); await dl.save({ filename: f.name, data: new Blob([f.bytes], { type: 'application/octet-stream' }) }); }
       else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([f.bytes], { type: 'application/octet-stream' })); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
-      say(`${f.name} を書き出しました（クリック音つき。右 → 左右逆 → 右の3回）。`);
-    } catch (err) { say(`書き出せませんでした（${err.message || err}）。`); }
+      say(`${f.name} を書き出しました。左右を替えて3回くり返します。`);
+    } catch (err) { say(`書き出せませんでした：${err.message || err}`); }
     b.disabled = false;
   });
 
   document.addEventListener('keydown', (e) => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
     const k = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey;
-    if (cmd && k === 'z') step(e.shiftKey ? S.redo : S.undo, e.shiftKey ? S.undo : S.redo); else if (cmd && k === 'y') step(S.redo, S.undo); else if (cmd) return;
-    else if (k === ' ' && e.target.tagName !== 'BUTTON') $('#play').click(); else if (k === 'arrowleft') go(-1); else if (k === 'arrowright') go(1);
-    else if ((k === 'delete' || k === 'backspace') && S.sel) edit(() => { S.mv.ev = S.mv.ev.filter((x) => x.id !== S.sel); }); else return;
+    if (cmd) return;            // undo and redo are in src/ui.js
+    if (k === ' ' && e.target.tagName !== 'BUTTON') $('#play').click(); else if (k === 'arrowleft') go(-1); else if (k === 'arrowright') go(1);
+    else if ((k === 'delete' || k === 'backspace') && S.sel) edit('消す', () => { S.mv.ev = S.mv.ev.filter((x) => x.id !== S.sel); }); else return;
     e.preventDefault();
   });
 
@@ -600,7 +613,6 @@
   savedList();
   if (!open(read(DRAFT, null) || SAMPLE)) open(SAMPLE);
   S.undo = []; render();
-  say('画面を押すと、今の拍にノーツが入ります。');
   let seen = 0; new ResizeObserver(() => { if (view.clientWidth !== seen) { seen = view.clientWidth; render(); } }).observe(view);
   requestAnimationFrame(loop);
   window.MoveEditor = { S, comp, dictMove, dictText, buildTrial, open, fromDict, next, made };    // for checking from the console

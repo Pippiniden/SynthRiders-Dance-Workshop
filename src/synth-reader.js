@@ -38,12 +38,13 @@
     const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
     let eocd = -1;
     for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-    if (eocd < 0) throw new Error('zip ではありません');
+    if (eocd < 0) throw new Error('.synth ファイルではないか、ファイルが壊れています');
     const count = dv.getUint16(eocd + 10, true);
     let p = dv.getUint32(eocd + 16, true);
     const files = {};
     for (let n = 0; n < count; n++) {
-      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('zip の目次が壊れています');
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('ファイルが壊れています');
+      if (dv.getUint16(p + 8, true) & 1) throw new Error('暗号化された譜面です。暗号化していない譜面が必要です');
       const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
       const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
       const local = dv.getUint32(p + 42, true);
@@ -66,7 +67,7 @@
   // ---- beatmap -> objects ----------------------------------------------------
   function fromBeatmap(bm) {
     const bpm = +bm.BPM;
-    if (!(bpm > 0)) throw new Error('BPM が読めません');
+    if (!(bpm > 0)) throw new Error('BPM の値が入っていません');
     const tickOf = (z) => Math.round(z / W.Z_PER_SECOND * bpm / 60 * W.TICKS_PER_BEAT);
     const point = (p) => ({ tick: tickOf(p[2]), x: (p[0] - X_OFFSET) / W.GRID_M, y: (p[1] - Y_OFFSET) / W.GRID_M });
     const difficulties = {}, skipped = {};
@@ -103,9 +104,11 @@
   async function read(bytes) {
     const files = await unzip(bytes);
     const metaName = Object.keys(files).find((n) => /beatmap\.meta\.bin$/i.test(n));
-    if (!metaName) throw new Error('beatmap.meta.bin がありません');
-    const bm = JSON.parse(text(files[metaName]));
-    const map = fromBeatmap(bm);
+    if (!metaName) throw new Error('Synth Riders の譜面ではありません');
+    let bm = null;
+    try { bm = JSON.parse(text(files[metaName])); } catch (e) { /* said below */ }
+    if (!bm) throw new Error('譜面のデータが壊れています');
+    const map = Object.assign(fromBeatmap(bm), { beatmap: bm, files, metaName });      // as they were in the file
     const find = (name) => (name && files[name] ? name : null);
     const audioName = find(map.meta.audioName) || Object.keys(files).find((n) => /\.(ogg|mp3|wav)$/i.test(n));
     map.audio = audioName ? { name: audioName, bytes: files[audioName] } : null;
@@ -118,5 +121,5 @@
     return map;
   }
 
-  return { read, unzip, fromBeatmap };
+  return { read, unzip, text, fromBeatmap };
 });

@@ -25,7 +25,7 @@ const hann=n=>{const w=new Float64Array(n);for(let i=0;i<n;i++)w[i]=0.5-0.5*Math
 /* ================= Audio analysis ================= */
 async function decodeToMono(arrayBuf){
   const tmp=new OfflineAudioContext(1,1,44100);
-  const buf=await tmp.decodeAudioData(arrayBuf);
+  const buf=await tmp.decodeAudioData(arrayBuf).catch(()=>{throw new Error('対応していない形式か、ファイルが壊れています');});
   return buf;
 }
 async function resampleMono(buf){

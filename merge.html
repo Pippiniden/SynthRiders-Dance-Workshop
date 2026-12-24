@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>曲を合わせる - Synth Riders ダンス譜面工房</title>
+<link rel="stylesheet" href="src/ui.css">
+<style>
+  main { max-width: 900px; margin: 0 auto; padding: 14px 18px 60px; display: grid; gap: 12px; }
+  .lead { text-align: center; margin: 4vh 0 6px; } .lead h2 { margin: 0 0 6px; font-size: 26px; line-height: 1.35; } .lead p { margin: 0; }
+  body.ready .lead { display: none; }
+  .slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .slot { display: grid; gap: 6px; align-content: center; justify-items: center; text-align: center; min-height: 190px; padding: 16px; border: 2px dashed #bdb7aa; border-radius: 12px; background: var(--panel); }
+  body.dragging .slot { border-color: var(--accent); background: #fff8f3; }
+  .slot h3 { margin: 0; font-size: 14px; color: var(--muted); font-weight: 600; }
+  .slot .name { font-size: 18px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; } .slot p { margin: 0; overflow-wrap: anywhere; }
+  .slot.full { min-height: 0; grid-template-columns: minmax(0, 1fr) auto; justify-items: start; text-align: left; padding: 12px 14px; border: 1px solid var(--line); }
+  .slot.full > * { grid-column: 1; } .slot.full .pick { grid-column: 2; grid-row: 1 / span 4; align-self: center; }
+  .slot .memo { padding: 4px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); font-size: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 10px; font-size: 16px; }
+  .listen { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .viewbox { background: #191b22; border-radius: 10px; overflow: hidden; } #view { display: block; width: 100%; aspect-ratio: 1; margin-top: -14%; }
+  .controls { display: grid; gap: 14px; }
+  .play { display: flex; gap: 10px; align-items: center; } #btnPlay { min-width: 84px; min-height: 44px; } #seek { flex: 1 1 60px; min-width: 60px; accent-color: var(--accent); }
+  #clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; flex-wrap: wrap; } .seg label { padding: 5px 11px; font-size: 13px; cursor: pointer; background: #fff; }
+  .seg label + label { border-left: 1px solid var(--line); } .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label:has(input:checked) { background: var(--accent-soft); color: var(--accent); font-weight: 600; } .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .fine b { min-width: 9.5em; text-align: center; font-variant-numeric: tabular-nums; }
+  .fine .row button { padding: 6px 10px; min-width: 44px; } .label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+  label.f { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; } input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); }
+  .big { min-height: 46px; padding: 8px 22px; font-size: 16px; }
+  @media (max-width: 720px) {
+    main { padding: 10px 10px 50px; } .lead { margin-top: 1vh; } .lead h2 { font-size: 21px; }
+    .slots, .listen { grid-template-columns: minmax(0, 1fr); } .slot { min-height: 150px; }
+    .viewbox { max-width: 340px; width: 100%; margin: 0 auto; } .big { flex: 1 1 100%; } .fine .row button { min-height: 44px; } .seg label { padding: 9px 11px; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 class="sr">曲を合わせる</h1>
+  <nav class="tools"></nav>
+  <span id="status" role="status"></span>
+  <span class="history" role="group" aria-label="元に戻す・やり直す" hidden></span>
+</header>
+<input type="file" id="chartFile" class="file" accept=".synth" tabindex="-1" aria-hidden="true">
+<input type="file" id="songFile" class="file" accept=".ogg,.mp3,.wav,.flac,.m4a,audio/*" tabindex="-1" aria-hidden="true">
+<main>
+  <div class="lead">
+    <h2>もらった譜面を手持ちの曲で遊ぶ</h2>
+    <p class="hint">曲なしの譜面に、同じ曲のファイルを入れます。始まりのずれは自動で補正します。</p>
+  </div>
+
+  <div class="slots">
+    <section class="slot" id="chartSlot">
+      <h3>もらった譜面</h3>
+      <div class="name" id="chartName"></div><p class="hint" id="chartInfo"></p><p class="memo" id="chartMemo" hidden></p>
+      <button class="pick" id="chartPick">譜面を選ぶ</button>
+    </section>
+    <section class="slot" id="songSlot">
+      <h3>自分の曲</h3>
+      <div class="name" id="songName"></div><p class="hint" id="songInfo"></p>
+      <button class="pick" id="songPick">曲を選ぶ</button>
+    </section>
+  </div>
+
+  <div>
+    <p class="msg" id="result" role="status"></p>
+    <div class="bar" id="barBox" style="margin-top:6px" hidden><i id="prog"></i></div>
+    <div class="row" id="resultActs" style="margin-top:8px" hidden><button id="btnManual">手動で合わせる</button><span class="hint">ライブ版や別の録音の場合</span></div>
+  </div>
+
+  <section class="card" id="listenSec" hidden>
+    <h3>聴いて確かめる</h3>
+    <div class="listen">
+      <div class="viewbox"><canvas id="view" width="640" height="640" role="img" aria-label="正面から見た譜面"></canvas></div>
+      <div class="controls">
+        <div class="play"><button id="btnPlay" class="primary">再生</button><input type="range" id="seek" min="0" max="100" step="0.1" value="0" aria-label="再生する位置"><span id="clock" class="hint">0:00</span></div>
+        <div><span class="label">再生する所</span><div class="row" id="spots" style="gap:6px"></div></div>
+        <div><span class="label">難易度</span><div class="seg" id="diffs"></div></div>
+        <label class="f"><input type="checkbox" id="click" checked>ノーツの位置でクリック音を鳴らす</label>
+        <div class="fine">
+          <span class="label"><span class="with-info"><span data-help="mergeFine">ずれの微調整</span></span></span>
+          <div class="row" style="gap:6px">
+            <span class="row coarse" style="gap:6px" hidden><button data-ms="-1000" aria-label="曲を1秒早くする">−1秒</button><button data-ms="-100" aria-label="曲を0.1秒早くする">−0.1秒</button></span>
+            <button data-ms="-10" aria-label="曲を0.01秒早くする">−0.01秒</button><b id="fineOut" aria-live="polite"></b><button data-ms="10" aria-label="曲を0.01秒遅くする">＋0.01秒</button>
+            <span class="row coarse" style="gap:6px" hidden><button data-ms="100" aria-label="曲を0.1秒遅くする">＋0.1秒</button><button data-ms="1000" aria-label="曲を1秒遅くする">＋1秒</button></span>
+            <button id="fineZero" disabled>初期値に戻す</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="outSec" hidden>
+    <h3>書き出す</h3>
+    <div class="row"><button id="btnQuest" class="primary big">Quest に送る</button><button id="btnSave" class="big">.synth を書き出す</button><button id="btnNext" hidden>次の譜面を合わせる</button></div>
+    <p class="msg" id="outMsg" role="status" style="margin-top:10px" hidden></p>
+    <p class="hint" style="margin:10px 0 0">書き出した譜面には曲が入ります。人に渡すときは、もらった元の譜面を渡してください。</p>
+  </section>
+
+  <p class="hint" style="text-align:center; margin:4px 0 0">曲はこのブラウザの中だけで処理し、外部には送りません。</p>
+</main>
+
+<script src="dictionary/dance-dictionary.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/synth-writer.js"></script>
+<script src="src/synth-reader.js"></script>
+<script src="src/layout.js"></script>
+<script src="src/slow-play.js"></script>
+<script src="src/cover-art.js"></script>
+<script src="src/mannequin.js"></script>
+<script src="src/wall-view.js"></script>
+<script src="src/front-view.js"></script>
+<script src="src/project-store.js"></script>
+<script src="vendor/wasm-media-encoders/WasmMediaEncoder.min.js"></script>
+<script src="vendor/wasm-media-encoders/ogg-wasm.js"></script>
+<script src="src/ogg-encode.js"></script>
+<script src="src/song-print.js"></script>
+<script src="src/share-map.js"></script>
+<script src="src/quest-send.js"></script>
+<script src="src/help.js"></script>
+<script src="src/merge.js"></script>
+</body>
+</html>
