@@ -170,6 +170,33 @@
   const GROOVE_PULL = 5;
   const GROOVE_AGAIN = 0.3;              // x the weight of the rhythm of the part before
   const GROOVE_MOVES = 4;                // a main rhythm needs this many moves that have it
+  // Which rhythm that is was drawn by the moves alone. With opts.songRhythm the song has a say, an
+  // idea of ChoreoMaster (Chen et al. 2021; only the idea, none of its data): a rhythm is weighed by
+  // exp(-SONG_RHYTHM_PULL * songRhythm / 5 * how far it is from the sounds of the part), 0 .. 1 over
+  // the half beats of a bar, those between two beats counting SONG_RHYTHM_HALF (the paper's 1 : 0.5).
+  const SONG_RHYTHM_PULL = 6;
+  const SONG_RHYTHM_HALF = 0.5;
+  // how strongly a sound (low or high, the stronger) starts at each half beat of a bar, on average
+  // over the bars of some phrases: 0 = the weakest place of the bar, 1 = the strongest (something
+  // sounds on nearly every beat: by the strength alone, "a note every beat" won in every song);
+  // null if there is too little
+  function barSound(song, slots) {
+    const sum = Array(8).fill(0);
+    let bars = 0;
+    for (const s of slots) for (let b = s.start; b + 4 <= s.start + s.len; b += 4) {
+      if ((b + 4) * 2 > song.low.length || [0, 1, 2, 3].some((i) => song.silent[b + i])) continue;
+      for (let i = 0; i < 8; i++) sum[i] += Math.max(song.low[b * 2 + i], song.hi[b * 2 + i]);
+      bars++;
+    }
+    const top = Math.max(...sum), least = Math.min(...sum);
+    return bars && (top - least) / bars >= 0.1 ? sum.map((v) => (v - least) / (top - least)) : null;
+  }
+  // how far a rhythm (16 quarter beats, '1' = a note) is from barSound(): 0 (the same) .. 1
+  function soundMiss(key, sound) {
+    let n = 0, sum = 0;
+    sound.forEach((v, i) => { const w = i % 2 ? SONG_RHYTHM_HALF : 1; n += w; sum += w * Math.abs(v - (key[i * 2] === '1' ? 1 : 0)); });
+    return sum / n;
+  }
   // How much more the loud parts are danced (docs/dance-system.md, F2): the hands moved about as
   // fast in a chorus as anywhere else. With opts.contrast a move is weighed by how far the hands
   // travel in it, (travel / TRAVEL_MID) ^ (CONTRAST_TRAVEL[level] * contrast / 5), a far jump into
@@ -432,6 +459,8 @@
    *     (from - of) beats earlier, the same way; of = null: never a repeat, not even the
    *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag)),
    *   groove (0..10, default 5, 0 = off): how strongly each part keeps to one rhythm (GROOVE_PULL),
+   *   songRhythm (0..10, default 0 = off, until it is compared on Quest): how much that rhythm is
+   *     chosen to be like the sounds of the part (SONG_RHYTHM_PULL; needs groove, song.low and song.hi),
    *   contrast (0..10, default 5, 0 = off): how much more the hands move in loud parts than in the
    *     others (CONTRAST_TRAVEL),
    *   accents (0..10, default 5, 0 = off): how much the moves are chosen to hit the sounds that
@@ -483,6 +512,7 @@
     const varyK = Math.max(0, Math.min(10, opts.vary != null ? +opts.vary : 5)) / 10;
     const stopsOn = opts.stops !== false && !!song.stops;
     const groovePull = GROOVE_PULL * Math.max(0, Math.min(10, opts.groove != null ? +opts.groove : 5)) / 5;
+    const songRhythmPull = song.low && song.hi ? SONG_RHYTHM_PULL * Math.max(0, Math.min(10, +opts.songRhythm || 0)) / 5 : 0;
     const lopsided = (kind) => kind === 'one' || kind === 'asym';
     const para = !!opts.para;
     const handTarget = HAND_TARGET.map((t, lv) => {
@@ -1025,11 +1055,12 @@
       return Math.exp(phrasingK * g);
     }
     // A rhythm for a part: one that enough moves make when repeated through a bar, drawn by how
-    // much those moves are used at this strength. Its own random numbers: with groove off, the
+    // much those moves are used at this strength, and by the sounds of the part (sound: barSound(),
+    // or null). Its own random numbers: with groove off, the
     // maps stay as they were.
     const grooveRng = mulberry32((opts.seed || 1) * 15485863 + DIFFICULTIES.indexOf(difficulty) * 53 + 3);
     let loudRhythm = null;
-    function pickRhythm(level, before) {
+    function pickRhythm(level, before, sound) {
       if (!groovePull) return null;
       if (level === 2 && loudRhythm) return loudRhythm;
       const S = stretchOf(level), kinds = new Map();
@@ -1044,7 +1075,7 @@
       }
       const good = [...kinds.values()].filter((e) => e.n >= GROOVE_MOVES);
       const half = (key, i) => key.slice(i * 8, i * 8 + 8).split('1').length;
-      const g = wpick(grooveRng, good, (e) => e.w * (e.key === before ? GROOVE_AGAIN : 1) * Math.exp(PHRASING_BAR * phrasingK * Math.sign(half(e.key, 0) - half(e.key, 1))));
+      const g = wpick(grooveRng, good, (e) => e.w * (e.key === before ? GROOVE_AGAIN : 1) * (sound ? Math.exp(-songRhythmPull * soundMiss(e.key, sound)) : 1) * Math.exp(PHRASING_BAR * phrasingK * Math.sign(half(e.key, 0) - half(e.key, 1))));
       if (level === 2 && g) loudRhythm = g.key;
       return g ? g.key : null;
     }
@@ -1590,12 +1621,21 @@
     // where each phrase is in its four (see PAIR_CHANCE): counted from the start of the song or
     // where the level or the part of the song changes (a rest or a link starts over)
     let groupPos = 0, rhythm = null;          // rhythm: the main one of the part being danced
+    const goesOn = (i) => i > 0 && !slots[i - 1].short && !slots[i].part && slots[i - 1].level === slots[i].level && slots[i].level >= 0;
+    // the sounds of the part starting at slot i; the loud parts share a rhythm, so also their sounds
+    function soundFrom(i) {
+      if (!songRhythmPull) return null;
+      if (slots[i].level === 2) return barSound(song, slots.filter((s) => s.level === 2));
+      let to = i + 1;
+      while (to < slots.length && goesOn(to)) to++;
+      return barSound(song, slots.slice(i, to));
+    }
     slots.forEach((slot, i) => {
       const at0 = slot.start / k;
       const was = slots[i - 1];
       const units = slot.len / k;
-      groupPos = was && !was.short && !slot.part && was.level === slot.level && slot.level >= 0 ? groupPos + 1 : 0;
-      if (!groupPos && !slot.short && slot.level >= 0) rhythm = pickRhythm(slot.level, rhythm);
+      groupPos = goesOn(i) ? groupPos + 1 : 0;
+      if (!groupPos && !slot.short && slot.level >= 0) rhythm = pickRhythm(slot.level, rhythm, soundFrom(i));
       if (para && !groupPos && !(was && was.short)) paraPart = { all: 0, moves: {} };
       const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level,
         accents: slot.level >= 0 ? standouts(song, slot.start * 2, (slot.start + slot.len) * 2) : [] };

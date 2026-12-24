@@ -12,11 +12,11 @@
  *
  * --spread multiplies every distance (how far apart the notes are), e.g. 1.2 = 20% wider.
  * --eye    the eye height in cm from the body center, for the eye-level trial (default 27,
- *          the tool's provisional value; calibration/eye-check.synth finds the real one).
+ *          the tool's provisional value; 32 for the one player it was measured with).
  * --only   build only the trial files whose name contains this, e.g. --only eye-level.
- * --shoulder, --side, --diag-up, --top, --diag-down, --bottom: the player's measured
- *          shoulder height and reach in cm from the body center (calibration/measure.synth),
- *          the values the main tool's "measured results" put in. They become the reach limits
+ * --shoulder, --side, --diag-up, --top, --diag-down, --bottom: the player's
+ *          shoulder height and reach in cm from the body center, the values "体に合わせる"
+ *          of the main tool puts in. They become the reach limits
  *          (notes beyond them are pulled in, each hand around its shoulder), and the size and
  *          height of the moves follow them the way the main tool's "fit" button does
  *          (DanceCalibration.fit). Directions not given keep the defaults (L.REACH_DEFAULTS).
@@ -460,7 +460,7 @@ function eyeFiles(number, eyeCm, bpm) {
     '項目ごとに「見やすい／少し見にくい／見えない」を覚えてください。難易度による違いはありません。';
   return [
     { part: 1, key: 'eye-level-1', title: '目の高さ 1：往復と一方向のレール',
-      note: note + '①が見えにくくなければ、目の高さの値がずれています（calibration/eye-check.synth で測って --eye で直す）。',
+      note: note + '①が見えにくくなければ、目の高さの値がずれています（--eye で直す）。',
       items: [
         build('レール：目の高さで左右に往復（基準。見えにくいはず）', [{ h: 'R', interp: 'smooth', rail: wave(E) }]),
         build('レール：同じ往復を胸の高さで（比べる用）', [{ h: 'R', interp: 'smooth', rail: wave(C) }]),

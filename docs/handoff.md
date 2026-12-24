@@ -33,6 +33,7 @@
 | 「こだわり指定」：曲の場所ごとに、分類の付いた動きを増減する（初期値はオフ） | `dictionary/dance-dictionary.js`（`TAGS`・`tagsOf`）、`src/composer.js`（`PREFER`・`preferTable`）、`index.html`、`src/app.js` | 切っていれば変わらない |
 | 「パラパラの割合を優先」のボタン（試作。初期値はオフ） | `src/composer.js`（`PARA_SHARE`・`paraPick`・`paraCombo`）、`index.html`、`src/app.js` | 切っていれば変わらない |
 | 「パラパラ度」のつまみ（試作。初期値0） | `src/composer.js`（`PHRASING_SHAPE`・`PHRASING_IDLE`・`phrasingFit`）、`index.html`、`src/app.js` | 0のままなら変わらない |
+| F3：「ビート合わせ度」のつまみ（試作。初期値0） | `src/composer.js`（`SONG_RHYTHM_PULL`・`barSound`・`soundMiss`・`pickRhythm`）、`index.html`、`src/app.js`、`src/help.js` | 0のままなら変わらない |
 | 「変奏度」のつまみ（V1・V2。初期値5） | `dictionary/dance-dictionary.js`（`VARIANTS`・`variants`）、`src/composer.js`（`varyRepeats`）、`index.html`、`src/app.js`、`src/help.js` | **変わる**（0にすると前と同じ） |
 | つまみの名前を分かりやすくし、説明を「i」マークから出すようにした | `src/help.js`（説明の文 `TEXT` と部品）、`index.html`、ほかの画面（`data-help`） | 変わらない |
 | 1拍の休みをはさんだ移動でも、手の速さを確かめる | `src/composer.js`（`extend`） | 速すぎた所だけ**変わる**（初期設定で、Master の32譜面中1、ほかの難易度は0） |
@@ -57,6 +58,7 @@
 |---|---|---|
 | 再生の速さ（0.5〜1.5倍、画面での再生だけ） | `src/slow-play.js`、`src/app.js`、`src/editor.js` | 変わらない |
 | サビなどの範囲を決める | `src/composer.js`（`levels` の `part`・`chorus`、`MARK_EDGE`）、`src/app.js`（`setMark`） | 範囲を決めたときだけ**変わる** |
+| 身長か体の長さで合わせる：身長を入れると、腕の長さ・肩幅・目から肩までが決まる。1つずつ直せる。ほかに体の伸び。測定用の譜面（`calibration/`・`tools/make-calibration.js`）と番号を選ぶ欄は消した | `src/calibration.js`（`BODY`・`fromHeight`・`bodyValues`・`fitBody`）、`index.html`、`src/app.js`、`src/help.js` | 「この長さで合わせる」を押したときだけ**変わる** |
 | 元に戻す・やり直す。全部のページの上にボタンを置き、<kbd>Ctrl</kbd>+<kbd>Z</kbd>・<kbd>Ctrl</kbd>+<kbd>Y</kbd> でも使える | `src/ui.js`（`DanceUI.history`）、`src/app.js`（`capture`・`changeName`・`travel`）、`src/editor.js`・`src/merge.js`・`src/move-editor.js`・`src/ideas.js` | 変わらない |
 | 全部の設定に初期値の印 ▲ と「○ に戻す」、まとまりごとと全部の「初期値に戻す」。ジャンルを選ぶと初期値もその値になる | `src/app.js`（`firstOf`・`SONG_FIRST`） | 変わらない |
 | こだわり指定と無音とみなす音量を、別の曲を開いたときに初期値へ戻す | `src/app.js`（`loadSong`） | 指定していた曲の次の曲だけ**変わる** |
@@ -93,10 +95,13 @@
 
 - 「フリの候補」の一番上にあるコンビ6個とポーズ1個を採用するか（[中身](dictionary.md)）。
 - 「パラパラ度」の初期値。どちらもパラパラらしくはなるが、「割合を優先」との違いは分からないとの感想（1人）。今は0（[数字](dance-system.md)）。
+- 「ビート合わせ度」の初期値。Quest ではまだ比べていない。今は0（[数字](dance-system.md)）。
 - 「パラパラの割合を優先」の初期値。同じ感想なので、今はオフ（[数字](movement-theory.md)の理論7）。
 - Beat This! の小さいモデル（約10MB）と実行用の部品をダウンロードして試してよいか。
 
 **耳や Quest で確かめてもらうこと**
+
+やる順と見る所は [quest-check.md](quest-check.md) にまとめてあります。
 
 - 「Quest に送る」で、本物の Quest に譜面が入り、曲の一覧に出るか。出たメッセージをそのまま教えてもらう。
 - 「曲なしで書き出す」で作った譜面を入れても、ゲームが止まらないか。「曲を合わせる」で作った譜面が、いつもの譜面と同じように遊べるか。

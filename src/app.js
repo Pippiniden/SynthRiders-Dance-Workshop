@@ -38,7 +38,7 @@
     side: (v) => `${v} cm`, top: (v) => `${v} cm`, bottom: (v) => `${v} cm`, diagUp: (v) => `${v} cm`, diagDown: (v) => `${v} cm`, opposite: (v) => `${v}%`, stretch: (v) => `${v}%`,
     f_hit: share, f_circle: share, f_trace: share,
     f_yellow: (v) => (+v ? v : '出さない'), f_walls: (v) => (+v ? v : '出さない'), f_onehand: share, f_combo: (v) => (+v ? v : '出さない'),
-    silence: (v) => `${v} dB`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), rhythm: (v) => (+v ? v : 'そろえない'), contrast: (v) => (+v ? v : 'つけない'), accents: (v) => (+v ? v : '合わせない'), phrasing: (v) => (+v ? v : '使わない'), vary: (v) => (+v ? v : '変えない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
+    silence: (v) => `${v} dB`, answer: (v) => `${v}%`, kime: (v) => (+v ? v : '入れない'), rhythm: (v) => (+v ? v : 'そろえない'), songRhythm: (v) => (+v ? v : '合わせない'), contrast: (v) => (+v ? v : 'つけない'), accents: (v) => (+v ? v : '合わせない'), phrasing: (v) => (+v ? v : '使わない'), vary: (v) => (+v ? v : '変えない'), minMove: (v) => `${v} cm`, quietDb: (v) => `${v} dB`, maxSpeed: (v) => `${(+v).toFixed(1)} m/秒`, nudge: (v) => `${v > 0 ? '+' : ''}${v} ms`,
   };
   for (const id of Object.keys(sliders)) {
     const el = $('#' + id), out = $('#' + id + 'Out');
@@ -95,82 +95,48 @@
     const cs = get('countStep');
     return { countStep: cs === 'auto' || C.MIXED[cs] != null ? cs : +cs, phraseRest: +get('phraseRest'), maxHandSpeed: +get('maxHandSpeed'), maxLevel: +get('maxLevel') };
   };
-  // The numbers counted in the measuring maps (src/calibration.js) or the reach trial
-  // (trial 10, the steps of tools/make-trial.js REACH_DIRS) -> the settings in cm.
-  const TRIAL10_STEPS = {
-    side: [60, 75, 90, 105, 120, 135], diagUp: [50, 65, 80, 95, 110, 125], top: [30, 45, 60, 75, 90, 105],
-    diagDown: [40, 55, 70, 85, 100, 115], bottom: [30, 45, 60, 75, 90, 105],
-  };
   const EYE_DEFAULT = 27;                         // cm: L.HEAD.y, provisional
-  const fromTrial10 = () => $('#reachSource').value === 'trial10';
-  // the steps of a select: the eye from the eye check, the rest from the chosen reach map
-  const reachSteps = (id) => (id === 'eye' ? K.sectionIndex.eye.steps : fromTrial10() ? TRIAL10_STEPS[id] : K.sectionIndex[id].steps);
-  // the choices of a select, { cm, label }: each step, and for the measuring maps also the
-  // point halfway between two steps ("between fa and sol"), which still fits the sliders'
-  // steps (the reach steps are 10cm apart and the sliders move by 5cm). Trial 10's steps
-  // are 15cm apart, so it has no halves.
-  const reachChoices = (id) => {
-    const steps = reachSteps(id);
-    if (!steps) return null;
-    const own = steps === K.sectionIndex[id].steps, out = [];
-    steps.forEach((v, i) => {
-      out.push({ cm: v, label: `${i + 1}番目${own ? ` ${K.SOLFA[i]}` : ''}・${v}cm` });
-      if (own && i + 1 < steps.length) {
-        const mid = (v + steps[i + 1]) / 2;
-        out.push({ cm: mid, label: `${i + 1}.5番目 ${K.SOLFA[i]}と${K.SOLFA[i + 1]}の間・${mid}cm` });
-      }
-    });
-    return out;
+  // the lengths taken with a tape measure: they only fill the settings when the button is pressed
+  const BODY_IDS = { arm: 'bodyArm', width: 'bodyWidth', eyeDrop: 'bodyEyeDrop', stretch: 'bodyStretch' };
+  for (const [k, id] of Object.entries(BODY_IDS)) { const el = $('#' + id); [el.min, el.max] = K.BODY.range[k]; el.value = K.BODY.first[k]; }
+  // the height fills the three lengths, which can still be changed one by one
+  [$('#bodyHeight').min, $('#bodyHeight').max] = K.HEIGHT.range; $('#bodyHeight').value = K.HEIGHT.first;
+  $('#bodyHeight').addEventListener('input', (e) => {
+    if (!quiet && e.target.value !== '' && e.target.checkValidity()) for (const [k, v] of Object.entries(K.fromHeight(+e.target.value))) $('#' + BODY_IDS[k]).value = v;
+    showBody();
+  });
+  const EYE_NOW = () => (+$('#eye').value !== EYE_DEFAULT ? +$('#eye').value : K.EYE_IN_GAME);
+  const bodyFit = () => {
+    const ok = Object.values(BODY_IDS).every((id) => $('#' + id).value !== '' && $('#' + id).checkValidity());
+    return ok ? K.fitBody(Object.fromEntries(Object.entries(BODY_IDS).map(([k, id]) => [k, +$('#' + id).value])), EYE_NOW()) : null;
   };
-  const reachSyncs = [];
-  for (const id of K.MEASURE.map((s) => s.id).concat('eye')) {
-    const sel = document.querySelector(`[data-reach="${id}"]`), el = $('#' + id);
-    const sync = () => { const c = (reachChoices(id) || []).find((c) => c.cm === +el.value); sel.value = c ? String(c.cm) : ''; };
-    const fill = () => {
-      const choices = reachChoices(id);
-      sel.disabled = !choices;
-      sel.innerHTML = '<option value="">—</option>' + (choices || []).map((c) =>
-        `<option value="${c.cm}">${c.label}</option>`).join('');
-      sync();
-    };
-    reachSyncs.push(fill);
-    el.addEventListener('input', sync);
-    sel.addEventListener('change', () => {
-      if (!sel.value) return;
-      el.value = sel.value; el.dispatchEvent(new Event('input'));
+  // what a fit sets: [slider, value]
+  const fitValues = (f) => [...Object.entries(f.limits), ...Object.entries(f.adjust)];
+  const showBody = () => {
+    const f = bodyFit(), out = $('#bodyOut'), b = $('#btnBody'), h = $('#bodyHeight');
+    if (h.value === '' || !h.checkValidity()) { b.disabled = true; out.textContent = `身長は ${K.HEIGHT.range.join('〜')} の範囲。`; return; }
+    if (!f) { b.disabled = true; out.textContent = Object.entries(BODY_IDS).map(([k, id]) => [$('#' + id), K.BODY.range[k]]).filter(([el]) => el.value === '' || !el.checkValidity()).map(([el, r]) => `${nameOf(el)}は ${r[0]}〜${r[1]} の範囲`).join('。') + '。'; return; }
+    const same = f.eye === +$('#eye').value && $('#shoulderFit').checked && fitValues(f).every(([id, v]) => +$('#' + id).value === v), l = f.limits;
+    b.disabled = same;
+    out.textContent = `${same ? '反映済み：' : ''}真横 ${l.side}cm・真上 ${l.top}cm・真下 ${l.bottom}cm、振りの大きさ ${f.adjust.spread}%` + (f.notes.length ? `。${f.notes.join('。')}。` : '');
+  };
+  const applyFit = (f) => {
+    const set = (id, v) => { const el = $('#' + id); el.value = v; el.dispatchEvent(new Event('input')); };
+    if (f.eye != null) set('eye', f.eye);
+    for (const [id, v] of fitValues(f)) set(id, v);
+  };
+  const fitShoulder = () => { $('#shoulderFit').checked = true; $('#shoulderFit').dispatchEvent(new Event('change', { bubbles: true })); };
+  $('#btnBody').addEventListener('click', () => { const f = bodyFit(); if (!f) return; applyFit(f); fitShoulder(); showBody(); });
+  for (const id of ['bodyHeight', ...Object.values(BODY_IDS)]) {
+    if (id !== 'bodyHeight') $('#' + id).addEventListener('input', showBody);
+    $('#' + id).addEventListener('change', (e) => {
+      if (quiet) return;
+      if (e.target.value === '') { e.target.value = firstOf(id); e.target.dispatchEvent(new Event('input')); }
+      remember(); keepSettings();
     });
   }
-  reachSyncs.forEach((f) => f());
-  $('#reachSource').addEventListener('change', () => reachSyncs.forEach((f) => f()));
-  // the shoulder and arm that follow from the limits (DanceLayout.shoulderOf)
-  const showShoulder = () => {
-    const lim = {};
-    for (const id of ['side', 'top', 'bottom', 'diagUp', 'shoulderY']) lim[id] = +$('#' + id).value;
-    const sh = L.shoulderOf(lim);
-    $('#shoulderOut').textContent = `計算上の体格：肩は左右 ${Math.round(sh.x)}cm・高さ ${sh.y > 0 ? '+' : ''}${Math.round(sh.y)}cm、腕の長さ ${Math.round(sh.r)}cm`;
-  };
-  for (const id of ['side', 'top', 'bottom', 'diagUp', 'shoulderY']) $('#' + id).addEventListener('input', showShoulder);
-  showShoulder();
-  // "fit": the limits, shoulder, size and shift from the counted numbers
-  $('#btnFit').addEventListener('click', () => {
-    const values = {}, current = {};
-    for (const s of K.MEASURE) {
-      const v = document.querySelector(`[data-reach="${s.id}"]`).value;
-      if (v) values[s.id] = +v;
-      current[s.id] = +$('#' + s.id).value;
-    }
-    // the eye (its own map): measured when the slider was moved from the provisional value
-    if (+$('#eye').value !== EYE_DEFAULT) values.eye = +$('#eye').value;
-    if (!Object.keys(values).length) { $('#fitOut').textContent = '番号が選ばれていません。'; return; }
-    const f = K.fit(values, current);
-    const set = (id, v) => { const el = $('#' + id); el.value = v; el.dispatchEvent(new Event('input')); };
-    if (f.guessed.eye) set('eye', f.eye);
-    for (const [id, v] of Object.entries(f.limits)) set(id, v);
-    set('spread', f.adjust.spread); set('height', f.adjust.height); set('lift', f.adjust.lift);
-    if (f.limits.shoulderY != null && (values.shoulderY != null || f.guessed.shoulderY)) { $('#shoulderFit').checked = true; $('#shoulderFit').dispatchEvent(new Event('change', { bubbles: true })); }
-    $('#fitOut').textContent = `振りの大きさ ${f.adjust.spread}%・縦の大きさ ${f.adjust.height}%・全体の高さ ${f.adjust.lift > 0 ? '+' : ''}${f.adjust.lift}cm に変更しました。` +
-      (f.notes.length ? f.notes.join('。') + '。' : '');
-  });
+  for (const id of ['side', 'top', 'bottom', 'diagUp', 'diagDown', 'shoulderY', 'eye', 'spread', 'height', 'lift']) $('#' + id).addEventListener('input', showBody);
+  $('#shoulderFit').addEventListener('change', showBody);
   // Synth Riders shows little Japanese and garbles brackets such as 【】: ask for English
   const checkAscii = () => {
     const bad = ['#title', '#artist', '#mapper'].some((q) => /[^\x20-\x7e]/.test($(q).value));
@@ -186,7 +152,7 @@
     quietDb: $('#quietAbs').checked ? +$('#quietDb').value : 0,
     heads: $('#heads').value, steady: $('#steady').checked,
     freq: { hit: +$('#f_hit').value, circle: +$('#f_circle').value, trace: +$('#f_trace').value, yellow: +$('#f_yellow').value, walls: +$('#f_walls').value, onehand: +$('#f_onehand').value, combo: +$('#f_combo').value },
-    answer: +$('#answer').value / 100, kime: +$('#kime').value, rhythm: +$('#rhythm').value, contrast: +$('#contrast').value, accents: +$('#accents').value, phrasing: +$('#phrasing').value, vary: +$('#vary').value, stops: $('#stops').checked, finale: $('#finale').checked,
+    answer: +$('#answer').value / 100, kime: +$('#kime').value, rhythm: +$('#rhythm').value, songRhythm: +$('#songRhythm').value, contrast: +$('#contrast').value, accents: +$('#accents').value, phrasing: +$('#phrasing').value, vary: +$('#vary').value, stops: $('#stops').checked, finale: $('#finale').checked,
     genre: $('#genre').value, para: $('#para').checked,
     exclude: [...state.off], offStyles: [...state.offStyles], prefer: $('#preferOn').checked ? state.prefer.filter((e) => e.tag) : [],
   });
@@ -337,7 +303,7 @@
   // what belongs to one song (tempo, phrase starts, title). Kept in this browser only.
   const KEEP = 'dance-workshop-settings';
   const MAPPER = $('#mapper').value;
-  const own = () => [...document.querySelectorAll('#settingsSec input[id]')].filter((el) => el.type === 'range' || el.type === 'checkbox');
+  const own = () => [...document.querySelectorAll('#settingsSec input[id]')].filter((el) => el.type === 'range' || el.type === 'checkbox' || el.type === 'number');
   const snapshot = () => {
     const values = {}, diffs = {};
     for (const el of own()) values[el.id] = el.type === 'checkbox' ? el.checked : +el.value;
@@ -404,6 +370,7 @@
   }
   const refreshArrows = () => arrows.forEach((f) => f());
   for (const id of ['genre', 'downbeat', 'heads', 'bpm', 'title', 'artist', 'mapper']) arrow($('#' + id), () => firstOf(id), $('#' + id).closest('.field, .with-info').querySelector('label, .top').textContent.trim());
+  for (const id of ['bodyHeight', ...Object.values(BODY_IDS)]) arrow($('#' + id), () => firstOf(id), nameOf($('#' + id)));
   document.querySelectorAll('[data-row] [data-k]').forEach((el) => { const d = el.closest('[data-row]').dataset.row; arrow(el, () => FIRST.diffs[d][el.dataset.k], `${d} の${el.closest('td').dataset.l}`); });
   // what is changed in one group of the settings pane (g), or in all of it
   function changes(now, g) {
@@ -501,6 +468,7 @@
     if (ne(a.set.offStyles, b.set.offStyles)) v.push('ダンスの種類');
     if (ne(a.set.off, b.set.off)) v.push('使う動き');
     for (const d in b.set.diffs) for (const k in b.set.diffs[d]) if (a.set.diffs[d][k] !== b.set.diffs[d][k]) v.push(k === 'on' ? `難易度 ${d}` : `${d} の${document.querySelector(`[data-row="${d}"] [data-k="${k}"]`).closest('td').dataset.l}`);
+    if (v[0] === '身長' && Object.keys(b.set.values).every((k) => k.startsWith('body') || a.set.values[k] === b.set.values[k])) return '身長';
     if (v.length) return v.length > 1 ? `調整 ${v.length}か所` : v[0];
     for (const [k, n] of [['title', '曲名'], ['artist', 'アーティスト'], ['mapper', '譜面作者'], ['cover', 'ジャケット']]) if (ne(a[k], b[k])) return n;
     return '';
@@ -781,7 +749,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, vary: st.vary, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, prefer: st.prefer, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: sameChorus().concat(state.sections.repeats) }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, songRhythm: st.songRhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, vary: st.vary, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, prefer: st.prefer, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: sameChorus().concat(state.sections.repeats) }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -1550,7 +1518,7 @@
 
   window.addEventListener('resize', () => { drawStrip(); });
 
-  restoreSettings();
+  restoreSettings(); showBody();
   window.DanceWorkshopState = state;   // for checking from the browser console
   window.DanceWorkshopBuildZip = buildZip;
 
