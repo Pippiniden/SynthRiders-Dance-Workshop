@@ -1,22 +1,8 @@
 /*
- * The measuring maps: maps of their own with a click track ("ton ton ton"), that find how far
- * the player reaches, and turn the result into the main tool's settings. Shared by
- * tools/make-calibration.js (builds the .synth files) and the main tool (index.html: reads
- * the numbers the player counted). Runs in the browser and in Node.
- *
- * MAPS.measure, for every player, in sections:
- *   1. shoulder height: both hands out to the side (60 cm), one step higher each time. The
- *      player notes the one hit with the hand level with the shoulder.
- *   2-6. reach: side, diagonal up, up, diagonal down, down. Both hands go out from the ready
- *      spot to a target and back, the target one step farther each time (like trial 10,
- *      finer steps). The player notes the last one that was still comfortable.
- * MAPS.eye, a check of where the game puts the eyes on its grid (the head position is
- *   the headset's, so this is about the game, not the player): a yellow (both-hands) note
- *   in front of the face, one step higher each time; twice standing, once with bent knees.
- * Every section has 8 steps. The note of step n sounds the n-th note of the scale
- * (do re mi fa sol la ti do), so the step can be told by ear as well as by counting.
- * Positions are cm from the body center (the same measure as the tool's limits) and the
- * same in every difficulty.
+ * The settings that fit a player: from the height, from lengths taken with a tape measure
+ * (fitBody), or from the reach in cm (fit). Shared by the main tool (index.html) and the
+ * tools that build test maps. Runs in the browser and in Node.
+ * Positions are cm from the body center (the same measure as the tool's limits).
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./layout.js'));
@@ -24,137 +10,14 @@
 })(typeof self !== 'undefined' ? self : this, function (L) {
   'use strict';
 
-  const BPM = 90;
-  const LEAD_BEATS = 8;          // count-in before the first section
-  const REST_BEATS = 8;          // between sections (the cue for the next one rings here)
-  const CUE_BEFORE = 4;          // the cue rings this many beats before a section
-  const END_BEATS = 4;           // clicks after the last note
-  const STAGE_BEATS = 4;         // one step: out (or the clap) and back
-  const HOME = [20, -15];        // cm: the ready spot of the right hand (as in trial 10)
-  const SOLFA = ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ', 'ド'];
-
-  const range = (from, step, n = 8) => Array.from({ length: n }, (_, i) => from + step * i);
-  const REACH = 'reach', LADDER = 'ladder';
-  // id: the setting it fills; kind: reach = out from the ready spot and back, ladder = one
-  // yellow note at a time
-  const MEASURE = [
-    { id: 'shoulderY', kind: REACH, name: '肩の高さ', steps: range(-24, 8), at: (d) => [60, d],
-      ask: '腕が水平になったのは何番目か', unit: '体の中心からの高さ' },
-    { id: 'side', kind: REACH, name: '真横', steps: range(60, 10), at: (d) => [d, 0],
-      ask: '何番目まで楽に届いたか', unit: '体の中心から横へ' },
-    { id: 'diagUp', kind: REACH, name: '斜め上', steps: range(50, 10), at: (d) => [d * Math.SQRT1_2, d * Math.SQRT1_2],
-      ask: '何番目まで楽に届いたか', unit: '体の中心から斜め45°' },
-    { id: 'top', kind: REACH, name: '真上・肩幅', steps: range(35, 10), at: (d) => [25, d],
-      ask: '何番目まで楽に届いたか', unit: '体の中心からの高さ' },
-    { id: 'diagDown', kind: REACH, name: '斜め下', steps: range(45, 10), at: (d) => [d * Math.SQRT1_2, -d * Math.SQRT1_2],
-      ask: '何番目まで楽に届いたか', unit: '体の中心から斜め45°' },
-    { id: 'bottom', kind: REACH, name: '真下・肩幅', steps: range(35, 10), at: (d) => [25, -d],
-      ask: '何番目まで楽に届いたか', unit: '体の中心からの低さ' },
-  ];
-  const EYE_STEPS = range(0, 8);
-  const EYE = [
-    { id: 'eye', kind: LADDER, name: '目の高さ・1回目', steps: EYE_STEPS, at: (d) => [0, d],
-      ask: '黄色のノーツが目の高さに来たのは何番目か', unit: '体の中心からの高さ' },
-    { id: 'eye2', kind: LADDER, name: '目の高さ・2回目', steps: EYE_STEPS, at: (d) => [0, d],
-      ask: 'もう一度測って何番目か', unit: '体の中心からの高さ' },
-    { id: 'eyeLow', kind: LADDER, name: '目の高さ・膝を曲げて', steps: EYE_STEPS, at: (d) => [0, d],
-      ask: '頭を約20cm下げて何番目か', unit: '体の中心からの高さ' },
-  ];
-  const MAPS = {
-    measure: { id: 'measure', file: 'measure', name: 'Measure - Reach and Shoulder', sections: MEASURE },
-    eye: { id: 'eye', file: 'eye-check', name: 'Measure - Eye Height', sections: EYE },
+  // the right hand d cm out in each direction of the reach limits
+  const DIRS = {
+    side: (d) => [d, 0],
+    diagUp: (d) => [d * Math.SQRT1_2, d * Math.SQRT1_2],
+    top: (d) => [25, d],
+    diagDown: (d) => [d * Math.SQRT1_2, -d * Math.SQRT1_2],
+    bottom: (d) => [25, -d],
   };
-  const sectionIndex = Object.fromEntries(MEASURE.concat(EYE).map((s) => [s.id, s]));
-
-  /*
-   * The timeline: [{ section, startBeat, endBeat, hits: [{ beat, kind, stage }], ex }] and the
-   * beat the audio ends on. kind: 'home' (back to the ready spot), 'target' (step n out) or
-   * 'clap' (the eye note). ex is a dictionary-style expansion in grid units (scale 1).
-   */
-  function timeline(map = MAPS.measure) {
-    const g = (cm) => cm / (L.GRID_M * 100);
-    const out = [];
-    let beat = LEAD_BEATS;
-    for (const s of map.sections) {
-      const hits = [];
-      const R = [], B = [];
-      if (s.kind === LADDER) {
-        s.steps.forEach((d, i) => {
-          const t = i * STAGE_BEATS, [x, y] = s.at(d);
-          B.push([t, g(x), g(y)]);
-          hits.push({ beat: t, kind: 'clap', stage: i });
-        });
-      } else {
-        R.push([0, g(HOME[0]), g(HOME[1])]);
-        hits.push({ beat: 0, kind: 'home' });
-        s.steps.forEach((d, i) => {
-          const t = i * STAGE_BEATS + STAGE_BEATS / 2, [x, y] = s.at(d);
-          R.push([t, g(x), g(y)], [t + STAGE_BEATS / 2, g(HOME[0]), g(HOME[1])]);
-          hits.push({ beat: t, kind: 'target', stage: i }, { beat: t + STAGE_BEATS / 2, kind: 'home' });
-        });
-      }
-      const last = Math.max(...hits.map((h) => h.beat));
-      const ex = {
-        beats: last + 1,
-        R: R.length ? [{ kind: 'notes', points: R }] : [],
-        L: R.length ? [{ kind: 'notes', points: R.map(([t, x, y]) => [t, -x, y]) }] : [],
-        B: B.length ? [{ kind: 'notes', points: B }] : [],
-      };
-      out.push({ section: s, startBeat: beat, endBeat: beat + last, hits: hits.map((h) => ({ ...h, beat: h.beat + beat })), ex });
-      beat += last + REST_BEATS;
-    }
-    const endBeat = out[out.length - 1].endBeat + END_BEATS;
-    return { sections: out, endBeat };
-  }
-
-  // writer objects for one difficulty (the same in every difficulty)
-  function objects(map) {
-    const t = timeline(map);
-    return L.toObjects(t.sections.map((s) => ({ startBeat: s.startBeat, ex: s.ex, walls: [] })), { x: 1, y: 1, dy: 0 }, 0);
-  }
-
-  /*
-   * The click track as mono samples (-1..1). Every beat ticks; the notes of the map sound
-   * louder: back to the ready spot = a low "ton", step n = the n-th note of the scale.
-   * Before each section a two-tone cue rings.
-   */
-  function renderAudio(map, sampleRate = 44100) {
-    const t = timeline(map);
-    const spb = 60 / BPM;
-    const n = Math.ceil((t.endBeat * spb + 1.5) * sampleRate);
-    const out = new Float32Array(n);
-    // a decaying sine with a short attack (a soft "ton" / a bell-like tone)
-    const tone = (sec, freq, amp, decay, len = decay * 6) => {
-      const i0 = Math.round(sec * sampleRate), m = Math.min(n - i0, Math.round(len * sampleRate));
-      const attack = 0.002 * sampleRate;
-      for (let i = 0; i < m; i++) {
-        const tt = i / sampleRate;
-        const env = Math.min(1, i / attack) * Math.exp(-tt / decay);
-        out[i0 + i] += amp * env * (Math.sin(2 * Math.PI * freq * tt) + 0.25 * Math.sin(4 * Math.PI * freq * tt));
-      }
-    };
-    const scale = [523.25, 587.33, 659.26, 698.46, 783.99, 880.0, 987.77, 1046.5];   // C5..C6
-    const special = new Map();
-    for (const s of t.sections) for (const h of s.hits) special.set(h.beat, h);
-    for (let b = 0; b <= t.endBeat; b++) {
-      const h = special.get(b), sec = b * spb;
-      if (!h) { tone(sec, 1200, 0.18, 0.012); tone(sec, 300, 0.12, 0.03); continue; }
-      tone(sec, 1200, 0.22, 0.012);
-      if (h.kind === 'home') tone(sec, 196, 0.5, 0.06);
-      else tone(sec, scale[h.stage], 0.45, 0.16);
-    }
-    // the cue for the next section: "pin-pon"
-    for (const s of t.sections) {
-      const sec = (s.startBeat - CUE_BEFORE) * spb;
-      tone(sec + spb * 0.5, 1318.5, 0.3, 0.25);
-      tone(sec + spb * 1.0, 1046.5, 0.3, 0.35);
-    }
-    // keep it under full scale
-    let peak = 0;
-    for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]));
-    if (peak > 0.9) for (let i = 0; i < n; i++) out[i] *= 0.9 / peak;
-    return out;
-  }
 
   /*
    * From the measured values to the tool's settings.
@@ -203,5 +66,52 @@
     return { limits: lim, adjust, shoulder: L.shoulderOf(lim), eye: values.eye, guessed, notes };
   }
 
-  return { BPM, MAPS, MEASURE, EYE, sectionIndex, SOLFA, STAGE_BEATS, timeline, objects, renderAudio, fit, EYE_ABOVE_SHOULDER };
+  /*
+   * The same settings from the lengths of the body, taken with a tape measure.
+   * body: { arm: from the shoulder to the middle of the fist, width: between the shoulders,
+   *   eyeDrop: from the eyes down to the shoulders (cm), stretch: % }
+   * BODY.first is the average adult. The world means (men 171 cm, women 159 cm: NCD-RisC 2016,
+   * born 1996) are those of the young adults of the AIST anthropometric database 1991-92 (171.4
+   * and 159.1), so its means are used as they are: arm = upper limb (C6) less the hand beyond the
+   * grip (C11 - C12) 59.1, or grip reach (C3) less the back to the shoulder (C16) 60.6; width =
+   * D7 37.9; eyeDrop = B2 - B19 20.8.
+   * A tape measures bones; in play the shoulders and the body go along, most to the side and
+   * down, least upwards. How much is taken from the limits that felt right (L.REACH_DEFAULTS):
+   * the average body gets just those, and another arm gets the same share of its own length
+   * around its own shoulder. stretch makes that share larger or smaller.
+   * The game sets its height by the headset, so the eyes are taken to be at the same spot of the
+   * grid for everybody: EYE_IN_GAME, from the one player whose eyes were measured in the game.
+   */
+  const EYE_IN_GAME = 32;
+  const BODY = {
+    first: { arm: 60, width: 38, eyeDrop: 21, stretch: 100 },
+    range: { arm: [40, 85], width: [24, 56], eyeDrop: [10, 35], stretch: [80, 120] },
+  };
+  // The three lengths from the height alone: the average body made larger or smaller as a whole.
+  // Against the means of the men (171.4 cm) and the women (159.1 cm) of the same database this is
+  // off by less than 2 cm (arm), and by less than 1 cm for the other two.
+  const HEIGHT = { first: 165, range: [120, 210] };
+  const fromHeight = (h) => Object.fromEntries(['arm', 'width', 'eyeDrop'].map((k) => [k, Math.round(BODY.first[k] * h / HEIGHT.first * 2) / 2]));
+  const LIMIT_RANGE = { side: [60, 135], top: [30, 105], bottom: [30, 105], diagUp: [50, 125], diagDown: [40, 115] };   // the sliders
+  const REACHES = Object.keys(LIMIT_RANGE);
+  const shoulderAt = (body, eye) => [body.width / 2, eye - body.eyeDrop];
+  // how far out from the shoulder a hand was in each direction, in arm lengths of the average body
+  const OUT = Object.fromEntries(REACHES.map((id) => {
+    const [x, y] = DIRS[id](L.REACH_DEFAULTS[id]), [sx, sy] = shoulderAt(BODY.first, EYE_IN_GAME);
+    return [id, Math.hypot(x - sx, y - sy) / BODY.first.arm];
+  }));
+  function bodyValues(body, eye = EYE_IN_GAME) {
+    const [sx, sy] = shoulderAt(body, eye), out = { shoulderY: Math.round(sy), eye };
+    for (const id of REACHES) {
+      // the point of the direction's line (from + d * way) that is r away from the shoulder
+      const at = DIRS[id], from = at(0), way = at(1).map((v, i) => v - from[i]);
+      const r = body.arm * OUT[id] * body.stretch / 100, px = sx - from[0], py = sy - from[1];
+      const along = px * way[0] + py * way[1], off2 = px * px + py * py - along * along;
+      out[id] = clamp(round5(along + Math.sqrt(Math.max(0, r * r - off2))), LIMIT_RANGE[id]);
+    }
+    return out;
+  }
+  const fitBody = (body, eye) => fit(bodyValues(body, eye));
+
+  return { fit, fitBody, bodyValues, fromHeight, HEIGHT, BODY, EYE_IN_GAME, EYE_ABOVE_SHOULDER };
 });

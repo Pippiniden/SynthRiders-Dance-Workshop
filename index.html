@@ -66,6 +66,7 @@
   .field output { margin-left: auto; padding-left: 8px; text-align: right; font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   input[type=number], input[type=text] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
+  .body { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .unit { display: flex; align-items: center; gap: 6px; } .unit input { max-width: 96px; }
   /* the first value of a setting, and the way back to it: a mark under a slider, an arrow beside a
      select or a text box, a word on a check box */
   .range { position: relative; padding-bottom: 19px; --x: calc(8px + var(--at, 0) * (100% - 16px)); }
@@ -148,7 +149,7 @@
   .moves label { display: inline-flex; align-items: center; gap: 3px; margin: 2px 10px 2px 0; font-size: 13px; }
   .moves label.na { color: #aaa; }
   .moves .cnt { font-size: 12px; color: var(--muted); min-width: 1.6em; text-align: right; }
-  .reach select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+
   th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .spacer { flex: 1 1 auto; }
   details.grp { border-top: 1px solid var(--line); padding: 8px 0 4px; }
@@ -357,6 +358,7 @@
         <div class="field"><div class="top"><label for="accents" data-help="accents">音ハメ度</label><output id="accentsOut" for="accents"></output></div><input type="range" id="accents" min="0" max="10" step="1" value="5"></div>
         <div class="field"><div class="top"><label for="contrast" data-help="contrast">メリハリ度</label><output id="contrastOut" for="contrast"></output></div><input type="range" id="contrast" min="0" max="10" step="1" value="5"></div>
         <div class="field"><div class="top"><label for="rhythm" data-help="rhythm">リズム統一度</label><output id="rhythmOut" for="rhythm"></output></div><input type="range" id="rhythm" min="0" max="10" step="1" value="5"></div>
+        <div class="field"><div class="top"><label for="songRhythm" data-help="songRhythm">ビート合わせ度</label><output id="songRhythmOut" for="songRhythm"></output></div><input type="range" id="songRhythm" min="0" max="10" step="1" value="0"></div>
         <div class="field"><div class="top"><label for="kime" data-help="kime">決めポーズ度</label><output id="kimeOut" for="kime"></output></div><input type="range" id="kime" min="0" max="10" step="1" value="5"></div>
         <div class="field"><div class="top"><label for="vary" data-help="vary">変奏度</label><output id="varyOut" for="vary"></output></div><input type="range" id="vary" min="0" max="10" step="1" value="5"></div>
         <div class="field"><div class="top"><label for="answer" data-help="answer">左右くり返し度</label><output id="answerOut" for="answer"></output></div><input type="range" id="answer" min="0" max="100" step="10" value="100"></div>
@@ -378,25 +380,18 @@
     </details>
     <details class="grp">
       <summary><span data-help="fit">体に合わせる</span></summary>
-    <p class="hint"><a href="calibration/measure.synth" download>測定用の譜面</a>を Quest で遊び、楽に届いた番号を選びます。<a href="calibration/README.md">測り方</a></p>
-    <div class="row reach">
-      <span class="with-info"><label for="reachSource" data-help="reachSource">測った譜面</label><select id="reachSource" style="margin-left:8px"><option value="measure">測定用の譜面・8段階</option><option value="trial10">試作10・6段階</option></select></span>
+    <div class="grid body" style="margin-bottom:12px">
+      <div class="field"><div class="top"><label for="bodyHeight" data-help="bodyHeight">身長</label></div><span class="unit"><input type="number" id="bodyHeight" step="0.5" inputmode="decimal"> cm</span></div>
     </div>
-    <div class="row reach" style="margin-top:6px">
-      <label>肩の高さ <select data-reach="shoulderY"></select></label>
-      <label>真横 <select data-reach="side"></select></label>
-      <label>斜め上 <select data-reach="diagUp"></select></label>
-      <label>真上 <select data-reach="top"></select></label>
-      <label>斜め下 <select data-reach="diagDown"></select></label>
-      <label>真下 <select data-reach="bottom"></select></label>
+    <div class="grid body" id="bodyBox">
+      <div class="field"><div class="top"><label for="bodyArm" data-help="bodyArm">腕の長さ</label></div><span class="unit"><input type="number" id="bodyArm" step="0.5" inputmode="decimal"> cm</span></div>
+      <div class="field"><div class="top"><label for="bodyWidth" data-help="bodyWidth">肩幅</label></div><span class="unit"><input type="number" id="bodyWidth" step="0.5" inputmode="decimal"> cm</span></div>
+      <div class="field"><div class="top"><label for="bodyEyeDrop" data-help="bodyEyeDrop">目から肩まで</label></div><span class="unit"><input type="number" id="bodyEyeDrop" step="0.5" inputmode="decimal"> cm</span></div>
+      <div class="field"><div class="top"><label for="bodyStretch" data-help="bodyStretch">体の伸び</label></div><span class="unit"><input type="number" id="bodyStretch" step="5" inputmode="decimal"> %</span></div>
     </div>
-    <div class="row" style="margin-top:8px">
-      <button id="btnFit">この結果で合わせる</button>
-      <span class="hint" id="fitOut"></span>
-    </div>
-    <p class="hint" id="shoulderOut" style="margin:6px 0 10px"></p>
-    <div class="row reach">
-      <span class="with-info" style="flex-wrap:wrap"><label for="reachEye" data-help="eyeMeasure">目の高さ</label><select id="reachEye" data-reach="eye" style="margin:0 8px"></select><span class="hint"><a href="calibration/eye-check.synth" download>目の高さの譜面</a>で、1回目の番号</span></span>
+    <div class="row" style="margin-top:10px">
+      <button id="btnBody">この長さで合わせる</button>
+      <span class="hint" id="bodyOut" role="status"></span>
     </div>
     </details>
     <details class="grp">

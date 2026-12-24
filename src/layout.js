@@ -28,8 +28,8 @@
   // above all on rails, cannot lean both ways)
   // stretch: how much (%) an arm is stretched out while the hands do not pull to both sides
   // (see oneWay); 0 = never, the hands stay where the dictionary and the scale put them
-  // shoulderY: the shoulder height (cm from the body center), measured with the measuring
-  // map; the first player's limits put it at the body center
+  // shoulderY: the shoulder height (cm from the body center), from the player's
+  // lengths (src/calibration.js); the first player's limits put it at the body center
   const REACH_DEFAULTS = { side: 105, top: 75, bottom: 75, diagUp: 95, diagDown: 85, opposite: 90, stretch: 100, shoulderY: 0 };
   const OPPOSITE_FROM_CM = 40;   // both hands at least this far from the body center
   const UP_DOWN_X = 25;          // cm: the up / down reach is measured with the hands this far out
@@ -187,8 +187,8 @@
   /*
    * The checks of the dictionary preview, for an expanded phrase or move.
    * Returns { head, eye, fast, gap, vmax, box } (true = problem; box = extent in grid units).
-   * scale.eye (grid units, optional): the player's eye height, measured with the measuring
-   * map; the head area and the eye band follow it.
+   * scale.eye (grid units, optional): the player's eye height
+   * (src/calibration.js); the head area and the eye band follow it.
    */
   function measure(ex, scale, bpm) {
     const step = 1 / 24, secPerBeat = 60 / bpm;
