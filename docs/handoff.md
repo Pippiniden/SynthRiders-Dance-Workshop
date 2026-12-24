@@ -59,6 +59,7 @@
 | 再生の速さ（0.5〜1.5倍、画面での再生だけ） | `src/slow-play.js`、`src/app.js`、`src/editor.js` | 変わらない |
 | サビなどの範囲を決める | `src/composer.js`（`levels` の `part`・`chorus`、`MARK_EDGE`）、`src/app.js`（`setMark`） | 範囲を決めたときだけ**変わる** |
 | 身長か体の長さで合わせる：身長を入れると、腕の長さ・肩幅・目から肩までが決まる。1つずつ直せる。ほかに体の伸び。測定用の譜面（`calibration/`・`tools/make-calibration.js`）と番号を選ぶ欄は消した | `src/calibration.js`（`BODY`・`fromHeight`・`bodyValues`・`fitBody`）、`index.html`、`src/app.js`、`src/help.js` | 「この長さで合わせる」を押したときだけ**変わる** |
+| 届くかを試すテスト用譜面：「体に合わせる」の数値で、腕を伸ばし切った位置を3段階で置く。クリック音だけで約2分半 | `src/reach-test.js`、`tools/make-reach-test.js`、`index.html`、`src/app.js`（`reachTest`）、`src/help.js` | 変わらない |
 | 元に戻す・やり直す。全部のページの上にボタンを置き、<kbd>Ctrl</kbd>+<kbd>Z</kbd>・<kbd>Ctrl</kbd>+<kbd>Y</kbd> でも使える | `src/ui.js`（`DanceUI.history`）、`src/app.js`（`capture`・`changeName`・`travel`）、`src/editor.js`・`src/merge.js`・`src/move-editor.js`・`src/ideas.js` | 変わらない |
 | 全部の設定に初期値の印 ▲ と「○ に戻す」、まとまりごとと全部の「初期値に戻す」。ジャンルを選ぶと初期値もその値になる | `src/app.js`（`firstOf`・`SONG_FIRST`） | 変わらない |
 | こだわり指定と無音とみなす音量を、別の曲を開いたときに初期値へ戻す | `src/app.js`（`loadSong`） | 指定していた曲の次の曲だけ**変わる** |
@@ -129,6 +130,7 @@
 | `node tools/measure-dance.js` | 仮の曲で作った120譜面の特徴。難易度を付けると1つだけ測れる（例：`node tools/measure-dance.js Normal`） | [dance-system.md](dance-system.md) の5章の「腕を伸ばし切るようにしたとき」の表と同じ |
 | `node tools/test-quest-send.js` | 「Quest に送る」の通信 | all ok |
 | `node tools/test-merge.js` | 曲なしの譜面と、曲との照合 | all ok |
+| `node tools/make-reach-test.js --check` | テスト用譜面の位置。身長120〜210cm、体の伸び80・100・120% | all ok (57 bodies) |
 
 - テンポの確認は、ブラウザで `tools/tempo-proto.js` を読み込んで `await proto.summary()`（本体で、拍も合う曲が 52）。途中でテンポが変わる曲は `tools/tempo-warp.js` を読み込んで `await tempoWarp.run()`（結果は task-tempo.md の表。30秒ほどかかる）。`tempo-warp.js` には曲の音源が要る。
 - 画面は、`index.html`・`editor.html`・`merge.html`・`moves.html`・`ideas.html` をブラウザで開いて、エラーが出ないこととスマホの幅（375px）で横にはみ出さないことを見る。
