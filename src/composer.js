@@ -1967,6 +1967,13 @@
       for (const e of out) if (e.st.body || e.st.lean) walls.push(e.at);
       const gap = LEAN_GAP * LEN / PHRASE;            // counts -> units
       const near = (at) => walls.some((w) => Math.abs(w - at) < gap);
+      // two walls of the same kind with no hit between them (a rest there), see DanceLayout.checkWalls
+      const steps = out.map((e) => e.st);
+      const unhit = () => {
+        const ex = D.expandPhrase({ steps }), hits = ['R', 'L', 'B'].flatMap((h) => ex[h].map((t) => t.points[0][0]));
+        const ws = ex.walls.sort((a, b) => a.beat - b.beat);
+        return ws.some((w, i) => i && w.wall === ws[i - 1].wall && !hits.some((t) => t > ws[i - 1].beat && t < w.beat));
+      };
       for (const e of out) {
         const st = e.st, ph = phrases[e.pi];
         if (e.pi < 0 || !ph || ph.kind === 'rest' || ph.kind === 'wall' || st.lean || st.rest || st.body) continue;
@@ -1980,6 +1987,7 @@
         if (!sd.side) continue;
         if (rng() >= Math.min(0.9, chance * (sd.pulled ? 2 : 1))) continue;
         st.lean = sd.side > 0 ? 'right' : 'left';
+        if (unhit()) { delete st.lean; continue; }
         walls.push(...ats); stats.lean++;
       }
     }
