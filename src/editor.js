@@ -144,7 +144,8 @@
         const off = o.hand === 'B' ? (h === 'R' ? BOTH_GAP : -BOTH_GAP) : 0, e = o.nodes ? o.nodes[o.nodes.length - 1] : o.head;
         seq.push({ o, t0: o.head.tick, x0: o.head.x + off, y0: o.head.y, t1: e.tick, x1: e.x + off, y1: e.y });
       }
-      seq.sort((a, b) => a.t0 - b.t0);
+      // (a rail for a waiting hand, WaitNotes, goes on from the note at its head)
+      seq.sort((a, b) => a.t0 - b.t0 || (a.o.wait != null) - (b.o.wait != null));
       for (let i = 1; i < seq.length; i++) {
         const a = seq[i - 1], b = seq[i], ia = c.owner.get(a.o), ib = c.owner.get(b.o);
         if (ia === ib && ib.type === 'part') continue;
@@ -153,13 +154,13 @@
         const v = dist * W.GRID_M / dt;
         if (v > STEP_SPEED) add(b.o, 'fast', `${HAND[h]}の移動が速すぎます：${v.toFixed(1)} m/秒`);
         // (a rail's end may be gone on from within a count: the next head marks where it ends)
-        else if (dist < sameSpot && !(a.o.nodes && (b.t0 - a.t1) <= k * TPB + 1e-6)) add(b.o, 'same', `${HAND[h]}が同じ場所を続けて叩いています`);
+        else if (dist < sameSpot && b.o.wait == null && !(a.o.nodes && (b.t0 - a.t1) <= k * TPB + 1e-6)) add(b.o, 'same', `${HAND[h]}が同じ場所を続けて叩いています`);
       }
     }
     const byTick = new Map();
     for (const o of notes) {
       if (Math.hypot(o.head.x - head.x, o.head.y - head.y) < head.r) add(o, 'head', '顔の前にノーツがあります');
-      if (c.owner.get(o).type === 'obj' && L.armFactor(o.head.x, o.head.y, o.hand, lim) < 0.999) add(o, 'reach', `${HAND[o.hand]}が届きません`);
+      if (c.owner.get(o).type === 'obj' && o.wait == null && L.armFactor(o.head.x, o.head.y, o.hand, lim) < 0.999) add(o, 'reach', `${HAND[o.hand]}が届きません`);
       if (o.hand !== 'B') { const k = o.head.tick, m = byTick.get(k) || {}; m[o.hand] = o; byTick.set(k, m); }
     }
     for (const m of byTick.values()) if (m.R && m.L && Math.hypot(m.R.head.x - m.L.head.x, m.R.head.y - m.L.head.y) < 1) add(m.L, 'gap', '右手と左手が近すぎます');

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DanceDictionary, W = window.SynthWriter, L = window.DanceLayout;
-  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView, M = window.DanceMeasure, PM = window.ParaMeasure, TM = window.TempoMap, SP = window.SlowPlay;
+  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView, M = window.DanceMeasure, PM = window.ParaMeasure, WN = window.WaitNotes, TM = window.TempoMap, SP = window.SlowPlay;
   const $ = (s) => document.querySelector(s);
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -814,11 +814,14 @@
 
   // objects and checks of a composed map (again after a part is swapped)
   function finish(r) {
-    r.objects = L.toObjects([r.comp.item], r.scale, r.phaseTick);
+    const dance = r.objects = L.toObjects([r.comp.item], r.scale, r.phaseTick);
     r.notes = r.base.slice();
-    if (r.objects.pulled) r.notes.push(`届く距離を超えるノーツ ${r.objects.pulled}個を内側へ移動`);
+    if (dance.pulled) r.notes.push(`届く距離を超えるノーツ ${dance.pulled}個を内側へ移動`);
+    // the para para button: notes for the hand that waits while the other one dances
+    r.waits = r.comp.stats.para ? WN.fill(dance, { limits: r.scale.limits, scale: r.scale, secOfTick: state.grid.map.secOfTick, maxSpeed: settings().maxMoveSpeed }) : null;
+    if (r.waits) r.objects = r.waits.objects;
     r.problems = L.checkWalls(r.objects);
-    r.dance = M.measure({ objects: r.objects, phrases: r.comp.phrases, danceStep: r.comp.danceStep, phaseTick: r.phaseTick, song: r.song });
+    r.dance = M.measure({ objects: dance, phrases: r.comp.phrases, danceStep: r.comp.danceStep, phaseTick: r.phaseTick, song: r.song });
     const lists = PM.partsOf(r.comp, r.song.edges), { total, items, spots } = PM.score(lists.parts);
     r.dance.para = { total, items, spots: spots.map((s) => ({ from: PM.beatAt(lists, s.at), beats: s.beats, name: (s.both ? '両手で' : '') + PM.NAMES[s.kind], most: s.both ? PM.LONGEST_TURN : PM.LONGEST[s.kind] })) };
     return r;
@@ -1110,6 +1113,7 @@
       const { got, goal } = r.comp.stats.para, both = (o) => `片手ずつ ${pct(o.hands)}・打つ ${pct(o.hit)}・なぞる ${pct(o.trace)}・回す ${pct(o.circle)}`;
       const { again = 0, pairs = 0, echo = 0 } = r.comp.stats;
       if (again + pairs + echo) add(`パラパラのくり返し：8カウントを丸ごと ${again}か所・前半だけ ${pairs}か所・8カウントの中で前半をもう1度 ${echo}か所`);
+      add(`待つ手のノーツ：持ち続けるレール ${r.waits.rails}本・単発 ${r.waits.taps}個` + (r.waits.missed ? `・置けない所 ${r.waits.missed}か所` : ''));
       add(`パラパラの割合：${both(got)}`); add(`パラパラの目標：${both(goal)}`);
     }
     if (r.comp.stats.para) for (const s of r.dance.para.spots.slice(0, 3)) add(`${mmss(secOfBeat(s.from))} から「${s.name}」動きが ${Math.round(s.beats)}拍続きます（本物のパラパラはほぼ${s.most}拍まで）`, 'warn');
@@ -1254,9 +1258,8 @@
   // how much the mannequin moves with the beat: more where the song is loud, less in walls and rests
   const GROOVE = [0.6, 1, 1.4];
   function prepareView(r) {
-    // the para para button: the mannequin shows where a hand waits while the other one dances
-    viewData = V.prepare(r.objects, state.grid.map.secOfTick, { wait: r.comp.stats.para ? settings().limits : null });
-    $('#waitKey').hidden = !r.comp.stats.para;
+    viewData = V.prepare(r.objects, state.grid.map.secOfTick);
+    $('#waitKey').hidden = !r.waits;
     groove = { bpm: state.grid.bpm, from: 0, to: state.grid.endBeat,
       sizes: r.comp.phrases.map((ph) => [ph.start, ph.kind === 'rest' || ph.kind === 'wall' ? 0.6 : GROOVE[ph.level] || 1]) };
   }
@@ -1473,6 +1476,8 @@
         if (!step.rest) items.push({ id: id++, type: 'part', tick: phaseTick + (r.comp.item.startBeat + u * k) * TPB, k, step: JSON.parse(JSON.stringify(step)) });
         u += len;
       }
+      // the notes for the waiting hand are in no part: each one on its own
+      for (const o of r.waits ? r.waits.added : []) items.push({ id: id++, type: 'obj', obj: JSON.parse(JSON.stringify(o)) });
       const pl = L.placement(L.BASE_SCALES[d], st.adjust, st.limits);
       diffs[d] = { k, scale: { x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, items };
     }
