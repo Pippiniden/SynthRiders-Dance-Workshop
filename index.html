@@ -29,7 +29,7 @@
   .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 11px; line-height: 18px; text-align: center; }
   .badge:empty { display: none; }
   .viewbox { position: relative; background: #191b22; border-radius: 10px; overflow: hidden; }
-  .viewkey { position: absolute; left: 12px; right: 12px; bottom: 6px; display: flex; gap: 10px; align-items: center; color: #cfd3dd; font-size: 12px; pointer-events: none; }
+  .viewkey { position: absolute; left: 12px; right: 12px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 0 10px; white-space: nowrap; align-items: center; color: #cfd3dd; font-size: 12px; pointer-events: none; }
   .viewkey .opts { margin-left: auto; display: flex; gap: 12px; pointer-events: auto; }
   .viewkey label { cursor: pointer; display: flex; gap: 4px; align-items: center; }
   .player { display: flex; gap: 6px; align-items: center; }
@@ -228,7 +228,7 @@
     <div class="viewbox" id="viewbox" data-look="front">
       <div class="looks"><canvas id="view" width="640" height="640" aria-label="正面から見た譜面"></canvas><div class="topbox"><canvas id="viewTop" aria-label="上から見た譜面"></canvas></div></div>
       <div class="lookpick"><span class="seg"><label><input type="radio" name="look" value="front" checked>正面</label><label><input type="radio" name="look" value="top">上から</label><label><input type="radio" name="look" value="both">両方</label></span><span class="with-info"><span data-help="look" data-help-name="見る向き"></span></span></div>
-      <div class="viewkey"><span><span style="color:var(--right)">●</span> 右手</span><span><span style="color:#6aa5ff">●</span> 左手</span><span><span style="color:var(--both)">●</span> 両手</span><span class="opts"><span class="with-info"><label data-help="mannequin"><input type="checkbox" id="mannequin" checked>マネキン</label></span><span class="with-info"><label data-help="groove"><input type="checkbox" id="groove" checked>ノリ</label></span></span></div>
+      <div class="viewkey"><span><span style="color:var(--right)">●</span> 右手</span><span><span style="color:#6aa5ff">●</span> 左手</span><span><span style="color:var(--both)">●</span> 両手</span><span id="waitKey" hidden><span style="color:#fff">◌</span> 待つ手</span><span class="opts"><span class="with-info"><label data-help="mannequin"><input type="checkbox" id="mannequin" checked>マネキン</label></span><span class="with-info"><label data-help="groove"><input type="checkbox" id="groove" checked>ノリ</label></span></span></div>
     </div>
     <div class="player">
       <button id="btnPlay" class="primary" title="Space">再生</button>

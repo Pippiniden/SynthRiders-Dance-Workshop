@@ -157,18 +157,31 @@
     for (const r of out) r.over = Math.max(0, r.beats - (r.both ? LONGEST_TURN : LONGEST[r.kind]));
     return out;
   }
-  // would `add` after `past` (units) make a row too long, or longer still?
-  function overrun(past, add) {
+  // would `add` after `past` (units) make a row too long, or longer still? mostTurn: the longest row
+  // of both hands turning, in place of LONGEST_TURN. 96 of 100 on the pages are USUAL_TURN or less.
+  const USUAL_TURN = 4;
+  function overrun(past, add, mostTurn) {
     const from = past.reduce((s, u) => s + u.beats, 0);
-    return rowsIn(past.concat(add)).some((r) => r.over > 1e-6 && r.to > from + 1e-6);
+    return rowsIn(past.concat(add)).some((r) => r.to > from + 1e-6 && (r.over > 1e-6 || (r.both && r.beats > (mostTurn || LONGEST_TURN) + 1e-6)));
   }
 
-  // Would `add` bring too much of the same back too soon? Both hands turning: the most of it in any
-  // 32 beats of the pages is 14. Two figures by turns and nothing else: 9 of 10 songs have no more
-  // than 24 beats of that.
-  const TURN_WINDOW = [32, 14], LONGEST_TWO = 24;
+  // Would `add` bring too much of the same back too soon? Both hands turning: 8 of 10 songs never have
+  // more than 4 beats of it in any 8, or 8 in any 32. (The most any song has, 8 in a row and 14 in 32,
+  // was the limit before: rare on the pages, at every chorus here, and reported as too long.)
+  // Two figures by turns and nothing else: 9 of 10 songs have no more than 24 beats of that.
+  const TURN_WINDOWS = [[8, 4], [32, 8]], LONGEST_TWO = 24;
+  const turning = (u) => u.id != null && u.kind === 'turn' && u.hands === 'both';
+  // is there more turning than `windows` allow in the beats that `add` brings?
+  function turnsTooMuch(past, add, windows) {
+    if (!add.some(turning)) return false;
+    const beats = past.concat(add).flatMap((u) => Array.from({ length: Math.round(u.beats) }, () => (turning(u) ? 1 : 0)));
+    for (let end = beats.length - Math.round(add.reduce((s, u) => s + u.beats, 0)) + 1; end <= beats.length; end++) {
+      for (const [n, most] of windows || TURN_WINDOWS) if (beats.slice(Math.max(0, end - n), end).reduce((s, v) => s + v, 0) > most) return true;
+    }
+    return false;
+  }
   function crowded(past, add) {
-    const turning = (u) => u.id != null && u.kind === 'turn' && u.hands === 'both', all = past.concat(add), ids = new Set();
+    const all = past.concat(add), ids = new Set();
     let two = 0, wait = 0;
     for (let i = all.length - 1; i >= 0; i--) {
       const u = all[i];
@@ -177,11 +190,7 @@
       if (ids.size > 2) break;
       two += u.beats;
     }
-    if (two > LONGEST_TWO + 1e-6) return true;
-    if (!add.some(turning)) return false;
-    const beats = all.flatMap((u) => Array.from({ length: Math.round(u.beats) }, () => (turning(u) ? 1 : 0)));
-    for (let end = beats.length - Math.round(add.reduce((s, u) => s + u.beats, 0)) + 1; end <= beats.length; end++) if (beats.slice(Math.max(0, end - TURN_WINDOW[0]), end).reduce((s, v) => s + v, 0) > TURN_WINDOW[1]) return true;
-    return false;
+    return two > LONGEST_TWO + 1e-6 || turnsTooMuch(past, add);
   }
 
   // ---- shares and repeats ------------------------------------------------------------------
@@ -283,5 +292,5 @@
     return starts.length ? starts[starts.length - 1] : 0;
   }
 
-  return { NAMES_OF, PAGES_TOTAL, score, partsOf, beatAt, KINDS, NAMES, NEXT, NEXT_LENGTH, LENGTHS, LONGEST, LONGEST_TURN, PAGES, byWords, kindsOf, handsOf, unitsOf, follow, chance, overrun, crowded, pairsIn, rowsIn, PAUSE, habits, values, lengthOf };
+  return { NAMES_OF, PAGES_TOTAL, score, partsOf, beatAt, KINDS, NAMES, NEXT, NEXT_LENGTH, LENGTHS, LONGEST, LONGEST_TURN, PAGES, byWords, kindsOf, handsOf, unitsOf, follow, chance, overrun, USUAL_TURN, crowded, turning, turnsTooMuch, TURN_WINDOWS, pairsIn, rowsIn, PAUSE, habits, values, lengthOf };
 });

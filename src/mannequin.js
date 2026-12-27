@@ -64,8 +64,10 @@
    * (a note: one point; a rail: its points). On a rail the hand follows it; between hits it
    * moves smoothly from one to the next. Across a long gap it goes back to rest and comes
    * out again just in time. rest: [x, y]. Times in seconds.
+   * After a hit with `wait` (DanceFrontView.prepare with opts.wait) the hand waits while the other
+   * one dances: 'stay' is where it was, going along with the body (gv: the groove), or 'rest'.
    */
-  const REST_GAP = 1.5, OUT = 0.45, IN = 0.55;
+  const REST_GAP = 1.5, OUT = 0.45, IN = 0.55, WAIT_IN = 0.4;
   const ease = (u) => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
   const mix = (a, b, u) => { const e = ease(u); return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e]; };
   function onSeg(seg, T) {
@@ -77,7 +79,7 @@
     }
     const z = p[p.length - 1]; return [z.x, z.y];
   }
-  function handAt(segs, T, rest) {
+  function handAt(segs, T, rest, gv) {
     if (!segs || !segs.length) return rest;
     let lo = 0, hi = segs.length - 1, i = -1;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (segs[m].t0 <= T) { i = m; lo = m + 1; } else hi = m - 1; }
@@ -88,10 +90,17 @@
     const a = onSeg(seg, seg.t1), next = segs[i + 1];
     if (!next) return mix(a, rest, (T - seg.t1) / OUT);
     const gap = next.t0 - seg.t1, b = first(next);
+    if (seg.wait) {
+      const at = mix(a, seg.wait === 'stay' ? restWith(a, gv) : rest, (T - seg.t1) / OUT);
+      return mix(at, b, 1 - (next.t0 - T) / Math.min(WAIT_IN, gap));
+    }
     if (gap <= REST_GAP) return mix(a, b, (T - seg.t1) / gap);
     if (T - seg.t1 < OUT) return mix(a, rest, (T - seg.t1) / OUT);
     return mix(rest, b, 1 - (next.t0 - T) / IN);
   }
+
+  // is the hand waiting now (seg.wait), not yet on its way to its next hit?
+  const waitingAt = (segs, T) => (segs || []).some((s, i) => s.wait && T > s.t1 + 0.08 && T < segs[i + 1].t0 - WAIT_IN);
 
   /*
    * The groove (docs/dance-system.md, N1): what the body does with the beat, whatever the hands
@@ -308,5 +317,5 @@
   // grid units) together: the farther one when they go the same way
   const leanWith = (wall, arms) => ({ x: wall.x * arms > 0 ? Math.sign(arms) * Math.max(Math.abs(wall.x), Math.abs(arms)) : wall.x || arms, y: wall.y });
 
-  return { arm, restOf, restWith, handAt, grooveAt, draw, leanWith, UPPER, DEPTH };
+  return { arm, restOf, restWith, handAt, waitingAt, WAIT_IN, grooveAt, draw, leanWith, UPPER, DEPTH };
 });

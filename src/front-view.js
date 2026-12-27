@@ -5,6 +5,7 @@
  *
  *   const v = DanceFrontView.prepare(objects, bpm);       // writer objects (grid, ticks); or
  *                                     // a function tick -> s (TempoMap) in place of bpm
+ *                                     // ({ wait: limits } after it: see waits())
  *   DanceFrontView.draw(canvas, v, { T, limits, eye, mannequin, groove, colors, marked });
  *   DanceFrontView.drawTop(canvas, v, { ...the same, map });     // from above: left-right and time
  */
@@ -18,7 +19,7 @@
   const WALL_NAMES = { right: '右の壁 → 左へ傾ける', left: '左の壁 → 右へ傾ける', crouch: 'しゃがむ壁', center: '中央の壁', angle_right: '斜めの壁', angle_left: '斜めの壁' };
 
   // objects -> { data: [{ hand, t, x, y, nodes, src } | { wall, t, src }], handPaths, walls }
-  function prepare(objects, bpm) {
+  function prepare(objects, bpm, opts) {
     const sec = typeof bpm === 'function' ? bpm : (t) => t / 64 * 60 / bpm;
     const data = objects.map((o) => (o.wall
       ? { wall: o.wall, t: sec(o.tick), src: o }
@@ -34,6 +35,7 @@
       }
     }
     for (const h of ['R', 'L']) handPaths[h].sort((a, b) => a.t0 - b.t0);
+    if (opts && opts.wait && M) waits(handPaths, opts.wait);
     // the walls, and for a center wall the side the notes around it are on
     const walls = data.filter((o) => o.wall).map((o) => {
       let x = 0;
@@ -44,10 +46,40 @@
   }
 
   /*
+   * Where a hand waits while the other one dances (para para: "the right hand stays, the left ..."):
+   * where it was last, or in front of the waist when the body cannot reach both that and what the
+   * other hand does. Marks the hits it waits after (`wait`, see DanceMannequin.handAt).
+   */
+  function waits(paths, limits) {
+    const sh = L.shoulderOf(limits), x = L.cm(sh.x), y = L.cm(sh.y), r = L.cm(sh.r);
+    const over = (p, k, lean) => Math.hypot(p[0] - x * k - lean, p[1] - y) > r * 1.03;
+    const both = (h, mine, other) => { const R = h === 'R' ? mine : other, l = h === 'R' ? other : mine, lean = L.leanFor(R, l, limits); return over(R, 1, lean) || over(l, -1, lean); };
+    for (const [h, k] of [['R', 1], ['L', -1]]) {
+      const mine = paths[h], others = paths[h === 'R' ? 'L' : 'R'], rest = M.restOf({ x, y, r }, k);
+      let from = 0;
+      for (let i = 0; i < mine.length - 1; i++) {
+        const a = mine[i], b = mine[i + 1];
+        if (b.t0 - a.t1 < M.WAIT_IN * 1.5) continue;
+        while (from < others.length && others[from].t1 <= a.t1 + 0.05) from++;
+        const at = [];
+        for (let j = from; j < others.length && others[j].t0 < b.t0 - 0.05; j++) for (const p of others[j].pts) if (p.t > a.t1 && p.t < b.t0) at.push([p.x, p.y]);
+        if (!at.length) continue;
+        const z = a.pts[a.pts.length - 1], stay = [z.x, z.y];
+        a.wait = at.some((o) => both(h, stay, o) && !both(h, rest, o)) ? 'rest' : 'stay';
+      }
+    }
+  }
+
+  /*
    * opts: { T (s), limits (cm, as DanceLayout.REACH_DEFAULTS), eye (cm or null = default),
    *         mannequin (bool), groove (DanceMannequin.grooveAt(), optional), colors: { R, L, B }, marked (Set of writer objects drawn
    *         with a ring: a selection), ahead (s, default 1.2) }
    */
+  // white dots, not the dashes in red of an arm out of reach, nor the full ring of the next note
+  function waitRing(g, x, y, r) {
+    g.save(); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = Math.max(3, r * 0.24); g.lineCap = 'round'; g.setLineDash([0.1, r * Math.PI / 5]);
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke(); g.restore();
+  }
   function draw(canvas, v, opts) {
     const g = canvas.getContext('2d'), W2 = canvas.width, U = W2 / 20, cx = W2 / 2, cy = W2 / 2 + U;
     const px = (x) => cx + x * U, py = (y) => cy - y * U;
@@ -78,11 +110,13 @@
     if (opts.mannequin && M) {
       const body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
       const gv = opts.groove, rest = (k) => M.restWith(M.restOf(body, k), gv);
-      const hands = { R: M.handAt(v.handPaths.R, T, rest(1)), L: M.handAt(v.handPaths.L, T, rest(-1)) };
+      const hands = { R: M.handAt(v.handPaths.R, T, rest(1), gv), L: M.handAt(v.handPaths.L, T, rest(-1), gv) };
       M.draw(g, {
         px, py, U, shoulder: body, eye: head.y, groove: gv, hands,
         colors: { body: '#dfe4f2', R: col.R, L: col.L, warn: '#ff6b6b' }, lean: M.leanWith(WV.bodyAt(v.walls, T), L.leanFor(hands.R, hands.L, lm)),
       });
+      // a hand that waits: a dotted ring around it
+      for (const h of ['R', 'L']) if (M.waitingAt(v.handPaths[h], T)) waitRing(g, px(hands[h][0]), py(hands[h][1]), U * 0.75);
     }
     // the next note of each hand gets a white outline, so the order is clear when dense
     const next = {};
@@ -198,7 +232,7 @@
     if (opts.mannequin && M) {
       const lm = opts.limits || L.REACH_DEFAULTS, sh = L.shoulderOf(lm), body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
       const rest = (k) => M.restWith(M.restOf(body, k), opts.groove);
-      const hands = { R: M.handAt(v.handPaths.R, T, rest(1)), L: M.handAt(v.handPaths.L, T, rest(-1)) };
+      const hands = { R: M.handAt(v.handPaths.R, T, rest(1), opts.groove), L: M.handAt(v.handPaths.L, T, rest(-1), opts.groove) };
       const lean = M.leanWith(WV.bodyAt(v.walls, T), L.leanFor(hands.R, hands.L, lm)).x + L.cm(opts.groove ? opts.groove.x : 0);
       const y = line + Math.min(H - line, U * 4) * 0.5;
       g.lineCap = 'round';
@@ -206,6 +240,7 @@
         g.strokeStyle = 'rgba(223,228,242,.55)'; g.lineWidth = U * 0.42;
         g.beginPath(); g.moveTo(px(lean + body.x * k), y); g.lineTo(px(hands[h][0]), line); g.stroke();
         g.fillStyle = col[h]; g.beginPath(); g.arc(px(hands[h][0]), line, U * 0.3, 0, Math.PI * 2); g.fill();
+        if (M.waitingAt(v.handPaths[h], T)) waitRing(g, px(hands[h][0]), line, U * 0.55);
       }
       g.fillStyle = 'rgba(223,228,242,.6)'; g.beginPath(); g.ellipse(px(lean), y, (body.x + 0.35) * U, U * 0.62, 0, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#dfe4f2'; g.beginPath(); g.arc(px(lean), y, U * 0.62, 0, Math.PI * 2); g.fill();

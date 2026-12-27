@@ -42,6 +42,7 @@
 | O1：半拍ごとの低音・高音の強さ | `src/audio-analysis.js`（`soundAccents`） | 単独では変わらない（O2 が選び方に使う） |
 | M1：譜面の物差し | `src/dance-measure.js`、`src/app.js`、`tools/measure-dance.js` | 変わらない |
 | 「パラパラらしさ」と「続けすぎ」の表示（[理論9](movement-theory.md)） | `src/para-measure.js`、`src/app.js` | 変わらない |
+| 「パラパラにする」のときの待つ手（最後の場所に残す） | `src/front-view.js`（`waits`）、`src/mannequin.js`（`handAt`・`waitingAt`）、`index.html` | 変わらない |
 | N1：マネキンのノリ | `src/mannequin.js`（`grooveAt`）、各画面の「ノリ」のチェック | 変わらない |
 | テンポを1・2・4・8拍のくり返しで選び、曲の最初の音と低音で半拍を決める。「半拍ずらす」ボタンと注意 | `src/audio-analysis.js`（`detectTempo`・`settleHalf`・`tempoMisfit`）、`src/app.js`、`src/editor.js` | 拍やテンポの答えが変わる曲では**変わる** |
 | F1：リズムの型をそろえるつまみ（初期値5） | `src/composer.js`（`GROOVE_PULL`・`pickRhythm`）、`index.html`、`src/app.js` | **変わる**（0にすると前の作り方） |
