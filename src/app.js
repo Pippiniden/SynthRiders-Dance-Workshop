@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DanceDictionary, W = window.SynthWriter, L = window.DanceLayout;
-  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView, M = window.DanceMeasure, TM = window.TempoMap, SP = window.SlowPlay;
+  const C = window.DanceComposer, S = window.SongAnalysis, K = window.DanceCalibration, V = window.DanceFrontView, M = window.DanceMeasure, PM = window.ParaMeasure, TM = window.TempoMap, SP = window.SlowPlay;
   const $ = (s) => document.querySelector(s);
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -819,6 +819,8 @@
     if (r.objects.pulled) r.notes.push(`届く距離を超えるノーツ ${r.objects.pulled}個を内側へ移動`);
     r.problems = L.checkWalls(r.objects);
     r.dance = M.measure({ objects: r.objects, phrases: r.comp.phrases, danceStep: r.comp.danceStep, phaseTick: r.phaseTick, song: r.song });
+    const lists = PM.partsOf(r.comp, r.song.edges), { total, items, spots } = PM.score(lists.parts);
+    r.dance.para = { total, items, spots: spots.map((s) => ({ from: PM.beatAt(lists, s.at), beats: s.beats, name: (s.both ? '両手で' : '') + PM.NAMES[s.kind], most: s.both ? PM.LONGEST_TURN : PM.LONGEST[s.kind] })) };
     return r;
   }
 
@@ -1110,6 +1112,7 @@
       if (again + pairs + echo) add(`パラパラのくり返し：8カウントを丸ごと ${again}か所・前半だけ ${pairs}か所・8カウントの中で前半をもう1度 ${echo}か所`);
       add(`パラパラの割合：${both(got)}`); add(`パラパラの目標：${both(goal)}`);
     }
+    if (r.comp.stats.para) for (const s of r.dance.para.spots.slice(0, 3)) add(`${mmss(secOfBeat(s.from))} から「${s.name}」動きが ${Math.round(s.beats)}拍続きます（本物のパラパラはほぼ${s.most}拍まで）`, 'warn');
     if (r.comp.finale) add(`最後の決めポーズ：${r.comp.finale}`);
     if (r.comp.stats.lean) add(`横へ大きく出る ${r.comp.stats.lean}か所に反対側の壁を追加。体が傾くぶん、届く距離は ${L.LEAN_CM}cm 広く計算`);
     if (r.comp.stats.lopsided) add(`左右で違う動き ${r.comp.stats.lopsided}個のうち ${r.comp.stats.answered}個は、続けて反対の手でも踊る`);
@@ -1164,6 +1167,11 @@
     ['低い音との一致', 'キックやベースが強い所と弱い所で、ノーツがある割合', (m) => sound(m.low)],
     ['高い音との一致', 'スネアやハイハットが強い所と弱い所で、ノーツがある割合', (m) => sound(m.hi)],
   ];
+  RULER.push(
+    ['パラパラらしさ', `講習ページ41曲の並べ方にどれだけ近いか。本物の曲も平均${PM.PAGES_TOTAL}点なので、それ以上は差がないと見てください`, (m) => m.para && m.para.total != null && `${Math.round(m.para.total)}点`],
+    ['パラパラらしさの内訳', '次に来る動き、動きの長さの並び、同じ種類を続けすぎないか、割合とくり返し', (m) => m.para && Object.entries(m.para.items).map(([key, v]) => `${PM.NAMES_OF[key]} ${Math.round(v)}`).join('・')],
+    ['同じ種類の続けすぎ', '本物より長く続く所。長い順に3つまで', (m) => m.para && (m.para.spots.slice(0, 3).map((s) => `${mmss(secOfBeat(s.from))} から「${s.name}」が ${Math.round(s.beats)}拍（本物はほぼ${s.most}拍まで）`).join('、') || 'なし')],
+  );
   function renderRuler(now, before) {
     const box = $('#ruler'); box.innerHTML = '';
     for (const [name, hint, show] of RULER) {

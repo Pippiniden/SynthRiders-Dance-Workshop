@@ -31,7 +31,7 @@
 | ダンスの種類のタグと、種類ごとに外す設定（初期値は全部使う） | `dictionary/dance-dictionary.js`（`STYLES`・`also`・`stylesOf`・`styleUsed`）、`src/composer.js`（`offStyles`）、`index.html`、`src/app.js` | 種類を外したときだけ**変わる** |
 | 動きのつなぎ目でも、両手が近すぎないかを見る | `src/composer.js`（`joinFast`） | 約3%の譜面で**変わる**（初期設定で498譜面中14） |
 | 「こだわり指定」：曲の場所ごとに、分類の付いた動きを増減する（初期値はオフ） | `dictionary/dance-dictionary.js`（`TAGS`・`tagsOf`）、`src/composer.js`（`PREFER`・`preferTable`）、`index.html`、`src/app.js` | 切っていれば変わらない |
-| 「パラパラにする」のボタン（前の名前は「パラパラの割合を優先」。試作。初期値はオフ） | `src/composer.js`（`PARA_` で始まる定数、`paraPick`・`paraCombo`・`formOf`・`paraOpen`・`dull`・`sameStarts`）、`index.html`、`src/app.js`（`PARA_FIXED`・`showPara`）、`src/help.js` | 切っていれば変わらない |
+| 「パラパラにする」のボタン（前の名前は「パラパラの割合を優先」。試作。初期値はオフ） | `src/composer.js`（`PARA_` で始まる定数、`paraPick`・`paraCombo`・`formOf`・`paraOpen`・`dull`・`sameStarts`・`stale`・`nextFit`）、`src/para-measure.js`、`index.html`、`src/app.js`（`PARA_FIXED`・`showPara`）、`src/help.js` | 切っていれば変わらない |
 | 「パラパラ度」のつまみ（試作。初期値0） | `src/composer.js`（`PHRASING_SHAPE`・`PHRASING_IDLE`・`phrasingFit`）、`index.html`、`src/app.js` | 0のままなら変わらない |
 | F3：「ビート合わせ度」のつまみ（試作。初期値0） | `src/composer.js`（`SONG_RHYTHM_PULL`・`barSound`・`soundMiss`・`pickRhythm`）、`index.html`、`src/app.js`、`src/help.js` | 0のままなら変わらない |
 | 「変奏度」のつまみ（V1・V2。初期値5） | `dictionary/dance-dictionary.js`（`VARIANTS`・`variants`）、`src/composer.js`（`varyRepeats`）、`index.html`、`src/app.js`、`src/help.js` | **変わる**（0にすると前と同じ） |
@@ -41,6 +41,7 @@
 | マネキンの頭身を現実の人に近づけた（約176cm・約7.5頭身） | `src/mannequin.js` | 変わらない |
 | O1：半拍ごとの低音・高音の強さ | `src/audio-analysis.js`（`soundAccents`） | 単独では変わらない（O2 が選び方に使う） |
 | M1：譜面の物差し | `src/dance-measure.js`、`src/app.js`、`tools/measure-dance.js` | 変わらない |
+| 「パラパラらしさ」と「続けすぎ」の表示（[理論9](movement-theory.md)） | `src/para-measure.js`、`src/app.js` | 変わらない |
 | N1：マネキンのノリ | `src/mannequin.js`（`grooveAt`）、各画面の「ノリ」のチェック | 変わらない |
 | テンポを1・2・4・8拍のくり返しで選び、曲の最初の音と低音で半拍を決める。「半拍ずらす」ボタンと注意 | `src/audio-analysis.js`（`detectTempo`・`settleHalf`・`tempoMisfit`）、`src/app.js`、`src/editor.js` | 拍やテンポの答えが変わる曲では**変わる** |
 | F1：リズムの型をそろえるつまみ（初期値5） | `src/composer.js`（`GROOVE_PULL`・`pickRhythm`）、`index.html`、`src/app.js` | **変わる**（0にすると前の作り方） |
@@ -100,7 +101,7 @@
 - 「フリの候補」の一番上にあるコンビ6個とポーズ1個を採用するか（[中身](dictionary.md)）。
 - 「パラパラ度」の初期値。どちらもパラパラらしくはなるが、作り直す前の「パラパラの割合を優先」との違いは分からないとの感想（1人）。今は0（[数字](dance-system.md)）。
 - 「ビート合わせ度」の初期値。Quest ではまだ比べていない。今は0（[数字](dance-system.md)）。
-- 「パラパラにする」の初期値。今はオフ（[数字](movement-theory.md)の理論8）。中身を作り直したあとは、まだ Quest で比べていない。
+- 「パラパラにする」の初期値。今はオフ（[数字](movement-theory.md)の理論8・9）。中身を作り直したあとは、まだ Quest で比べていない。
 - Beat This! の小さいモデル（約10MB）と実行用の部品をダウンロードして試してよいか。
 
 **耳や Quest で確かめてもらうこと**
