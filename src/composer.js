@@ -716,6 +716,8 @@
     const groupFreq = (g) => (freq[g] != null ? freq[g] : 5) / 5;
     const freqOf = (m) => (para ? Math.sign(groupFreq(m.group)) : groupFreq(m.group)) * (isYellow(m) ? freq.yellow / 5 : 1);
     const pool0 = pool1.filter((m) => !off.has(m.id) && freqOf(m) > 0);
+    // a move with maxBpm is not danced faster than that (counts a minute, at stretch S)
+    const inTempo = (m, S = 1) => !m.maxBpm || Math.round(danceBpm / S) <= m.maxBpm;
     const cache = new Map();
     let pool = pool0;
     function info(id, mirror, S = 1, Z = 1) {
@@ -723,7 +725,7 @@
       if (!cache.has(key)) {
         const ex = D.expandPhrase({ steps: [sized({ move: id, mirror }, S, Z)] });
         const m = L.measure(ex, scale, danceBpm);
-        cache.set(key, { ex, ok: !m.head && !m.gap && !m.eye && m.vmax <= maxHandSpeed, ends: trimmedEnds(ex), hands: handsOf(ex) });
+        cache.set(key, { ex, turns: m.turns > L.MAX_TURNS, ok: !m.head && !m.gap && !m.eye && m.turns <= L.MAX_TURNS && m.vmax <= maxHandSpeed && inTempo(D.moveIndex[id], S), ends: trimmedEnds(ex), hands: handsOf(ex) });
       }
       return cache.get(key);
     }
@@ -951,8 +953,8 @@
     const poolSlow = mixed ? pool0.filter((m) => info(m.id, false, 2).ok || info(m.id, true, 2).ok) : pool;
 
     // ---- building one phrase -----------------------------------------------------
-    // The real top speed of the curves joining a step to the steps just before it, and the hands
-    // too close where one hand still finishes while the other sets off (`trail`:
+    // The real top speed of the curves joining a step to the steps just before it, too many quick
+    // turns in a row (DanceLayout.turnsOf), and the hands too close where one hand still finishes while the other sets off (`trail`:
     // the last few steps with no rest between; a hand idle in one step joins from the one before).
     const TRAIL = 3;
     const joinCache = new Map();
@@ -962,7 +964,7 @@
       const key = JSON.stringify(steps);
       if (!joinCache.has(key)) {
         const m = L.measure(D.expandPhrase({ steps }), scale, danceBpm);
-        joinCache.set(key, m.vmax > maxHandSpeed + 0.05 || m.gap);
+        joinCache.set(key, m.vmax > maxHandSpeed + 0.05 || m.gap || m.turns > L.MAX_TURNS);
       }
       return joinCache.get(key);
     }
@@ -1467,7 +1469,7 @@
         if (st.pose && wantPose(st.pose, level) <= 0) return false;
         if (!st.move) return styled(st);
         const m = D.moveIndex[st.move];
-        return !off.has(m.id) && !EXCLUDE.has(m.id) && wantOf(m, level) > 0 && m.level <= cap && freqOf(m) > 0 && (oneK > 0 || info(m.id, false).hands !== 'one');
+        return !off.has(m.id) && !EXCLUDE.has(m.id) && inTempo(m, S) && wantOf(m, level) > 0 && m.level <= cap && freqOf(m) > 0 && (oneK > 0 || info(m.id, false).hands !== 'one');
       });
       const good = [];
       for (const c of D.combos) {
@@ -1476,7 +1478,7 @@
           const steps = mirror ? flipCombo(c.steps) : c.steps, key = `${c.id}${mirror ? '~' : ''}${S}/${Z}`;
           if (!comboFit.has(key)) {
             const m = L.measure(D.expandPhrase({ steps: steps.map((st) => sized(st, S, Z)) }), scale, danceBpm);
-            comboFit.set(key, !m.head && !m.gap && !m.eye && m.vmax <= maxHandSpeed);
+            comboFit.set(key, !m.head && !m.gap && !m.eye && m.turns <= L.MAX_TURNS && m.vmax <= maxHandSpeed);
           }
           if (!comboFit.get(key)) continue;
           let p = prev, tl = tail, at = at0, ok = true, first = null;
@@ -2094,7 +2096,7 @@
         let prv = p0, tl = t0, pos = at, why = null;
         for (const st of seq) {
           const it = info(st.move, st.mirror, S, Z);
-          if (!it.ok) { why = '手が速すぎる'; break; }
+          if (!it.ok) { why = it.turns ? '短い往復が続く' : '手が速すぎる'; break; }
           if (prv && !check(prv, tl, st, it.ends, pos).ok) { why = pos === at ? '前の動きとつながらない' : '左右のつなぎ'; break; }
           prv = mergeLast(prv, lastOf(it.ends, pos)); tl = extend(tl, st); pos += beatsOf(st);
         }

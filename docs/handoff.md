@@ -64,8 +64,10 @@
 | 全部の設定に初期値の印 ▲ と「○ に戻す」、まとまりごとと全部の「初期値に戻す」。ジャンルを選ぶと初期値もその値になる | `src/app.js`（`firstOf`・`SONG_FIRST`） | 変わらない |
 | こだわり指定と無音とみなす音量を、別の曲を開いたときに初期値へ戻す | `src/app.js`（`loadSong`） | 指定していた曲の次の曲だけ**変わる** |
 | 画面・説明・辞書・README・説明書の文章を、7章の書き方で書き直した。動きの名前17個も短くした（id は同じ） | 各ページ、`src/help.js`、`dictionary/dance-dictionary.js` | 変わらない |
+| 2連続の突き上げを元の動画に合わせた：拍の上で突き、2回のあとに休む。160 BPM 相当より速い所では使わない | `dictionary/dance-dictionary.js`（`maxBpm`）、`src/composer.js`（`inTempo`） | **変わる** |
+| 短い往復の上限：0.25秒以内の折り返しを続けて2回まで。Quest で往復の負担を比べて決めた | `src/layout.js`（`turnsOf`・`MAX_TURNS`）、`src/composer.js`（`info`・`joinFast`・`pickCombo`）、`tools/make-load-test.js` | 速い曲と Master を中心に**変わる** |
 | 上から見た画面 | `src/front-view.js`（`drawTop`） | 変わらない |
-| Quest に直接送る（実物ではまだ確かめていない） | `src/quest-send.js`、`tools/test-quest-send.js` | 変わらない |
+| Quest に直接送る（実物の Quest で転送できた） | `src/quest-send.js`、`tools/test-quest-send.js` | 変わらない |
 | 曲なしの譜面と「曲を合わせる」ページ（Quest ではまだ確かめていない） | `merge.html`、`src/merge.js`、`src/share-map.js`、`src/song-print.js`、`tools/test-merge.js` | 変わらない |
 | 全部のページの画面をそろえた（ページ一覧・メッセージ・手直しを守る確認・変えた設定の印） | `src/ui.css`、`src/ui.js`、各ページ | 変わらない |
 
@@ -105,8 +107,7 @@
 
 やる順と見る所は [quest-check.md](quest-check.md) にまとめてあります。
 
-- 「Quest に送る」で、本物の Quest に譜面が入り、曲の一覧に出るか。出たメッセージをそのまま教えてもらう。
-- 「曲なしで書き出す」で作った譜面を入れても、ゲームが止まらないか。「曲を合わせる」で作った譜面が、いつもの譜面と同じように遊べるか。
+- 「曲を合わせる」で作った譜面が、いつもの譜面と同じように遊べるか。
 - 「曲を合わせる」に、別の店や CD の音源を入れたとき、「同じ曲」と出て、クリック音が合うか。
 - 腕を伸ばし切るようにした K・L・弓矢・振り子が、気持ちよく伸びるか、遠すぎないか。
 - 新しい曲を入れたとき：拍が半拍ずれていないか、テンポが倍や半分でないか。外れた曲名を教えてもらう。
@@ -131,6 +132,7 @@
 | `node tools/measure-dance.js` | 仮の曲で作った120譜面の特徴。難易度を付けると1つだけ測れる（例：`node tools/measure-dance.js Normal`） | [dance-system.md](dance-system.md) の5章の「腕を伸ばし切るようにしたとき」の表と同じ |
 | `node tools/test-quest-send.js` | 「Quest に送る」の通信 | all ok |
 | `node tools/test-merge.js` | 曲なしの譜面と、曲との照合 | all ok |
+| `node tools/make-load-test.js --check` | 往復の負担を比べる譜面の位置と速さ | 2つとも ok |
 | `node tools/make-reach-test.js --check` | テスト用譜面の位置。身長120〜210cm、体の伸び80・100・120% | all ok (57 bodies) |
 
 - テンポの確認は、ブラウザで `tools/tempo-proto.js` を読み込んで `await proto.summary()`（本体で、拍も合う曲が 52）。途中でテンポが変わる曲は `tools/tempo-warp.js` を読み込んで `await tempoWarp.run()`（結果は task-tempo.md の表。30秒ほどかかる）。`tempo-warp.js` には曲の音源が要る。
