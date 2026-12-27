@@ -738,7 +738,7 @@ flowchart TD
 |---|---|---|
 | 組み立て | `node tools/measure-dance.js` | 仮の曲で作った譜面の数値を、直す前と比べる |
 | 動き・コンビネーション | `node tools/check-ideas.js` | 顔の前・目の高さ・両手の間隔・速さ・同じ場所・手拍子・壁 |
-| Quest に送る | `node tools/test-quest-send.js` | 鍵の確認、断られたとき、途中で抜けたときなど15通り |
+| Quest に送る | `node tools/test-quest-send.js` | 鍵の確認、断られたとき、途中で抜けたとき、続けて送るときなど20通り |
 | 曲なしの譜面・照合 | `node tools/test-merge.js` | 始まりのずれ、別の曲、途中で終わる版、壊れたファイルなど |
 | テンポの測り方 | `tools/tempo-proto.js`・`tempo-songs.js`・`tempo-warp.js` | 合成曲52曲、手元の曲、テンポを変えた曲。ブラウザのコンソールで動かす |
 

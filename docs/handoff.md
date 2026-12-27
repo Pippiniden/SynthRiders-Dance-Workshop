@@ -69,7 +69,7 @@
 | 2連続の突き上げを元の動画に合わせた：拍の上で突き、2回のあとに休む。160 BPM 相当より速い所では使わない | `dictionary/dance-dictionary.js`（`maxBpm`）、`src/composer.js`（`inTempo`） | **変わる** |
 | 短い往復の上限：0.25秒以内の折り返しを続けて2回まで。Quest で往復の負担を比べて決めた | `src/layout.js`（`turnsOf`・`MAX_TURNS`）、`src/composer.js`（`info`・`joinFast`・`pickCombo`）、`tools/make-load-test.js` | 速い曲と Master を中心に**変わる** |
 | 上から見た画面 | `src/front-view.js`（`drawTop`） | 変わらない |
-| Quest に直接送る（実物の Quest で転送できた） | `src/quest-send.js`、`tools/test-quest-send.js` | 変わらない |
+| Quest に直接送る（実物の Quest で転送できた。続けて送ると切れる問題を直したあとは未確認） | `src/quest-send.js`、`tools/test-quest-send.js` | 変わらない |
 | 曲なしの譜面と「曲を合わせる」ページ（Quest ではまだ確かめていない） | `merge.html`、`src/merge.js`、`src/share-map.js`、`src/song-print.js`、`tools/test-merge.js` | 変わらない |
 | 全部のページの画面をそろえた（ページ一覧・メッセージ・手直しを守る確認・変えた設定の印） | `src/ui.css`、`src/ui.js`、各ページ | 変わらない |
 
