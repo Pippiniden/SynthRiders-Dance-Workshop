@@ -1254,7 +1254,9 @@
   // how much the mannequin moves with the beat: more where the song is loud, less in walls and rests
   const GROOVE = [0.6, 1, 1.4];
   function prepareView(r) {
-    viewData = V.prepare(r.objects, state.grid.map.secOfTick);
+    // the para para button: the mannequin shows where a hand waits while the other one dances
+    viewData = V.prepare(r.objects, state.grid.map.secOfTick, { wait: r.comp.stats.para ? settings().limits : null });
+    $('#waitKey').hidden = !r.comp.stats.para;
     groove = { bpm: state.grid.bpm, from: 0, to: state.grid.endBeat,
       sizes: r.comp.phrases.map((ph) => [ph.start, ph.kind === 'rest' || ph.kind === 'wall' ? 0.6 : GROOVE[ph.level] || 1]) };
   }

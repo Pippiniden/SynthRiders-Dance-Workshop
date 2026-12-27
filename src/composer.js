@@ -104,17 +104,21 @@
   // Without this it was 12% of the maps, in every second song: [beats, times]
   const PARA_DULL = [[4, 3], [8, 3]];
   // ... and not one kind of move on and on either, whatever the moves (ParaMeasure.overrun): the
-  // arm circles inward and outward join so well that they went on by turns for up to 96 beats, the
-  // pages stop turning both hands after 8. What comes after what (ParaMeasure.follow) is a weight,
+  // arm circles inward and outward join so well that they went on by turns for up to 96 beats. The
+  // pages stop turning both hands after 8, nearly always after 4 (USUAL_TURN): so do we.
+  // What comes after what (ParaMeasure.follow) is a weight,
   // to this power, never a ban: few pairs never come.
   const PARA_NEXT = 1;
   // The moves that join well by the hands came again and again all the same (up, down, up: four
   // times as often as on the pages), so what followed each kind so far pulls the next pick back to
   // the shares of the pages, this hard, from PARA_NEXT_START of them on
   const PARA_NEXT_PULL = 2, PARA_NEXT_START = 3;
+  // Both hands put together and turned are rare on the pages (0.6% of the beats, in 5 of 41 songs),
+  // here they were the turn that came most (2-3%). Used twice, for the draw and for the choice.
+  const PARA_MOVE = { gassho_circle: 0.25 };
   // Turning is mostly a way to somewhere: a count for the hands to get there (a rail needs it), then one
-  // of these shapes, this often after a turn, and always once they have turned as long as the pages do
-  const PARA_SETTLE = 0.4, PARA_SHAPES = ['broken_t', 'elbow_up', 'over_front', 'daggers', 'bow'];
+  // of these shapes, this often after a turn (more come by themselves: 21-27% in all, 22% on the pages)
+  const PARA_SETTLE = 0.2, PARA_SHAPES = ['broken_t', 'elbow_up', 'over_front', 'daggers', 'bow'];
   // x the chance of a set pose at the end of a phrase. On the pages both hands are used on 35% of
   // the first beats of 8 and 45% of the last ones; with the usual sets it was 37% and 70% (Easy,
   // with a phrase of 16 beats and so half as many sets: 21% and 40%, they stay)
@@ -839,7 +843,10 @@
     // want them, and whether `add` after them is too much of the same
     const unitsOf = (steps) => steps.flatMap((st) => PM.unitsOf(st, k));
     const pastOf = (steps) => ({ steps, counts: countsOf(steps), units: unitsOf(steps) });
-    const stale = (past, add) => dull(past.counts, countsOf(add)) || PM.overrun(past.units, unitsOf(add)) || PM.crowded(past.units, unitsOf(add));
+    // ... and what a part danced again must keep at its first step at least: the row and the 8 beats
+    const tooLong = (past, add) => PM.overrun(past.units, unitsOf(add), PM.USUAL_TURN);
+    const joinsLong = (past, add) => tooLong(past, add) || PM.turnsTooMuch(past.units, unitsOf(add), PM.TURN_WINDOWS.slice(0, 1));
+    const stale = (past, add) => dull(past.counts, countsOf(add)) || tooLong(past, add) || PM.crowded(past.units, unitsOf(add));
     // the last thing danced, unless the hands have been at rest for longer than on the way
     function lastOn(steps) {
       let wait = 0;
@@ -950,7 +957,7 @@
       return (c) => {
         const mine = part.moves[c.id] || 0;
         const again = mine ? (full ? PARA_AGAIN : 1) / (1 + 2 * mine / Math.max(8, part.all)) : 1 / (1 + 0.25 * (used[c.id] || 0));
-        return pull[info(c.id, false).hands] * pull[c.group] * again;
+        return pull[info(c.id, false).hands] * pull[c.group] * again * (PARA_MOVE[c.id] || 1);
       };
     }
     // the same for a whole combination: the mean over its counts
@@ -1380,7 +1387,7 @@
           // both hands were turning: on into a shape (see PARA_SETTLE)
           settledAt = pos;
           const was = soFar().units, u = was[was.length - 1];
-          if (u && u.kind === 'turn' && u.hands === 'both' && (fragged ? end : fragAt) - pos >= 2 * S && (PM.overrun(was, [Object.assign({}, u, { beats: 2 * S * k })]) || rng() < PARA_SETTLE) && placePoses([{ rest: S }, { beats: S, names: PARA_SHAPES }])) continue;
+          if (u && u.kind === 'turn' && u.hands === 'both' && (fragged ? end : fragAt) - pos >= 2 * S && rng() < PARA_SETTLE && placePoses([{ rest: S }, { beats: S, names: PARA_SHAPES }])) continue;
         }
         if (echo && pos >= echoAt) { const how = echo; echo = null; if (pos === echoAt && again(steps.slice(), how === 'mirror')) continue; }
         const room = Math.min(onBetween ? onBetween.from : fragged ? end : fragAt, holds.length ? holds[0].from : end, echo ? echoAt : end);
@@ -1810,7 +1817,7 @@
           p = mergeLast(p, lastOf(e, at)); if (st.pose) p = asHit(p);
           tl = extend(tl, st); at += beatsOf(st);
         }
-        if (!ok || PM.overrun(past.units, unitsOf(list.concat(after)))) continue;
+        if (!ok || joinsLong(past, list.concat(after))) continue;
         if (next && !next.rest) { const tr = check(p, tl, next, trimmedEnds(D.expandPhrase({ steps: [next] })), at); if (tr.fast || tr.sameSpot) continue; }
         good.push({ list, w: Math.exp(FLOW_SHARPNESS * f) * list.reduce((w, st) => { const id = st.move || st.pose, x = w * (paraPart.moves[id] ? PARA_AGAIN : 1) * (st.pose ? paraPose(id, last) : 2) * nextFit(last || before, st); last = st; return x; }, 1) ** (1 / list.length) });
       }
@@ -1925,7 +1932,7 @@
           const beats = beatsOf(first);
           const tr = check(prev, tail, first, ends(first), at0);
           // opts.para: a part danced again can also go on too long with what comes before it
-          if (tr.sameSpot || tr.fast || (para && PM.overrun(past.units, unitsOf(ph.steps)))) {
+          if (tr.sameSpot || tr.fast || (para && joinsLong(past, ph.steps))) {
             let open = [{ rest: beats }];
             if (first.pose && beats >= 2 && !tr.sameSpot) {
               // a pose held two counts: hit it a count later
@@ -1938,7 +1945,9 @@
         }
         // opts.para: still too long with a rest there, or the part starts with a rest: rest on until
         // it is not
-        for (let i = 0; para && i < ph.steps.length && PM.overrun(past.units, unitsOf(ph.steps)); i++) ph.steps = ph.steps.map((st, x) => (x === i ? { rest: beatsOf(st) } : st));
+        for (let i = 0; para && i < ph.steps.length && joinsLong(past, ph.steps); i++) {
+          if (PM.overrun(past.units, unitsOf(ph.steps)) || unitsOf([ph.steps[i]]).some(PM.turning)) ph.steps = ph.steps.map((st, x) => (x === i ? { rest: beatsOf(st) } : st));
+        }
         prev = mergeLast(prev, lastOf(trimmedEnds(D.expandPhrase({ steps: ph.steps })), at0));
         if (ph.steps[ph.steps.length - 1].pose) prev = asHit(prev);
         for (const st of ph.steps) tail = extend(tail, st);
