@@ -5,7 +5,6 @@
  *
  *   const v = DanceFrontView.prepare(objects, bpm);       // writer objects (grid, ticks); or
  *                                     // a function tick -> s (TempoMap) in place of bpm
- *                                     // ({ wait: limits } after it: see waits())
  *   DanceFrontView.draw(canvas, v, { T, limits, eye, mannequin, groove, colors, marked });
  *   DanceFrontView.drawTop(canvas, v, { ...the same, map });     // from above: left-right and time
  */
@@ -19,7 +18,7 @@
   const WALL_NAMES = { right: '右の壁 → 左へ傾ける', left: '左の壁 → 右へ傾ける', crouch: 'しゃがむ壁', center: '中央の壁', angle_right: '斜めの壁', angle_left: '斜めの壁' };
 
   // objects -> { data: [{ hand, t, x, y, nodes, src } | { wall, t, src }], handPaths, walls }
-  function prepare(objects, bpm, opts) {
+  function prepare(objects, bpm) {
     const sec = typeof bpm === 'function' ? bpm : (t) => t / 64 * 60 / bpm;
     const data = objects.map((o) => (o.wall
       ? { wall: o.wall, t: sec(o.tick), src: o }
@@ -31,11 +30,12 @@
       for (const h of o.hand === 'B' ? ['R', 'L'] : o.hand === 'L' ? ['L'] : ['R']) {
         const off = o.hand === 'B' ? (h === 'R' ? BOTH_GAP : -BOTH_GAP) : 0;
         const pts = [{ t: o.t, x: o.x, y: o.y }, ...(o.nodes || [])].map((p) => ({ t: p.t, x: p.x + off, y: p.y }));
-        handPaths[h].push({ t0: pts[0].t, t1: pts[pts.length - 1].t, pts });
+        const seg = { t0: pts[0].t, t1: pts[pts.length - 1].t, pts };
+        if (o.src.wait != null) seg.wait = sec(o.src.head.tick + o.src.wait);   // from here on the hand waits (WaitNotes)
+        handPaths[h].push(seg);
       }
     }
     for (const h of ['R', 'L']) handPaths[h].sort((a, b) => a.t0 - b.t0);
-    if (opts && opts.wait && M) waits(handPaths, opts.wait);
     // the walls, and for a center wall the side the notes around it are on
     const walls = data.filter((o) => o.wall).map((o) => {
       let x = 0;
@@ -43,31 +43,6 @@
       return { wall: o.wall, t: o.t, side: x > 0 ? 1 : -1 };
     });
     return { data, handPaths, walls };
-  }
-
-  /*
-   * Where a hand waits while the other one dances (para para: "the right hand stays, the left ..."):
-   * where it was last, or in front of the waist when the body cannot reach both that and what the
-   * other hand does. Marks the hits it waits after (`wait`, see DanceMannequin.handAt).
-   */
-  function waits(paths, limits) {
-    const sh = L.shoulderOf(limits), x = L.cm(sh.x), y = L.cm(sh.y), r = L.cm(sh.r);
-    const over = (p, k, lean) => Math.hypot(p[0] - x * k - lean, p[1] - y) > r * 1.03;
-    const both = (h, mine, other) => { const R = h === 'R' ? mine : other, l = h === 'R' ? other : mine, lean = L.leanFor(R, l, limits); return over(R, 1, lean) || over(l, -1, lean); };
-    for (const [h, k] of [['R', 1], ['L', -1]]) {
-      const mine = paths[h], others = paths[h === 'R' ? 'L' : 'R'], rest = M.restOf({ x, y, r }, k);
-      let from = 0;
-      for (let i = 0; i < mine.length - 1; i++) {
-        const a = mine[i], b = mine[i + 1];
-        if (b.t0 - a.t1 < M.WAIT_IN * 1.5) continue;
-        while (from < others.length && others[from].t1 <= a.t1 + 0.05) from++;
-        const at = [];
-        for (let j = from; j < others.length && others[j].t0 < b.t0 - 0.05; j++) for (const p of others[j].pts) if (p.t > a.t1 && p.t < b.t0) at.push([p.x, p.y]);
-        if (!at.length) continue;
-        const z = a.pts[a.pts.length - 1], stay = [z.x, z.y];
-        a.wait = at.some((o) => both(h, stay, o) && !both(h, rest, o)) ? 'rest' : 'stay';
-      }
-    }
   }
 
   /*
@@ -110,7 +85,7 @@
     if (opts.mannequin && M) {
       const body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
       const gv = opts.groove, rest = (k) => M.restWith(M.restOf(body, k), gv);
-      const hands = { R: M.handAt(v.handPaths.R, T, rest(1), gv), L: M.handAt(v.handPaths.L, T, rest(-1), gv) };
+      const hands = { R: M.handAt(v.handPaths.R, T, rest(1)), L: M.handAt(v.handPaths.L, T, rest(-1)) };
       M.draw(g, {
         px, py, U, shoulder: body, eye: head.y, groove: gv, hands,
         colors: { body: '#dfe4f2', R: col.R, L: col.L, warn: '#ff6b6b' }, lean: M.leanWith(WV.bodyAt(v.walls, T), L.leanFor(hands.R, hands.L, lm)),
@@ -232,7 +207,7 @@
     if (opts.mannequin && M) {
       const lm = opts.limits || L.REACH_DEFAULTS, sh = L.shoulderOf(lm), body = { x: L.cm(sh.x), y: L.cm(sh.y), r: L.cm(sh.r) };
       const rest = (k) => M.restWith(M.restOf(body, k), opts.groove);
-      const hands = { R: M.handAt(v.handPaths.R, T, rest(1), opts.groove), L: M.handAt(v.handPaths.L, T, rest(-1), opts.groove) };
+      const hands = { R: M.handAt(v.handPaths.R, T, rest(1)), L: M.handAt(v.handPaths.L, T, rest(-1)) };
       const lean = M.leanWith(WV.bodyAt(v.walls, T), L.leanFor(hands.R, hands.L, lm)).x + L.cm(opts.groove ? opts.groove.x : 0);
       const y = line + Math.min(H - line, U * 4) * 0.5;
       g.lineCap = 'round';
