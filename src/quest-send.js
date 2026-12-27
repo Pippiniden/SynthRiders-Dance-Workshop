@@ -17,6 +17,10 @@
  * adb, as used here: every message is 24 bytes (command, two arguments, length, checksum, ~command)
  * and then its data. CNXN opens the connection, AUTH proves the key, OPEN / OKAY / WRTE / CLSE are
  * a stream; on the stream "sync:" STAT, SEND, DATA and DONE copy a file.
+ *
+ * Everything the headset says has to be read, its answer to the last CLSE too. If something is left
+ * when the next CNXN comes, its adb gives up and starts over, and the headset leaves the USB bus for
+ * a second or two. A page closed on the way leaves something too, so connect() tries once more.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(globalThis);
@@ -31,8 +35,12 @@
   const TOKEN = 1, SIGNATURE = 2, PUBLIC_KEY = 3;
   const SYNC_MAX = 64 * 1024;                  // the most one DATA may carry
   const enc = new TextEncoder(), dec = new TextDecoder();
+  const CLOSE_WAIT = 1000, BACK_WAIT = 8000, BACK_STEP = 500;      // ms: for the last answer; for a headset to come back, looking every step
   // what went wrong, in words for the user; code: for the tests
   const fail = (code, text) => Object.assign(new Error(text), { code });
+  // the headset left the bus: unplugged, or its adb started over
+  const isCut = (e) => e.code === 'cable' || e.name === 'NetworkError' || e.name === 'NotFoundError';
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const bytesOf = (...parts) => {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let at = 0;
@@ -181,11 +189,27 @@
         const out = inbox.slice(0, n); inbox = inbox.slice(n);
         return out;
       },
-      async close() { if (!closed) await cable.write(CLSE, mine, theirs); },
+      // done when the headset has answered; one that does not is not waited for long
+      async close() {
+        if (closed) return;
+        await cable.write(CLSE, mine, theirs);
+        const answer = (async () => { while (!closed) await take(); })();
+        answer.catch(() => {});                  // the cable is closed under it when the wait is over
+        await Promise.race([answer, pause(CLOSE_WAIT)]);
+      },
     };
   }
 
   const num = (b, at) => new DataView(b.buffer, b.byteOffset).getUint32(at, true);
+  // the same headset, opened again when it is back on the bus; null: it did not come back
+  async function reopen(usb, was, wait) {
+    for (const end = Date.now() + wait; Date.now() < end;) {
+      await pause(BACK_STEP);
+      const device = (await usb.getDevices()).find((d) => d.vendorId === was.vendorId && d.serialNumber === was.serialNumber && findInterface(d));
+      if (device) try { return await openCable(device); } catch (e) { /* not ready yet */ }
+    }
+    return null;
+  }
   async function connect(opts = {}) {
     const onState = opts.onState || (() => {}), usb = opts.usb || root.navigator.usb;
     onState('pick');
@@ -198,9 +222,18 @@
       }
     }
     onState('connect');
-    const cable = await openCable(device);
+    let cable = await openCable(device), sync = null;
     try {
-      const maxData = await login(cable, opts.key || await storedKey(), onState), sync = await openSync(cable, maxData);
+      const key = opts.key || await storedKey();
+      let maxData = 0;
+      const start = async () => { maxData = await login(cable, key, onState); sync = await openSync(cable, maxData); };
+      try { await start(); } catch (e) {
+        if (!isCut(e)) throw e;
+        onState('again'); await cable.close();
+        const back = await reopen(usb, device, opts.backWait || BACK_WAIT);
+        if (!back) throw e;
+        cable = back; await start();           // once: a second drop is a real one
+      }
       const request = async (id, text) => { const b = enc.encode(text); await sync.write(bytesOf(enc.encode(id), u32(b.length), b)); };
       const stat = async (path) => { await request('STAT', path); const r = await sync.read(16); return { mode: num(r, 4), size: num(r, 8) }; };
       if (!(await stat(`${GAME}/`)).mode) throw fail('no-game', 'Quest に Synth Riders のフォルダーがありません。Quest で Synth Riders を開き、カスタム曲を使える状態にしてください。');
@@ -226,7 +259,10 @@
         },
         async close() { try { await sync.close(); } catch (e) { /* gone */ } await cable.close(); },
       };
-    } catch (e) { await cable.close(); throw e; }
+    } catch (e) {
+      try { if (sync) await sync.close(); } catch (e2) { /* gone */ }
+      await cable.close(); throw e;
+    }
   }
 
   // ---- the button --------------------------------------------------------------------------
@@ -236,6 +272,7 @@
   const STATES = {
     pick: '一覧から Quest を選んでください。',
     connect: 'Quest に接続中…',
+    again: 'Quest につなぎ直しています…',
     allow: 'Quest をかぶり、「USB デバッグを許可しますか？」で「常に許可」を選んでください。',
   };
   /*
@@ -251,7 +288,7 @@
       busy = true; el.disabled = true;
       let quest = null;
       try {
-        quest = await connect({ onState: (s) => say(STATES[s], s === 'connect' ? 'busy' : 'warn') });     // first: the browser only asks right after a click
+        quest = await connect({ onState: (s) => say(STATES[s], s === 'connect' || s === 'again' ? 'busy' : 'warn') });     // first: the browser only asks right after a click
         say('譜面を準備中…', 'busy');
         const built = await opts.build();
         if (!built) { say('送る譜面がありません。'); return; }
@@ -262,7 +299,7 @@
         say(`「${name}」を Quest に送りました。Synth Riders を起動中の場合は、再起動すると一覧に出ます。`, 'ok');
       } catch (e) {
         opts.status('Quest に送れませんでした。', 1);
-        say(typeof e.code === 'string' ? e.message : e.name === 'NetworkError' || e.name === 'NotFoundError' ? CUT : `Quest に送れませんでした：${e.message}`, 'err');
+        say(typeof e.code === 'string' ? e.message : isCut(e) ? CUT : `Quest に送れませんでした：${e.message}`, 'err');
       } finally {
         if (quest) await quest.close();
         busy = false; el.disabled = false;
