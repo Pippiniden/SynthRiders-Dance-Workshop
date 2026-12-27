@@ -591,12 +591,15 @@
     { id: 'jd_punch_hold', group: 'hit', set: 'jdc', name: '片手を止めて突き上げ', source: 'dancegame', beats: 2, level: 1, energy: 'mid',
       desc: '右手を肩の前から真上へ突き上げる。左手は腰で止める。',
       R: notes([[0, 0.3, 0.1], [1, 0.35, 1.0]]), L: rail([[0, -0.45, -0.6], [1, -0.45, -0.6]], 'linear') },
-    { id: 'jd_double_punch', group: 'hit', set: 'jdc', name: '顔の横から2連続で突き上げ', source: 'dancegame', beats: 2, level: 2, energy: 'high',
-      desc: '右手を肩の上から真上へ、半拍ずつ2回突き上げる。左手は休み。',
-      R: notes([[0, 0.35, 0.3], [0.5, 0.45, 0.95], [1, 0.35, 0.3], [1.5, 0.45, 0.95]]) },
-    { id: 'jd_double_punch_both', group: 'hit', set: 'jdc', name: '両手で2連続の突き上げ', source: 'dancegame', beats: 2, level: 2, energy: 'high',
-      desc: '両手を肩の上から真上へ、半拍ずつ2回突き上げる。',
-      R: notes([[0, 0.35, 0.3], [0.5, 0.45, 0.95], [1, 0.35, 0.3], [1.5, 0.45, 0.95]]), L: 'mirror' },
+    // Two punches up, one a beat, then a rest. Timed on the video it was read from (159 BPM): the
+    // hand is up on the beat, by the shoulder half a beat before, and stays up after the second.
+    // maxBpm: not danced faster than there (see the composer)
+    { id: 'jd_double_punch', group: 'hit', set: 'jdc', name: '顔の横から2連続で突き上げ', source: 'dancegame', beats: 4, maxBpm: 160, level: 2, energy: 'high',
+      desc: '右手を肩の上から真上へ、2拍目と3拍目に突き上げる。4拍目と左手は休み。',
+      R: notes([[0.5, 0.35, 0.3], [1, 0.45, 0.95], [1.5, 0.35, 0.3], [2, 0.45, 0.95]]) },
+    { id: 'jd_double_punch_both', group: 'hit', set: 'jdc', name: '両手で2連続の突き上げ', source: 'dancegame', beats: 4, maxBpm: 160, level: 2, energy: 'high',
+      desc: '両手を肩の上から真上へ、2拍目と3拍目に突き上げる。4拍目は休み。',
+      R: notes([[0.5, 0.35, 0.3], [1, 0.45, 0.95], [1.5, 0.35, 0.3], [2, 0.45, 0.95]]), L: 'mirror' },
     { id: 'jd_wave_overhead', group: 'trace', set: 'jdc', name: '頭上で両手を横へ振る', source: 'dancegame', beats: 2, level: 2, energy: 'mid',
       desc: '両手を頭の上に上げたまま、左から右へ1拍でそろえて振る。',
       R: rail([[0, 0.1, 0.9], [0.5, 0.45, 0.98], [1, 0.8, 0.85]]),
@@ -902,9 +905,9 @@
       steps: [{ move: 'jd_circle_down_up' }, { move: 'jd_circle_down_up', mirror: true }] },
     // built from the parts that are like another move but at another timing (COMBO_ONLY). No part
     // starts where the one before ended: the composer takes that for hitting a spot twice
-    { id: 'punch_rush', name: '片手、片手、両手で連打', level: 2, energy: 'high',
-      desc: '半拍の2連続の突き上げを右、左、両手。最後は下のVで決める。',
-      steps: [{ move: 'jd_double_punch' }, { move: 'jd_double_punch', mirror: true }, { move: 'jd_double_punch_both' }, { pose: 'low_v', prep: true, beats: 2 }] },
+    { id: 'punch_rush', name: '片手、両手で2連続', level: 2, energy: 'high',
+      desc: '2連続の突き上げを片手で、1拍休んで両手で。',
+      steps: [{ move: 'jd_double_punch' }, { move: 'jd_double_punch_both' }] },
     { id: 'arc_drop', name: '頭上の弧から大きく下ろす', level: 2, energy: 'mid',
       desc: '頭の上で右手、左手と順に弧を描き、両手で外側を大きく回して3拍かけて下ろす。',
       steps: [{ move: 'jd_wipe_over' }, { move: 'jd_wipe_over', mirror: true }, { move: 'jd_big_drop' }] },

@@ -254,11 +254,11 @@ function trialGroups(opts = {}) {
     jd.map((m) => (m.id === 'jd_getdown' ? getdown() : pair(m))));
   // 15. flows: types of order seen there (never a song's order), built from the parts above
   add(N + 12, 'dance-game-flows', 'ダンスゲームの流れの型',
-    'パーツを前後でつなぐ型。弧・弧・決め／片手でやって両手でもう一度、決め／往復を重ねて大きく締める／ペアを続けて別のペアへ', [
+    'パーツを前後でつなぐ型。弧・弧・決め／片手でやって両手でもう一度／往復を重ねて大きく締める／ペアを続けて別のペアへ', [
       setOfSteps('弧・弧・決め（頭上の弧を右、左 → サボテン）',
         [{ move: 'jd_wipe_over' }, { move: 'jd_wipe_over', mirror: true }, { move: 'jd_cactus' }]),
-      setOfSteps('片手でやって両手でもう一度、決め（2連続の突き上げ 右・左・両手 → ローV）',
-        [{ move: 'jd_double_punch' }, { move: 'jd_double_punch', mirror: true }, { move: 'jd_double_punch_both' }, { pose: 'low_v', prep: true, beats: 2 }]),
+      setOfSteps('片手でやって両手でもう一度（2連続の突き上げ 右 → 両手）',
+        [{ move: 'jd_double_punch' }, { move: 'jd_double_punch_both' }]),
       setOfSteps('往復を重ねて大きく締める（頭上で横へ振る×4 → 頭上から大きく下ろす）',
         [{ move: 'jd_wave_overhead' }, { move: 'jd_wave_overhead', mirror: true }, { move: 'jd_wave_overhead' }, { move: 'jd_wave_overhead', mirror: true }, { move: 'jd_big_drop' }]),
       setOfSteps('ペアを続けて別のペアへ（外回りの突き上げ 右左×2 → すくい上げ 右左×2）',

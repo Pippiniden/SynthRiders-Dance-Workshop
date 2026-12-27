@@ -31,7 +31,7 @@
 | ダンスの種類のタグと、種類ごとに外す設定（初期値は全部使う） | `dictionary/dance-dictionary.js`（`STYLES`・`also`・`stylesOf`・`styleUsed`）、`src/composer.js`（`offStyles`）、`index.html`、`src/app.js` | 種類を外したときだけ**変わる** |
 | 動きのつなぎ目でも、両手が近すぎないかを見る | `src/composer.js`（`joinFast`） | 約3%の譜面で**変わる**（初期設定で498譜面中14） |
 | 「こだわり指定」：曲の場所ごとに、分類の付いた動きを増減する（初期値はオフ） | `dictionary/dance-dictionary.js`（`TAGS`・`tagsOf`）、`src/composer.js`（`PREFER`・`preferTable`）、`index.html`、`src/app.js` | 切っていれば変わらない |
-| 「パラパラの割合を優先」のボタン（試作。初期値はオフ） | `src/composer.js`（`PARA_SHARE`・`paraPick`・`paraCombo`）、`index.html`、`src/app.js` | 切っていれば変わらない |
+| 「パラパラにする」のボタン（前の名前は「パラパラの割合を優先」。試作。初期値はオフ） | `src/composer.js`（`PARA_` で始まる定数、`paraPick`・`paraCombo`・`formOf`・`paraOpen`・`dull`・`sameStarts`）、`index.html`、`src/app.js`（`PARA_FIXED`・`showPara`）、`src/help.js` | 切っていれば変わらない |
 | 「パラパラ度」のつまみ（試作。初期値0） | `src/composer.js`（`PHRASING_SHAPE`・`PHRASING_IDLE`・`phrasingFit`）、`index.html`、`src/app.js` | 0のままなら変わらない |
 | F3：「ビート合わせ度」のつまみ（試作。初期値0） | `src/composer.js`（`SONG_RHYTHM_PULL`・`barSound`・`soundMiss`・`pickRhythm`）、`index.html`、`src/app.js`、`src/help.js` | 0のままなら変わらない |
 | 「変奏度」のつまみ（V1・V2。初期値5） | `dictionary/dance-dictionary.js`（`VARIANTS`・`variants`）、`src/composer.js`（`varyRepeats`）、`index.html`、`src/app.js`、`src/help.js` | **変わる**（0にすると前と同じ） |
@@ -64,8 +64,10 @@
 | 全部の設定に初期値の印 ▲ と「○ に戻す」、まとまりごとと全部の「初期値に戻す」。ジャンルを選ぶと初期値もその値になる | `src/app.js`（`firstOf`・`SONG_FIRST`） | 変わらない |
 | こだわり指定と無音とみなす音量を、別の曲を開いたときに初期値へ戻す | `src/app.js`（`loadSong`） | 指定していた曲の次の曲だけ**変わる** |
 | 画面・説明・辞書・README・説明書の文章を、7章の書き方で書き直した。動きの名前17個も短くした（id は同じ） | 各ページ、`src/help.js`、`dictionary/dance-dictionary.js` | 変わらない |
+| 2連続の突き上げを元の動画に合わせた：拍の上で突き、2回のあとに休む。160 BPM 相当より速い所では使わない | `dictionary/dance-dictionary.js`（`maxBpm`）、`src/composer.js`（`inTempo`） | **変わる** |
+| 短い往復の上限：0.25秒以内の折り返しを続けて2回まで。Quest で往復の負担を比べて決めた | `src/layout.js`（`turnsOf`・`MAX_TURNS`）、`src/composer.js`（`info`・`joinFast`・`pickCombo`）、`tools/make-load-test.js` | 速い曲と Master を中心に**変わる** |
 | 上から見た画面 | `src/front-view.js`（`drawTop`） | 変わらない |
-| Quest に直接送る（実物ではまだ確かめていない） | `src/quest-send.js`、`tools/test-quest-send.js` | 変わらない |
+| Quest に直接送る（実物の Quest で転送できた） | `src/quest-send.js`、`tools/test-quest-send.js` | 変わらない |
 | 曲なしの譜面と「曲を合わせる」ページ（Quest ではまだ確かめていない） | `merge.html`、`src/merge.js`、`src/share-map.js`、`src/song-print.js`、`tools/test-merge.js` | 変わらない |
 | 全部のページの画面をそろえた（ページ一覧・メッセージ・手直しを守る確認・変えた設定の印） | `src/ui.css`、`src/ui.js`、各ページ | 変わらない |
 
@@ -96,17 +98,16 @@
 **決めてもらうこと**
 
 - 「フリの候補」の一番上にあるコンビ6個とポーズ1個を採用するか（[中身](dictionary.md)）。
-- 「パラパラ度」の初期値。どちらもパラパラらしくはなるが、「割合を優先」との違いは分からないとの感想（1人）。今は0（[数字](dance-system.md)）。
+- 「パラパラ度」の初期値。どちらもパラパラらしくはなるが、作り直す前の「パラパラの割合を優先」との違いは分からないとの感想（1人）。今は0（[数字](dance-system.md)）。
 - 「ビート合わせ度」の初期値。Quest ではまだ比べていない。今は0（[数字](dance-system.md)）。
-- 「パラパラの割合を優先」の初期値。同じ感想なので、今はオフ（[数字](movement-theory.md)の理論7）。
+- 「パラパラにする」の初期値。今はオフ（[数字](movement-theory.md)の理論8）。中身を作り直したあとは、まだ Quest で比べていない。
 - Beat This! の小さいモデル（約10MB）と実行用の部品をダウンロードして試してよいか。
 
 **耳や Quest で確かめてもらうこと**
 
 やる順と見る所は [quest-check.md](quest-check.md) にまとめてあります。
 
-- 「Quest に送る」で、本物の Quest に譜面が入り、曲の一覧に出るか。出たメッセージをそのまま教えてもらう。
-- 「曲なしで書き出す」で作った譜面を入れても、ゲームが止まらないか。「曲を合わせる」で作った譜面が、いつもの譜面と同じように遊べるか。
+- 「曲を合わせる」で作った譜面が、いつもの譜面と同じように遊べるか。
 - 「曲を合わせる」に、別の店や CD の音源を入れたとき、「同じ曲」と出て、クリック音が合うか。
 - 腕を伸ばし切るようにした K・L・弓矢・振り子が、気持ちよく伸びるか、遠すぎないか。
 - 新しい曲を入れたとき：拍が半拍ずれていないか、テンポが倍や半分でないか。外れた曲名を教えてもらう。
@@ -131,6 +132,7 @@
 | `node tools/measure-dance.js` | 仮の曲で作った120譜面の特徴。難易度を付けると1つだけ測れる（例：`node tools/measure-dance.js Normal`） | [dance-system.md](dance-system.md) の5章の「腕を伸ばし切るようにしたとき」の表と同じ |
 | `node tools/test-quest-send.js` | 「Quest に送る」の通信 | all ok |
 | `node tools/test-merge.js` | 曲なしの譜面と、曲との照合 | all ok |
+| `node tools/make-load-test.js --check` | 往復の負担を比べる譜面の位置と速さ | 2つとも ok |
 | `node tools/make-reach-test.js --check` | テスト用譜面の位置。身長120〜210cm、体の伸び80・100・120% | all ok (57 bodies) |
 
 - テンポの確認は、ブラウザで `tools/tempo-proto.js` を読み込んで `await proto.summary()`（本体で、拍も合う曲が 52）。途中でテンポが変わる曲は `tools/tempo-warp.js` を読み込んで `await tempoWarp.run()`（結果は task-tempo.md の表。30秒ほどかかる）。`tempo-warp.js` には曲の音源が要る。

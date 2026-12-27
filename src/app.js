@@ -32,6 +32,9 @@
   // ---- settings ------------------------------------------------------------------
   // the shares of a para para song in place of these sliders (Composer opts.para); 0 still leaves out
   const PARA_OVER = ['f_hit', 'f_circle', 'f_trace', 'f_onehand'];
+  // what opts.para sets itself (Composer PARA_SET): these sliders, the genre and the kinds of dance
+  // rest while it is on, and are as they were when it goes off
+  const PARA_FIXED = ['phrasing', 'accents', 'vary', 'answer'];
   const share = (v) => (!+v ? '出さない' : $('#para').checked ? '自動' : v);
   const sliders = {
     spread: (v) => `${v}%`, height: (v) => `${v}%`, lift: (v) => `${v > 0 ? '+' : ''}${v} cm`, eye: (v) => `${v} cm`, shoulderY: (v) => `${v > 0 ? '+' : ''}${v} cm`,
@@ -42,7 +45,7 @@
   };
   for (const id of Object.keys(sliders)) {
     const el = $('#' + id), out = $('#' + id + 'Out');
-    const show = () => { out.textContent = sliders[id](el.value); };
+    const show = () => { out.textContent = $('#para').checked && PARA_FIXED.includes(id) ? '自動' : sliders[id](el.value); };
     show();
     // the mark of the first value under the slider, which is also the way back to it (markFirst)
     const box = document.createElement('div'), home = document.createElement('button');
@@ -56,7 +59,12 @@
       $('#' + id).closest('.field').classList.toggle('auto', on);
       $('#' + id + 'Out').textContent = sliders[id]($('#' + id).value);
     }
-    $('#paraNote').textContent = on ? '薄い4つは自動で決まります。0 にした動きは出ません。' : '';
+    for (const id of PARA_FIXED) {
+      const el = $('#' + id); el.disabled = on; el.closest('.field').classList.toggle('auto', on);
+      $('#' + id + 'Out').textContent = on ? '自動' : sliders[id](el.value);
+    }
+    $('#genre').disabled = on; showGenre(); renderStyles();
+    $('#paraNote').textContent = on ? '薄い設定は自動で決まります。突き出す・回す・線をなぞる・片手だけは、0 にすると出ません。' : '';
   };
   $('#para').addEventListener('change', () => { showPara(); schedule(); });
   // the song's genre (Composer GENRES): picking one puts its starting values on the move
@@ -68,7 +76,7 @@
     ballad: '滑らかな動きと線をなぞる動き。決めは少なめ',
   };
   $('#genre').innerHTML = Object.entries(C.GENRES).map(([id, g]) => `<option value="${id}">${g.name}</option>`).join('');
-  const showGenre = () => { $('#genreHint').textContent = GENRE_HINT[$('#genre').value] || ''; };
+  const showGenre = () => { $('#genreHint').textContent = $('#para').checked ? '「パラパラにする」がオンなので、ジャンルは使いません。' : GENRE_HINT[$('#genre').value] || ''; };
   showGenre();
   $('#genre').addEventListener('change', () => {
     const g = C.GENRES[$('#genre').value];
@@ -210,19 +218,22 @@
   // the kinds of dance: a chip each, with how many moves of it the maps can use
   const usable = D.moves.filter((m) => !D.previewOnly(m) && !C.EXCLUDE.has(m.id));
   const STYLE_IDS = Object.keys(D.STYLES).filter((k) => usable.some((m) => m.source === k));
+  const offNow = () => ($('#para').checked ? new Set(C.PARA_OFF) : state.offStyles);
   function renderStyles() {
-    const box = $('#styles'); box.innerHTML = '';
+    const box = $('#styles'), para = $('#para').checked, off = offNow(); box.innerHTML = '';
+    box.classList.toggle('auto', para);
+    for (const id of ['#btnStylesOn', '#btnStylesOff']) $(id).disabled = para;
     for (const k of STYLE_IDS) {
       const lab = document.createElement('label'); lab.className = 'chip';
-      lab.innerHTML = `<input type="checkbox" data-style="${k}"${state.offStyles.has(k) ? '' : ' checked'}>${D.STYLES[k]} <span class="hint">${usable.filter((m) => D.stylesOf(m).includes(k)).length}</span>`;
+      lab.innerHTML = `<input type="checkbox" data-style="${k}"${off.has(k) ? '' : ' checked'}${para ? ' disabled' : ''}>${D.STYLES[k]} <span class="hint">${usable.filter((m) => D.stylesOf(m).includes(k)).length}</span>`;
       lab.querySelector('input').addEventListener('change', (e) => { if (e.target.checked) state.offStyles.delete(k); else state.offStyles.add(k); styleNote(); schedule(); });
       box.appendChild(lab);
     }
     styleNote();
   }
   function styleNote() {
-    const poses = D.poses.filter((p) => p.id !== 'neutral'), n = (list) => list.filter((x) => D.styleUsed(x, state.offStyles)).length;
-    const moves = n(usable), set = n(poses), combos = D.combos.filter((c) => c.steps.every((st) => D.styleUsed(D.moveIndex[st.move] || D.poseIndex[st.pose] || {}, state.offStyles))).length;
+    const off = offNow(), poses = D.poses.filter((p) => p.id !== 'neutral'), n = (list) => list.filter((x) => D.styleUsed(x, off)).length;
+    const moves = n(usable), set = n(poses), combos = D.combos.filter((c) => c.steps.every((st) => D.styleUsed(D.moveIndex[st.move] || D.poseIndex[st.pose] || {}, off))).length;
     // the levels that are left with hardly anything to dance
     const few = C.DIFFICULTIES.map((d) => [d, n(usable.filter((m) => m.level <= C.LEVEL_CAP[d]))]).filter(([, k]) => k < 8);
     $('#styleNote').textContent = `動き ${moves}/${usable.length}・ポーズ ${set}/${poses.length}・コンビ ${combos}/${D.combos.length}` +
@@ -839,7 +850,7 @@
     const lab2 = document.createElement('label'); lab2.textContent = 'くり返し';
     const rp = document.createElement('select');
     const auto = like && !repEdit ? `範囲の指定：${mmss(secOfBeat(like.of))} のサビと同じ` : ph.kind === 'copy' && !ph.repeatSet
-      ? `自動：${mmss(secOfBeat(ph.copyOf))} と同じ${ph.hook ? 'サビの振り' : '振り'}` : '自動：くり返しなし';
+      ? `自動：${mmss(secOfBeat(ph.copyOf))} ${ph.flipped ? 'の左右逆' : 'と同じ'}${ph.hook ? 'サビの振り' : '振り'}` : '自動：くり返しなし';
     const earlier = r.comp.phrases.filter((q) => q.start < from && q.kind !== 'rest');
     rp.innerHTML = `<option value="auto">${auto}</option><option value="none">くり返さない</option>` +
       earlier.map((q) => `<option value="${q.start}">${mmss(secOfBeat(q.start))} と同じ振り・${q.label}</option>`).join('');
@@ -1095,6 +1106,8 @@
     if (r.comp.stats.varied) add(`変奏：くり返し ${r.comp.stats.repeats}か所のうち ${r.comp.stats.varied}か所`);
     if (r.comp.stats.para) {
       const { got, goal } = r.comp.stats.para, both = (o) => `片手ずつ ${pct(o.hands)}・打つ ${pct(o.hit)}・なぞる ${pct(o.trace)}・回す ${pct(o.circle)}`;
+      const { again = 0, pairs = 0, echo = 0 } = r.comp.stats;
+      if (again + pairs + echo) add(`パラパラのくり返し：8カウントを丸ごと ${again}か所・前半だけ ${pairs}か所・8カウントの中で前半をもう1度 ${echo}か所`);
       add(`パラパラの割合：${both(got)}`); add(`パラパラの目標：${both(goal)}`);
     }
     if (r.comp.finale) add(`最後の決めポーズ：${r.comp.finale}`);

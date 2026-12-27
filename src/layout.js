@@ -184,6 +184,35 @@
     return out;
   }
 
+  // Turning back again and again after a short time tires the arm, whatever the way or the speed
+  // (Load Test on Quest, 2026-12-24: a circle at the same speed and spacing was much easier, four
+  // punches in a row were hard, two at the most). A turn: the way changes by over 120 degrees. It
+  // is quick if the hand came from the turn before and goes on to the next within TURN_S seconds
+  // each: a slow way in or out is a rest. Two punches (down, up, down, up) have two quick turns.
+  // 0.2 s was played as hard; 0.3 s is not known, so the line is between them.
+  const TURN_S = 0.25, MAX_TURNS = 2;
+  // the longest row of quick turns a hand makes, at bpm
+  function turnsOf(ex, scale, bpm) {
+    let worst = 0;
+    for (const h of ['R', 'L']) {
+      const pts = handTracks(ex, h).flatMap((tr) => tr.points.map((p) => [p[0], ...D.toGrid(tr, p[1], p[2], scale)])).sort((a, b) => a[0] - b[0]);
+      if (pts.length < 4) continue;
+      const at = [pts[0][0]];                    // beats: the first point, every turn, the last point
+      let way = null;
+      for (let i = 1; i < pts.length; i++) {
+        const dx = pts[i][1] - pts[i - 1][1], dy = pts[i][2] - pts[i - 1][2], d = Math.hypot(dx, dy);
+        if (d < 1e-6) continue;                  // staying in place
+        const now = [dx / d, dy / d];
+        if (way && way[0] * now[0] + way[1] * now[1] < -0.5) at.push(pts[i - 1][0]);
+        way = now;
+      }
+      at.push(pts[pts.length - 1][0]);
+      const quick = (i) => (at[i] - at[i - 1]) * 60 / bpm <= TURN_S + 1e-3;
+      for (let i = 1, row = 0; i + 1 < at.length; i++) { row = quick(i) && quick(i + 1) ? row + 1 : 0; worst = Math.max(worst, row); }
+    }
+    return worst;
+  }
+
   /*
    * The checks of the dictionary preview, for an expanded phrase or move.
    * Returns { head, eye, fast, gap, vmax, box } (true = problem; box = extent in grid units).
@@ -226,6 +255,7 @@
       }
     }
     res.fast = res.vmax > FAST_MS;
+    res.turns = turnsOf(ex, scale, bpm);
     for (const [k, a] of active.R) {
       const b = active.L.get(k);
       if (b && Math.hypot(a[0] - b[0], a[1] - b[1]) < MIN_HAND_GAP) res.gap = true;
@@ -541,7 +571,7 @@
     return problems;
   }
 
-  return {
+  return { MAX_TURNS,
     GRID_M, HEAD, EYE_BAND, FAST_MS, BASE_SCALES, cm, headOf,
     placement, handAt, handTracks, endsOf, measure, toObjects, checkWalls, reachFactor, limitScale, REACH_DEFAULTS,
     shoulderOf, armFactor, LEAN_CM, oneWay, leanFor, settle,

@@ -75,7 +75,48 @@
   const PARA_KINDS = 5 / 30;
   // how hard the counts danced so far pull the next pick back to the shares, how many counts of
   // the shares each level starts with, and the pull toward the part's own moves
-  const PARA_PULL = 3, PARA_START = 8, PARA_AGAIN = 40, PARA_PAIR = 0.9, PARA_FRAG = 0.5;
+  const PARA_PULL = 6, PARA_START = 8, PARA_AGAIN = 12, PARA_FRAG = 0.5;
+  // The shares alone did not make it look like para para (docs/movement-theory.md, theory 8), so
+  // opts.para also takes these in place of the player's: only the moves and poses of para para,
+  // no weights of a genre, finer first and slower at the end, a repeat danced as it was, no notes
+  // between two beats (2 of 2041 lines on the pages say "half a beat"), and a one-hand move
+  // answered by the other hand only this often (16-32% on the pages; every time without it).
+  const PARA_SET = { genre: 'none', phrasing: 10, vary: 0, accents: 0, answer: 0.3 };
+  const PARA_OFF = Object.keys(D.STYLES).filter((s) => s !== 'parapara');
+  // Easy has few moves to choose from: at 10 a line and an arm circle made up half of the map, at 5
+  // three moves still did, at 2 it is 41%
+  const PARA_PHRASING = { Easy: 2 };
+  // "Once more": how the pages build 8 beats from the ones before, in the same part: like the
+  // ones two back 23% (their first half only 12%), like the ones just before 15% (first half 5%).
+  // As the shape of four phrases: a letter is a phrase, danced again as it was; in small letters
+  // the first half of it with a new end. A phrase of 16 beats has fewer of its kind in a part, so
+  // it comes again at once more often (27% on the pages, 16 beats back). The song's own repeats
+  // come on top: with these, a beat is the same as 8 beats before 19% of the time on Hard (18% on
+  // the pages) and as 16 beats before 22% (26%).
+  const PARA_FORMS = {
+    8: { ABAB: 0.17, ABAb: 0.25, AABB: 0.23, AaBb: 0.1, ABCD: 0.25 },
+    16: { ABAB: 0.05, ABAb: 0.1, AABB: 0.3, AaBb: 0.25, ABCD: 0.3 },
+  };
+  // inside a phrase: the second half is the first once more, or the first with the hands changed
+  // ("1 and 2 the other way round")
+  const PARA_ECHO = { same: 0.1, mirror: 0.12 };
+  // ... but not on and on: the same 4 beats, or the same 8, three times in a row is 2% of the pages.
+  // Without this it was 12% of the maps, in every second song: [beats, times]
+  const PARA_DULL = [[4, 3], [8, 3]];
+  // x the chance of a set pose at the end of a phrase. On the pages both hands are used on 35% of
+  // the first beats of 8 and 45% of the last ones; with the usual sets it was 37% and 70% (Easy,
+  // with a phrase of 16 beats and so half as many sets: 21% and 40%, they stay)
+  const PARA_KIME = 0.25;
+  // a move danced the same with both hands comes twice in a row this often
+  const PARA_TWICE = 0.3;
+  // the poses most seen in the videos (docs/dictionary.md: a big V in all ten, 9.6% of the frames),
+  // and the ones that follow each other there. A low V is easy to reach from anywhere and made up
+  // 21% of the poses; it is not among the common shapes there
+  const PARA_POSE = { high_v: 5, broken_t: 3, low_v: 0.5 };
+  const PARA_LINK = 3, PARA_LINKS = new Set(['high_v t', 't high_v', 'high_v broken_t', 'broken_t high_v', 't bow', 'bow t', 'touchdown high_v']);
+  // phrases start where the repeats of the song line up, so they can be danced the same way: worth
+  // this much for each phrase that comes again (an edge of the song is worth up to 1)
+  const PARA_SAME = 0.25;
   // Quiet parts are danced smaller (around the body center): emphasis is relative, and a map
   // where everything is big has no big moments (BSMG wiki, osu! mapping: "if everything is
   // emphasized, nothing is").
@@ -486,6 +527,7 @@
    * Returns { phrases, steps, item, danceStep, problems }.
    */
   function compose(song, opts) {
+    if (opts.para) opts = Object.assign({}, opts, PARA_SET, { phrasing: PARA_PHRASING[opts.difficulty] || PARA_SET.phrasing, offStyles: PARA_OFF });
     const difficulty = opts.difficulty || 'Normal';
     // maxLevel: the hardest moves to use (1..4), by default the difficulty's own
     const cap = Math.max(1, Math.min(4, +opts.maxLevel || LEVEL_CAP[difficulty] || 2));
@@ -502,8 +544,8 @@
     const answerP = opts.answer != null ? Math.max(0, Math.min(1, +opts.answer)) : 1;
     // genre (see GENRES): weighs the moves, the sets and the repeated halves
     const genre = GENRES[opts.genre] || GENRES.none;
-    const kimeK = (opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1) * genre.kime;
-    const pairChance = PAIR_CHANCE.map((c) => (opts.para ? PARA_PAIR : Math.min(0.95, c * genre.pair)));
+    const kimeK = (opts.kime != null ? Math.max(0, +opts.kime) / 5 : 1) * genre.kime * (opts.para && difficulty !== 'Easy' ? PARA_KIME : 1);
+    const pairChance = PAIR_CHANCE.map((c) => Math.min(0.95, c * genre.pair));
     const contrastK = Math.max(0, Math.min(10, opts.contrast != null ? +opts.contrast : 5)) / 5;
     const sizeOf = (level) => { const lv = Math.max(0, level); return Math.round(((genre.size || SIZE_BY_LEVEL)[lv] - CONTRAST_SIZE[lv] * contrastK) * 100) / 100; };
     const travelFit = (m, level) => (contrastK ? Math.min(4, Math.max(0.25, Math.pow(shapeOf(m).travel / TRAVEL_MID, CONTRAST_TRAVEL[level] * contrastK))) : 1);
@@ -598,7 +640,7 @@
     const edgeAt = (beat) => (marks.has(beat) ? MARK_EDGE : (edges && edges[beat / 4]) || 0);
     const heads = opts.heads === 'off' || (!edges && !(opts.heads >= 1)) ? 'off' : opts.heads >= 1 ? +opts.heads : 'auto';
     // slots: { start, len (music beats), short (a link), part (a new part of the song starts) }
-    const slots = heads === 'off' ? plainStarts(start) : heads === 'auto' ? bestStarts() : plainStarts(start + ((heads - 1 - start / 4) % (span / 4) + span / 4) % (span / 4) * 4);
+    const slots = heads === 'off' ? plainStarts(start) : heads === 'auto' ? (para && song.lag ? sameStarts() : bestStarts()) : plainStarts(start + ((heads - 1 - start / 4) % (span / 4) + span / 4) % (span / 4) * 4);
     for (const sl of slots) { sl.energy = energyOf(sl.start, sl.len); sl.db = song.loud ? dbOf(sl.start, sl.len) : null; }
     // whole phrases from beat s on, and a link before the first if it starts later than `start`
     function plainStarts(s) {
@@ -609,7 +651,8 @@
     }
     // The starts with the most edges on them, less the cost of the links (see LINK_COST): the
     // best way to every bar line, from the first one on.
-    function bestStarts() {
+    // bonus(b): more for a whole phrase starting at bar b (opts.para, see sameStarts)
+    function bestStarts(bonus) {
       const P = span / 4, a = start / 4, z = Math.floor((endBeat + 1) / 4);
       const worth = (b) => (markAt(b * 4) && !marks.has(b * 4) ? 0 : edgeAt(b * 4));
       const early = (b, n) => { const m = markAt(b * 4); return m ? MARK_LINK_COST * Math.max(0, m.to / 4 - b - n) : 0; };
@@ -620,7 +663,7 @@
         for (let n = 1; n <= P && b + n <= z; n++) {
           // a link before the first whole phrase or after the last is no break in the dance
           const outer = b === a || b + n === z;
-          const v = best[b] + (b > a ? worth(b) : 0) - (n < P ? (outer ? 0.1 : LINK_COST) + LINK_BAR_COST * n + early(b, n) : 0);
+          const v = best[b] + (b > a ? worth(b) : 0) - (n < P ? (outer ? 0.1 : LINK_COST) + LINK_BAR_COST * n + early(b, n) : 0) + (bonus && n === P ? bonus(b) : 0);
           if (v > best[b + n] + 1e-9) { best[b + n] = v; from[b + n] = b; }
         }
       }
@@ -629,7 +672,29 @@
         const n = b - from[b];
         out.push({ start: from[b] * 4, len: n * 4, short: n < P, part: edgeAt(from[b] * 4) >= PART_EDGE });
       }
-      return out.reverse();
+      out.reverse();
+      return bonus ? Object.assign(out, { worth: best[z] }) : out;
+    }
+    // The same, but a bar's worth of links is also taken where that brings the repeats of the song
+    // (song.lag) under phrases: a phrase is danced as before only if a phrase started there too.
+    // Which ones do depends on all the starts, so a few rounds, each from the starts of the last;
+    // the best one is kept.
+    function sameStarts() {
+      const back = (b) => (song.lag[b] > 0 ? b - song.lag[b] : null);
+      let out = bestStarts(), top = null;
+      for (let round = 0; round < 6; round++) {
+        const whole = (list) => new Set(list.filter((s) => !s.short).map((s) => s.start / 4));
+        const was = whole(out), asked = new Map();
+        for (const b of was) if (back(b) != null) asked.set(back(b), (asked.get(back(b)) || 0) + 1);
+        const bonus = (b) => PARA_SAME * ((back(b) != null && was.has(back(b)) ? 1 : 0) + (asked.get(b) || 0));
+        const next = bestStarts(bonus), now = whole(next);
+        let guessed = 0, same = 0;
+        for (const b of now) { guessed += bonus(b); if (back(b) != null && now.has(back(b))) same++; }
+        const value = next.worth - guessed + PARA_SAME * same;
+        if (!top || value > top.value + 1e-9) top = { value, out: next };
+        out = next;
+      }
+      return top.out;
     }
     // quiet / normal / loud relative to this song: the quietest quarter and the loudest 30%
     // (fixed thresholds left almost every part of a song "normal")
@@ -716,6 +781,8 @@
     const groupFreq = (g) => (freq[g] != null ? freq[g] : 5) / 5;
     const freqOf = (m) => (para ? Math.sign(groupFreq(m.group)) : groupFreq(m.group)) * (isYellow(m) ? freq.yellow / 5 : 1);
     const pool0 = pool1.filter((m) => !off.has(m.id) && freqOf(m) > 0);
+    // a move with maxBpm is not danced faster than that (counts a minute, at stretch S)
+    const inTempo = (m, S = 1) => !m.maxBpm || Math.round(danceBpm / S) <= m.maxBpm;
     const cache = new Map();
     let pool = pool0;
     function info(id, mirror, S = 1, Z = 1) {
@@ -723,7 +790,7 @@
       if (!cache.has(key)) {
         const ex = D.expandPhrase({ steps: [sized({ move: id, mirror }, S, Z)] });
         const m = L.measure(ex, scale, danceBpm);
-        cache.set(key, { ex, ok: !m.head && !m.gap && !m.eye && m.vmax <= maxHandSpeed, ends: trimmedEnds(ex), hands: handsOf(ex) });
+        cache.set(key, { ex, turns: m.turns > L.MAX_TURNS, ok: !m.head && !m.gap && !m.eye && m.turns <= L.MAX_TURNS && m.vmax <= maxHandSpeed && inTempo(D.moveIndex[id], S), ends: trimmedEnds(ex), hands: handsOf(ex) });
       }
       return cache.get(key);
     }
@@ -737,6 +804,24 @@
       return out;
     }
     const beatsOf = (st) => st.rest || (st.move ? D.moveIndex[st.move].beats * (st.stretch || 1) : st.beats || 1);
+    // opts.para: what is danced on each count (null: nothing), a move with both hands the same as
+    // its mirror; and whether `add` after `past` is the same few beats over and over (PARA_DULL)
+    const countsOf = (steps) => steps.flatMap((st) => {
+      const id = st.move || st.pose || st.body, flip = st.mirror && !(st.move ? info(st.move, true, st.stretch || 1, st.size || 1).hands === 'sym' : st.pose && poseSym(st.pose));
+      return Array.from({ length: Math.round(beatsOf(st)) }, (_, i) => (st.rest ? null : `${id}${flip ? '~' : ''}:${i}`));
+    });
+    function dull(past, add) {
+      const all = past.concat(add);
+      return PARA_DULL.some(([beats, times]) => {
+        const per = Math.max(1, Math.round(beats / k)), n = per * times;
+        for (let z = Math.max(n, past.length + 1); z <= all.length; z++) {
+          let same = true;
+          for (let i = z - n; i < z && same; i++) same = all[i] != null && (i < z - n + per || all[i] === all[i - per]);
+          if (same) return true;
+        }
+        return false;
+      });
+    }
 
     // one / alt / sym / asym (see HAND_TARGET). Mirrored: every point of the right hand has
     // the left hand at the mirrored spot at about the same time (both-hands notes count as that).
@@ -783,6 +868,8 @@
     let paraPart = { all: 0, moves: {} };          // the same for the part being danced
     const poseKind = {};
     const poseAgain = (id) => (para && paraPart.moves[id] ? PARA_AGAIN : 1);
+    // how much this pose is seen in the videos, and right after the pose danced last
+    const paraPose = (id, last) => (para ? (PARA_POSE[id] || 1) * (last && last.pose && PARA_LINKS.has(`${last.pose} ${id}`) ? PARA_LINK : 1) : 1);
     function paraAdd(use, steps) {
       for (const st of steps) {
         if (!st.move && !st.pose) continue;
@@ -951,8 +1038,8 @@
     const poolSlow = mixed ? pool0.filter((m) => info(m.id, false, 2).ok || info(m.id, true, 2).ok) : pool;
 
     // ---- building one phrase -----------------------------------------------------
-    // The real top speed of the curves joining a step to the steps just before it, and the hands
-    // too close where one hand still finishes while the other sets off (`trail`:
+    // The real top speed of the curves joining a step to the steps just before it, too many quick
+    // turns in a row (DanceLayout.turnsOf), and the hands too close where one hand still finishes while the other sets off (`trail`:
     // the last few steps with no rest between; a hand idle in one step joins from the one before).
     const TRAIL = 3;
     const joinCache = new Map();
@@ -962,7 +1049,7 @@
       const key = JSON.stringify(steps);
       if (!joinCache.has(key)) {
         const m = L.measure(D.expandPhrase({ steps }), scale, danceBpm);
-        joinCache.set(key, m.vmax > maxHandSpeed + 0.05 || m.gap);
+        joinCache.set(key, m.vmax > maxHandSpeed + 0.05 || m.gap || m.turns > L.MAX_TURNS);
       }
       return joinCache.get(key);
     }
@@ -1188,6 +1275,7 @@
       const S = stretchOf(level), Z = sizeOf(level), ppool = S === 1 ? pool : poolSlow;
       if (!presized) prefix = prefix.map((st) => sized(st, S, Z));
       const steps = prefix.slice();
+      const dullNow = (add) => para && !!role.past && dull(role.past.concat(countsOf(steps)), countsOf(add));
       for (const st of prefix) tail = extend(tail, st);
       let pos = prefix.reduce((n, st) => n + beatsOf(st), 0);
       if (prefix.length) {
@@ -1216,7 +1304,10 @@
       if (!build && !link && !holds.length && opts.walls && wallsK > 0 && canStep && rng() < Math.min(0.9, (STEP_CHANCE[difficulty] || 0) * wallsK)) stepAt = Math.floor(rng() * 2) * LEN / 2;
       // the set on the last count (not after a step unit in the second half: the step is the accent)
       const kimeChance = Math.min(1, (role.kime != null ? role.kime : (KIME_CHANCE[Math.max(0, level)] || 0)) * kimeK);
-      const kime = !build && heldTo <= restAt - 2 * kimeLen && stepAt !== LEN / 2 && restAt - pos >= 3 * kimeLen && rng() < kimeChance;
+      // opts.para: the second half is the first again (see PARA_ECHO); no set then, it is a repeat
+      const echoAt = para && role.echo && !prefix.length && !build && !link && !holds.length && restAt === len ? LEN / 2 : -1, echoRoll = echoAt > 0 ? rng() : 1;
+      let echo = echoRoll < PARA_ECHO.same ? 'same' : echoRoll < PARA_ECHO.same + PARA_ECHO.mirror ? 'mirror' : null;
+      const kime = !build && !echo && heldTo <= restAt - 2 * kimeLen && stepAt !== LEN / 2 && restAt - pos >= 3 * kimeLen && rng() < kimeChance;
       const kimePrep = kime && restAt - pos >= 4 * kimeLen && rng() < (para ? 1 : KIME_PREP);   // para: no odd count left over as a rest
       const end = build ? restAt - kimeLen : kime ? restAt - kimeLen * (kimePrep ? 2 : 1) : restAt;
       // one-count poses into the set (see FRAG_CHANCE): the last three counts before it (two
@@ -1244,7 +1335,8 @@
           onBetween = null;
           if (pos === o.from && offbeat(o)) continue;
         }
-        const room = Math.min(onBetween ? onBetween.from : fragged ? end : fragAt, holds.length ? holds[0].from : end);
+        if (echo && pos >= echoAt) { const how = echo; echo = null; if (pos === echoAt && again(steps.slice(), how === 'mirror')) continue; }
+        const room = Math.min(onBetween ? onBetween.from : fragged ? end : fragAt, holds.length ? holds[0].from : end, echo ? echoAt : end);
         const limit = room - pos;                       // room for moves
         if (stepAt >= 0 && !stepped && pos >= stepAt && rem >= 4 * S) {
           stepped = true;
@@ -1293,7 +1385,7 @@
           const first = rng() < 0.5;
           for (const mirror of [first, !first]) {
             const it = info(m.id, mirror, S, Z);
-            if (!it.ok) continue;
+            if (!it.ok || dullNow([sized({ move: m.id, mirror }, S, Z)])) continue;
             const tr = check(prev, tail, sized({ move: m.id, mirror }, S, Z), it.ends, at0 + pos);
             const cand = { m, mirror, score: tr.score, ok: tr.ok, fast: tr.fast };
             if (tr.ok) {
@@ -1306,6 +1398,8 @@
         }
         if (good.length) best = wpick(rng, good, (g) => Math.exp(FLOW_SHARPNESS * g.flow) * (para ? share(g.m) : 1) * want(g.m) * inRhythm(g.m) * inOrder(g.m) * onAccent(g.m, g.join));
         if (best && best.ok) stats.flow += best.flow;
+        // opts.para never waits: a pose on this count instead, and on from there
+        if (para && (!best || (!best.ok && best.fast)) && fragment(1)) continue;
         // nothing fits before the poses: wait for them
         if (!best && limit < rem) { steps.push({ rest: limit }); pos += limit; tail = extend(tail, { rest: limit }); lastId = null; continue; }
         if (!best) { steps.push({ rest: rem }); pos = end; prev = null; tail = extend(tail, { rest: rem }); break; }
@@ -1318,12 +1412,30 @@
         // "then the same on the other side": a lopsided move is answered by its mirror as
         // set (answerP); of the others a 2-count move always, a 4-count move sometimes
         const lop = lopsided(info(best.m.id, best.mirror, S, Z).hands);
-        const again = room - pos >= best.m.beats * S && (lop ? wantAnswer : best.m.beats <= 2 || rng() < ANSWER_4);
+        const answer = room - pos >= best.m.beats * S && (lop ? wantAnswer : para ? rng() < PARA_TWICE : best.m.beats <= 2 || rng() < ANSWER_4);
         if (lop) stats.lopsided++;
-        if (again) {
+        if (answer) {
           const it = info(best.m.id, !best.mirror, S, Z);
-          if (it.ok && check(prev, tail, sized({ move: best.m.id, mirror: !best.mirror }, S, Z), it.ends, at0 + pos).ok) { place(best.m, !best.mirror); lastId = best.m.id; if (lop) stats.answered++; }
+          if (it.ok && check(prev, tail, sized({ move: best.m.id, mirror: !best.mirror }, S, Z), it.ends, at0 + pos).ok && !dullNow([sized({ move: best.m.id, mirror: !best.mirror }, S, Z)])) { place(best.m, !best.mirror); lastId = best.m.id; if (lop) stats.answered++; }
         }
+      }
+      // these steps once more from here (mirror: with the hands changed), or nothing (false) if
+      // one of them cannot follow the one before
+      function again(list, mirror) {
+        if (list.some((st, i) => st.body || (st.rest && !i))) return false;
+        let p = prev, tl = tail, at = at0 + pos;
+        const put = mirror ? flipCombo(list) : list.map((st) => Object.assign({}, st));
+        if (dullNow(put)) return false;
+        for (const st of put) {
+          if (st.rest) { tl = extend(tl, st); at += st.rest; continue; }
+          const e = trimmedEnds(D.expandPhrase({ steps: [st] }));
+          if ((st.move && !info(st.move, !!st.mirror, st.stretch || 1, st.size || 1).ok) || !check(p, tl, st, e, at).ok) return false;
+          p = mergeLast(p, lastOf(e, at)); if (st.pose) p = asHit(p);
+          tl = extend(tl, st); at += beatsOf(st);
+        }
+        for (const st of put) { steps.push(st); if (st.move) { handUse[level][info(st.move, !!st.mirror, st.stretch || 1, st.size || 1).hands] += beatsOf(st); used[st.move] = (used[st.move] || 0) + 1; } }
+        prev = p; tail = tl; pos = at - at0; lastId = null; stats.echo = (stats.echo || 0) + 1;
+        return true;
       }
       // the three poses around a sound between two counts (see OFFBEAT_CHANCE), from here: the
       // middle one lower than the hands before it for a low sound, far from them for a high one
@@ -1389,7 +1501,7 @@
             if (!check(prev, tail, st, e, at0 + pos).ok) continue;
             good.push({ st, e, y, flow: flow(prev, e, false) });
           }
-          const g = wpick(rng, good, (x) => Math.exp(FLOW_SHARPNESS * x.flow) * poseAgain(x.st.pose) * wantPose(x.st.pose, level));
+          const g = wpick(rng, good, (x) => Math.exp(FLOW_SHARPNESS * x.flow) * poseAgain(x.st.pose) * wantPose(x.st.pose, level) * paraPose(x.st.pose, steps[steps.length - 1]));
           if (!g) break;
           steps.push(g.st); tail = extend(tail, g.st);
           prev = asHit(mergeLast(prev, lastOf(g.e, at0 + pos)));
@@ -1407,7 +1519,7 @@
         const tryKime = (names, make, wait) => {
           for (let tries = 0; tries < 3 && names.length; tries++) {
             const own = para ? names.filter((x) => paraPart.moves[x]) : [];
-            const id = names.splice(wanted ? names.indexOf(wpick(rng, own.length ? own : names, (x) => wantPose(x, level))) : own.length ? names.indexOf(own[Math.floor(rng() * own.length)]) : Math.floor(rng() * names.length), 1)[0];
+            const id = names.splice(wanted || para ? names.indexOf(wpick(rng, own.length ? own : names, (x) => wantPose(x, level) * paraPose(x, steps[steps.length - 1]))) : Math.floor(rng() * names.length), 1)[0];
             const st = make(id);
             const e = trimmedEnds(D.expandPhrase({ steps: [st] }));
             const from = wait ? extend(tail, { rest: wait }) : tail;
@@ -1426,6 +1538,7 @@
           else tryKime(all.filter((id) => kimeOk(id)), plain, kimeLen);
         } else tryKime(all.filter((id) => kimeOk(id)), plain, 0);
       }
+      while (para && pos < restAt && fragment(1)) { /* a pose on each count left over */ }
       if (pos < len) {
         // back to the ready pose, unless the hands are already there (a same-spot repeat);
         // after a build-up, nothing (the gap before the loud part)
@@ -1467,7 +1580,7 @@
         if (st.pose && wantPose(st.pose, level) <= 0) return false;
         if (!st.move) return styled(st);
         const m = D.moveIndex[st.move];
-        return !off.has(m.id) && !EXCLUDE.has(m.id) && wantOf(m, level) > 0 && m.level <= cap && freqOf(m) > 0 && (oneK > 0 || info(m.id, false).hands !== 'one');
+        return !off.has(m.id) && !EXCLUDE.has(m.id) && inTempo(m, S) && wantOf(m, level) > 0 && m.level <= cap && freqOf(m) > 0 && (oneK > 0 || info(m.id, false).hands !== 'one');
       });
       const good = [];
       for (const c of D.combos) {
@@ -1476,7 +1589,7 @@
           const steps = mirror ? flipCombo(c.steps) : c.steps, key = `${c.id}${mirror ? '~' : ''}${S}/${Z}`;
           if (!comboFit.has(key)) {
             const m = L.measure(D.expandPhrase({ steps: steps.map((st) => sized(st, S, Z)) }), scale, danceBpm);
-            comboFit.set(key, !m.head && !m.gap && !m.eye && m.vmax <= maxHandSpeed);
+            comboFit.set(key, !m.head && !m.gap && !m.eye && m.turns <= L.MAX_TURNS && m.vmax <= maxHandSpeed);
           }
           if (!comboFit.get(key)) continue;
           let p = prev, tl = tail, at = at0, ok = true, first = null;
@@ -1616,11 +1729,44 @@
       const out = [];
       let n = 0;
       for (const st of steps) { if (n >= LEN / 2) break; out.push(st); n += beatsOf(st); }
-      return n === LEN / 2 && !out.some((st) => st.body || st.rest || st.accent) ? out : null;
+      return n === LEN / 2 && !out.some((st, i) => st.body || (st.rest && !(para && i)) || st.accent) ? out : null;
     }
     // where each phrase is in its four (see PAIR_CHANCE): counted from the start of the song or
     // where the level or the part of the song changes (a rest or a link starts over)
     let groupPos = 0, rhythm = null;          // rhythm: the main one of the part being danced
+    // opts.para: the shape of the four phrases being danced (PARA_FORMS), and for the one at slot i
+    // the phrase it takes up again: { src, whole }, or null for a new one
+    let form = null;
+    function formOf(i) {
+      const p = groupPos % 4, c = form && form[p], q = p && c ? form.slice(0, p).toUpperCase().lastIndexOf(c.toUpperCase()) : -1;
+      const src = q >= 0 ? phrases[phrases.length - (p - q)] : null, sl = slots[i];
+      if (!src || !(src.kind === 'move' || src.kind === 'copy') || src.level !== sl.level || src.beats !== sl.len / k || src.still || src.silenced) return null;
+      return { src, whole: c === c.toUpperCase() };
+    }
+    // opts.para: something else to open with, where the first step of a repeat cannot be reached:
+    // a move or one or two poses as long as it, that join the hands before and the next step
+    function paraOpen(first, next, prev, tail, at0, level) {
+      const S = first.stretch || 1, Z = first.size || 1, n = beatsOf(first), tries = [];
+      const poses = [1, 2].flatMap((l) => (l === 1 || level === 2 ? FRAG_POSES[l] : [])).filter((id) => D.poseIndex[id].level <= cap && wantPose(id, level) > 0 && kimeOk(id)).flatMap((id) => (poseSym(id) ? [{ pose: id }] : [{ pose: id }, { pose: id, mirror: true }]));
+      for (const m of S === 1 ? pool : poolSlow) if (m.beats * S === n && wantOf(m, level) > 0) for (const mirror of [false, true]) if (info(m.id, mirror, S, Z).ok) tries.push([sized({ move: m.id, mirror }, S, Z)]);
+      if (n <= 2 * S) for (const a of poses) { tries.push([Object.assign({ beats: n }, a)]); if (n === 2 * S) for (const b of poses) if (a.pose !== b.pose) tries.push([Object.assign({ beats: S }, a), Object.assign({ beats: S }, b)]); }
+      const good = [];
+      for (const list of tries) {
+        let p = prev, tl = tail, at = at0, f = 0, ok = true, last = null;
+        for (const st of list) {
+          const e = trimmedEnds(D.expandPhrase({ steps: [st] }));
+          if (!check(p, tl, st, e, at).ok) { ok = false; break; }
+          f += flow(p, e, false) / list.length;
+          p = mergeLast(p, lastOf(e, at)); if (st.pose) p = asHit(p);
+          tl = extend(tl, st); at += beatsOf(st);
+        }
+        if (!ok) continue;
+        if (next && !next.rest) { const tr = check(p, tl, next, trimmedEnds(D.expandPhrase({ steps: [next] })), at); if (tr.fast || tr.sameSpot) continue; }
+        good.push({ list, w: Math.exp(FLOW_SHARPNESS * f) * list.reduce((w, st) => { const id = st.move || st.pose, x = w * (paraPart.moves[id] ? PARA_AGAIN : 1) * (st.pose ? paraPose(id, last) : 2); last = st; return x; }, 1) ** (1 / list.length) });
+      }
+      const g = wpick(rng, good, (x) => x.w);
+      return g && g.list;
+    }
     const goesOn = (i) => i > 0 && !slots[i - 1].short && !slots[i].part && slots[i - 1].level === slots[i].level && slots[i].level >= 0;
     // the sounds of the part starting at slot i; the loud parts share a rhythm, so also their sounds
     function soundFrom(i) {
@@ -1637,6 +1783,9 @@
       groupPos = goesOn(i) ? groupPos + 1 : 0;
       if (!groupPos && !slot.short && slot.level >= 0) rhythm = pickRhythm(slot.level, rhythm, soundFrom(i));
       if (para && !groupPos && !(was && was.short)) paraPart = { all: 0, moves: {} };
+      if (para && groupPos % 4 === 0) { const f = PARA_FORMS[span >= 16 ? 16 : 8]; form = wpick(rng, Object.keys(f), (x) => f[x]); }
+      const taken = para && !slot.short && slot.level >= 0 && !repeatAt(slot.start) ? formOf(i) : null;   // not where the repeats are set by hand
+      const past = para ? phrases.slice(-3).flatMap((p) => countsOf(p.steps)) : null;
       const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level,
         accents: slot.level >= 0 ? standouts(song, slot.start * 2, (slot.start + slot.len) * 2) : [] };
       if (slot.level < 0) {
@@ -1655,14 +1804,20 @@
         // a chorus marked by hand starts; the hook belongs to the marked ones, if there are any
         const opens = !!slot.chorus && slot.level === 2 && (!was || was.chorus !== slot.chorus);
         const hooky = !slot.short && slot.level === 2 && (!anyChorus || !!slot.chorus);
-        if (src && !(opens && hook && !rep && !slot.short && sameStops(hook)) && src.kind !== 'rest' && src.beats === units && (rep || (sameStops(src) && sameWants(src.level, slot.level)))) {
+        if (src && !(opens && hook && !rep && !slot.short && sameStops(hook)) && src.kind !== 'rest' && src.beats === units && (rep || (sameStops(src) && sameWants(src.level, slot.level) && !(para && dull(past, countsOf(src.full || src.steps)))))) {
           // the same part of the song comes again: dance it the same way
           ph.kind = 'copy'; ph.copyOf = src.start; ph.steps = src.full || src.steps; ph.wall = src.wall;
         } else if (hook && sameStops(hook) && !slot.short && slot.level === 2 && (opens || !(before && before.level === 2)) && !(rep && rep.of == null)) {
           // a loud part starts: open with the chorus hook (the first loud phrase)
           ph.kind = 'copy'; ph.copyOf = hook.start; ph.steps = hook.full || hook.steps; ph.wall = hook.wall; ph.hook = true;
           stats.hooks++;
-        } else if (!slot.short && !still && opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
+        } else if (taken && taken.whole && !still && !dull(past, countsOf(taken.src.steps))) {
+          // "once more": the same again, or with the hands changed if they cannot get to its start
+          const steps = taken.src.steps, fits = (list) => { const st = list[0]; if (!prev || st.rest) return !st.rest; const tr = check(prev, tail, st, trimmedEnds(D.expandPhrase({ steps: [st] })), at0); return !(tr.fast || tr.sameSpot); };
+          ph.kind = 'copy'; ph.copyOf = taken.src.start; ph.again = true; ph.wall = taken.src.wall; stats.again = (stats.again || 0) + 1;
+          const other = fits(steps) ? null : flipCombo(steps);
+          if (other && !other.some((st) => st.body) && fits(other)) { ph.steps = other; ph.flipped = true; } else ph.steps = steps;
+        } else if (!para && !slot.short && !still && opts.walls && wallsK > 0 && difficulty !== 'Easy' && danced >= 2 && slot.level <= 1 && next && next.level === 2 && sinceWall >= Math.max(2, Math.round(4 / Math.max(1, wallsK))) && (wallsK >= 1 || rng() < wallsK)) {
           ph.kind = 'wall'; ph.wall = true;
           const fits = wallPhrases.filter((w) => w.every((st) => !st.pose || wantPose(st.pose, slot.level) > 0));
           ph.steps = fits[Math.floor(rng() * fits.length)].map((st) => sized(st, LEN / PHRASE));
@@ -1672,20 +1827,22 @@
           // once more: the second of two keeps the first half of the phrase before (same level,
           // not itself a pair) and closes it with a set more often; the first of two ends open
           const second = !slot.short && groupPos % 2 === 1;
-          const half = second && !still && before && !before.still && before.kind === 'move' && before.pairOf == null && before.level === slot.level && firstHalf(before.steps);
+          const half = !para && second && !still && before && !before.still && before.kind === 'move' && before.pairOf == null && before.level === slot.level && firstHalf(before.steps);
           if (half && rng() < pairChance[slot.level]) { prefix = half; presized = true; ph.pairOf = before.start; stats.pairs++; }
-          const role = {};
+          const part = taken && !still ? firstHalf(taken.src.steps) : null;
+          if (part && !dull(past, countsOf(part))) { prefix = part; presized = true; ph.pairOf = taken.src.start; stats.pairs++; }
+          const role = { echo: para, past };
           if (second) role.kime = KIME_CLOSE[slot.level];
           else if (next && next.level === slot.level) role.kime = KIME_OPEN * KIME_CHANCE[slot.level];
           // the build-up before a loud part; the chorus hook
-          if (slot.level < 2 && next && next.level === 2 && rng() < BUILD_CHANCE) role.build = true;
+          if (!para && slot.level < 2 && next && next.level === 2 && rng() < BUILD_CHANCE) role.build = true;
           if (!hook && slot.level === 2 && (!anyChorus || slot.chorus)) { role.hook = true; role.kime = 1; }
           // a link: moves only (or the build-up), no set at its end
           if (slot.short) { role.len = units; role.kime = 0; role.hook = false; }
           if (rhythm) { role.rhythm = rhythm; ph.rhythm = rhythm; }
           role.accents = ph.accents;
           role.still = still;
-          canStep = !(opens && !hook) && danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
+          canStep = !para && !(opens && !hook) && danced >= 2 && sinceWall >= (wallsK >= 1.5 ? 1 : 2);
           const combo = started && !slot.short && ph.pairOf == null && !role.build && !role.hook && !still ? pickCombo(slot.level, at0, prev, tail, rhythm, ph.accents) : null;
           if (combo) {
             prefix = combo.steps; ph.combo = combo.id; ph.comboName = combo.name;
@@ -1724,7 +1881,8 @@
               const later = { pose: first.pose, beats: beats - 1 };
               if (!check(prev, extend(tail, { rest: 1 }), later, ends(later), at0 + 1).fast) open = [{ rest: 1 }, later];
             }
-            ph.steps = open.concat(ph.steps.slice(1));
+            const own = para && paraOpen(first, ph.steps[1], prev, tail, at0, slot.level);
+            ph.steps = (own || open).concat(ph.steps.slice(1));
           }
         }
         prev = mergeLast(prev, lastOf(trimmedEnds(D.expandPhrase({ steps: ph.steps })), at0));
@@ -2094,7 +2252,7 @@
         let prv = p0, tl = t0, pos = at, why = null;
         for (const st of seq) {
           const it = info(st.move, st.mirror, S, Z);
-          if (!it.ok) { why = '手が速すぎる'; break; }
+          if (!it.ok) { why = it.turns ? '短い往復が続く' : '手が速すぎる'; break; }
           if (prv && !check(prv, tl, st, it.ends, pos).ok) { why = pos === at ? '前の動きとつながらない' : '左右のつなぎ'; break; }
           prv = mergeLast(prv, lastOf(it.ends, pos)); tl = extend(tl, st); pos += beatsOf(st);
         }
@@ -2131,5 +2289,5 @@
     return D.poseIndex[st.pose].name + (st.prep ? '・起点から' : '') + lean;
   }
 
-  return { compose, PREFER, preferTable, preferWeight, tagShare, GENRES, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };
+  return { compose, PREFER, preferTable, preferWeight, tagShare, GENRES, PARA_OFF, DIFFICULTIES, LEVEL_CAP, EXCLUDE, PHRASE, FAST_BPM, DEFAULTS, MIXED, MIXED_UNIT, AUTO_MIXED, FINALES };
 });
