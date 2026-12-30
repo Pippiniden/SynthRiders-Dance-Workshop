@@ -43,6 +43,7 @@
 | M1：譜面の物差し | `src/dance-measure.js`、`src/app.js`、`tools/measure-dance.js` | 変わらない |
 | 「パラパラらしさ」と「続けすぎ」の表示（[理論9](movement-theory.md)） | `src/para-measure.js`、`src/app.js` | 変わらない |
 | 「パラパラにする」のときの待つ手のノーツ（腰の横に、動かないレールと単発。レールの終わりにもノーツ） | `src/wait-notes.js`、`src/app.js`（`finish`・`editorProject`）、`src/front-view.js`・`src/mannequin.js`（点の輪）、`src/editor.js`（チェック） | 「パラパラにする」がオンのときだけ変わる |
+| 「パラパラにする」のときの動きの速さと続き方（両手の上げ下げを続けない、両手の線は続けて4拍まで、遅い線はさっと引いて止まる） | `src/composer.js`（`PARA_MOVE`・`PARA_QUICK`・`PARA_SLOW`・`findSnap`）、`src/para-measure.js`（`flowsOn`・`goesBack`）、`dictionary/dance-dictionary.js`（`snap`） | 「パラパラにする」がオンのときだけ変わる |
 | N1：マネキンのノリ | `src/mannequin.js`（`grooveAt`）、各画面の「ノリ」のチェック | 変わらない |
 | テンポを1・2・4・8拍のくり返しで選び、曲の最初の音と低音で半拍を決める。「半拍ずらす」ボタンと注意 | `src/audio-analysis.js`（`detectTempo`・`settleHalf`・`tempoMisfit`）、`src/app.js`、`src/editor.js` | 拍やテンポの答えが変わる曲では**変わる** |
 | F1：リズムの型をそろえるつまみ（初期値5） | `src/composer.js`（`GROOVE_PULL`・`pickRhythm`）、`index.html`、`src/app.js` | **変わる**（0にすると前の作り方） |
