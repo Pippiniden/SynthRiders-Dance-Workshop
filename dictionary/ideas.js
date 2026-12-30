@@ -23,12 +23,15 @@
  *   a T) and from how real dances go on (docs/movement-theory.md, theory 6: finer first, slower at
  *   the end, a line after a line).
  *
+ * Round 6 (2026-12-30): 3 moves after lesson videos, waiting for a decision (docs/dictionary.md:
+ *   what the lesson videos had that the dictionary has not).
+ *
  * moves: as in the dictionary, and
  *   from: the move it comes from; angle: what is different, in a few words
  *   answer: false for a move that already alternates the hands: it is repeated as it is, not
  *     mirrored (mirrored, a hand would hit the spot it just hit)
  * combos: { id, name, energy, level, desc, steps } with steps as in DanceDictionary.expandPhrase;
- *   fresh: waiting for a decision, listed first
+ *   fresh: waiting for a decision, listed first (moves too)
  * poses: as in the dictionary
  * review: [{ id, title, items: [{ id, name, desc, steps, answer, before }] }]; before: shown beside
  *   itself as it was before the arms were stretched (limits.stretch 0)
@@ -42,7 +45,21 @@
     { id: 'ears', name: '両手を頭の横', level: 1, R: [0.5, 0.65], L: 'mirror', prep: { R: [0.2, 0], L: 'mirror' },
       desc: '肘を曲げて、両手を頭の左右に構える。コンビネーションの中だけで使う。' },
   ];
-  const moves = [];
+  const rail = (points, interp = 'smooth') => ({ kind: 'rail', interp, points });
+  const notes = (points) => ({ kind: 'notes', points });
+  const moves = [
+    { id: 'idea_head_open', fresh: true, answer: false, group: 'trace', from: 'bow_switch', angle: '反対の手が胸の前 → 頭の横', name: '頭に手を添えて、反対を開く', beats: 4, level: 2, energy: 'mid',
+      desc: '右手を頭の横に添えて2回軽く弾ませ、その間に左手を胸の前から真横へ開く。2拍ごとに左右を入れ替える。',
+      R: [notes([[0, 0.42, 0.62], [1, 0.5, 0.78]]), rail([[2, 0.2, 0.05], [3, 0.95, 0.2]])],
+      L: [rail([[0, -0.2, 0.05], [1, -0.95, 0.2]]), notes([[2, -0.42, 0.62], [3, -0.5, 0.78]])] },
+    { id: 'idea_gull', fresh: true, answer: false, group: 'trace', from: 'diag_alt_112', angle: '1拍ずつ叩く → 止めずに流す', name: 'カモメ', beats: 4, level: 1, energy: 'low',
+      desc: '右手は斜め上、左手は斜め下から、体の外側を通って2拍で入れ替え、2拍で戻る。イントロや静かな所に合う。',
+      R: [rail([[0, 0.7, 0.75], [1, 0.95, 0.08], [2, 0.65, -0.6]]), rail([[2, 0.65, -0.6], [3, 0.95, 0.08], [4, 0.7, 0.75]])],
+      L: [rail([[0, -0.65, -0.6], [1, -0.95, 0.08], [2, -0.7, 0.75]]), rail([[2, -0.7, 0.75], [3, -0.95, 0.08], [4, -0.65, -0.6]])] },
+    { id: 'idea_one_flap', fresh: true, group: 'trace', from: 'jd_elbow_flap', angle: '両手で横へ → 片手で、最後は斜め上へ', name: '片手で2回羽ばたいて伸ばす', beats: 4, level: 2, energy: 'mid',
+      desc: '右手を肩の前から外の下へ、1拍ずつ2回羽ばたかせる。4拍目に斜め上へ伸ばす。左手は休み。',
+      R: [rail([[0, 0.42, 0.4], [0.5, 0.8, 0.02], [1, 0.42, 0.4], [1.5, 0.8, 0.02], [2, 0.42, 0.4]]), notes([[3, 0.85, 0.8]])] },
+  ];
   // round 3 and 4: in the dictionary already. was: the id it was decided under on the page
   const ROUND4 = { k_diag_bow: 'idea_c_stretch', slash_pair: 'idea_c_slash_pair', prayer_claw: 'idea_c_prayer_claw', scoop_punch: 'idea_c_scoop_punch' };
   const ROUND3 = ['ppph_twice', 'circles_turn', 'punch_rush', 'arc_drop', 'cross_burst', 'round_rise', 'lift_drop'];

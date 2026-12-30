@@ -42,7 +42,8 @@
 | O1：半拍ごとの低音・高音の強さ | `src/audio-analysis.js`（`soundAccents`） | 単独では変わらない（O2 が選び方に使う） |
 | M1：譜面の物差し | `src/dance-measure.js`、`src/app.js`、`tools/measure-dance.js` | 変わらない |
 | 「パラパラらしさ」と「続けすぎ」の表示（[理論9](movement-theory.md)） | `src/para-measure.js`、`src/app.js` | 変わらない |
-| 「パラパラにする」のときの待つ手のノーツ（動かないレールと単発） | `src/wait-notes.js`、`src/app.js`（`finish`・`editorProject`）、`src/front-view.js`・`src/mannequin.js`（点の輪）、`src/editor.js`（チェック） | 「パラパラにする」がオンのときだけ変わる |
+| 「パラパラにする」のときの待つ手のノーツ（腰の横に、動かないレールと単発。レールの終わりにもノーツ） | `src/wait-notes.js`、`src/app.js`（`finish`・`editorProject`）、`src/front-view.js`・`src/mannequin.js`（点の輪）、`src/editor.js`（チェック） | 「パラパラにする」がオンのときだけ変わる |
+| 「パラパラにする」のときの動きの速さと続き方（両手の上げ下げを続けない、両手の線は続けて4拍まで、遅い線はさっと引いて止まる） | `src/composer.js`（`PARA_MOVE`・`PARA_QUICK`・`PARA_SLOW`・`findSnap`）、`src/para-measure.js`（`flowsOn`・`goesBack`）、`dictionary/dance-dictionary.js`（`snap`） | 「パラパラにする」がオンのときだけ変わる |
 | N1：マネキンのノリ | `src/mannequin.js`（`grooveAt`）、各画面の「ノリ」のチェック | 変わらない |
 | テンポを1・2・4・8拍のくり返しで選び、曲の最初の音と低音で半拍を決める。「半拍ずらす」ボタンと注意 | `src/audio-analysis.js`（`detectTempo`・`settleHalf`・`tempoMisfit`）、`src/app.js`、`src/editor.js` | 拍やテンポの答えが変わる曲では**変わる** |
 | F1：リズムの型をそろえるつまみ（初期値5） | `src/composer.js`（`GROOVE_PULL`・`pickRhythm`）、`index.html`、`src/app.js` | **変わる**（0にすると前の作り方） |
@@ -99,7 +100,8 @@
 
 **決めてもらうこと**
 
-- 「フリの候補」の一番上にあるコンビ6個とポーズ1個を採用するか（[中身](dictionary.md)）。
+- 待つ手を腰の横に下ろす形と、さっと動いて止まる動き方でよいか。`out/wait-test/` の B と C を Quest で比べる（[理論9](movement-theory.md)）。
+- 「フリの候補」の一番上にある動き3個・コンビ6個・ポーズ1個を採用するか（[中身](dictionary.md)）。
 - 「パラパラ度」の初期値。どちらもパラパラらしくはなるが、作り直す前の「パラパラの割合を優先」との違いは分からないとの感想（1人）。今は0（[数字](dance-system.md)）。
 - 「ビート合わせ度」の初期値。Quest ではまだ比べていない。今は0（[数字](dance-system.md)）。
 - 「パラパラにする」の初期値。今はオフ（[数字](movement-theory.md)の理論8・9）。中身を作り直したあとは、まだ Quest で比べていない。
@@ -130,7 +132,7 @@
 
 | コマンド | 見ること | 今の結果 |
 |---|---|---|
-| `node tools/check-ideas.js` | 候補と採用した動きが、辞書の決まりを守っているか | 104行すべて ok |
+| `node tools/check-ideas.js` | 候補と採用した動きが、辞書の決まりを守っているか | 107行すべて ok |
 | `node tools/measure-dance.js` | 仮の曲で作った120譜面の特徴。難易度を付けると1つだけ測れる（例：`node tools/measure-dance.js Normal`） | [dance-system.md](dance-system.md) の5章の「腕を伸ばし切るようにしたとき」の表と同じ |
 | `node tools/test-quest-send.js` | 「Quest に送る」の通信 | all ok |
 | `node tools/test-merge.js` | 曲なしの譜面と、曲との照合 | all ok |

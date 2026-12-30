@@ -115,7 +115,14 @@
   const PARA_NEXT_PULL = 2, PARA_NEXT_START = 3;
   // Both hands put together and turned are rare on the pages (0.6% of the beats, in 5 of 41 songs),
   // here they were the turn that came most (2-3%). Used twice, for the draw and for the choice.
-  const PARA_MOVE = { gassho_circle: 0.25 };
+  // So are both hands going up or down in a wide arc (0.5% of the beats, here 8-10%) and both hands
+  // swaying (0.4-1.5%, here 6-7%). The slow fan of the elbows must not take the place of these.
+  const PARA_MOVE = { gassho_circle: 0.25, scoop: 0.1, pull_down: 0.1, sway_both: 0.1, diag_sway: 0.1, growing_pendulum: 0.1, pendulum: 0.1, elbow_fan: 0.4 };
+  // A line is drawn quickly and the hands stay where it ends: in the videos an arm takes 0.1-0.6 s to
+  // get there and then waits for its next count. So these lines take one count in place of two, and
+  // where a count is two beats long (Easy, the calm parts of Normal) every line of two counts and more
+  // takes half of them, if it is slower than PARA_SLOW (m/s, its mean) without that.
+  const PARA_QUICK = new Set(['scoop', 'pull_down', 'flow_side']), PARA_SLOW = 2.5;
   // Turning is mostly a way to somewhere: a count for the hands to get there (a rail needs it), then one
   // of these shapes, this often after a turn (more come by themselves: 21-27% in all, 22% on the pages)
   const PARA_SETTLE = 0.2, PARA_SHAPES = ['broken_t', 'elbow_up', 'over_front', 'daggers', 'bow'];
@@ -817,7 +824,45 @@
       if (st.rest) return S === 1 ? st : { rest: st.rest * S };
       const out = S === 1 ? Object.assign({}, st) : st.move ? Object.assign({}, st, { stretch: S }) : Object.assign({}, st, { beats: (st.beats || 1) * S });
       if (Z !== 1) out.size = Z;
+      const quick = para && st.move ? snapOf(st.move, S, Z) : 1;
+      if (quick !== 1) out.snap = quick;
       return out;
+    }
+    // opts.para: the share of its time in which a move draws its lines (see PARA_QUICK; 1: all of it).
+    // They end on a count, no sooner than after half of their time, and turn back on a beat. A line that
+    // ends between two counts ends on the one before.
+    const snaps = new Map();
+    function snapOf(id, S, Z) {
+      const key = `${id}/${S}/${Z}`;
+      if (!snaps.has(key)) snaps.set(key, findSnap(id, S, Z));
+      return snaps.get(key);
+    }
+    function findSnap(id, S, Z) {
+      const step = { move: id, stretch: S, size: Z }, ex = D.expandPhrase({ steps: [step] }), rails = [];
+      for (const h of ['R', 'L']) {
+        const own = L.handTracks(ex, h).filter((t) => t.kind === 'rail').map((t) => ({ track: t, from: t.points[0][0], to: t.points[t.points.length - 1][0] }));
+        if (own.some((a) => own.some((b) => a !== b && Math.abs(a.to - b.from) < 1e-3))) return 1;   // one line with corners
+        rails.push(...own);
+      }
+      if (!rails.length) return 1;
+      const long = rails.reduce((a, b) => (b.to - b.from > a.to - a.from ? b : a)), units = long.to - long.from, counts = units / S;
+      let way = 0, was = null;
+      for (let i = 0; i <= 24; i++) { const g = L.handAt([long.track], long.from + units * i / 24, scale); if (was) way += Math.hypot(g[0] - was[0], g[1] - was[1]); was = g; }
+      const slow = (S * k > 1 || PARA_QUICK.has(id)) && way * L.GRID_M / (units * secPerCount) < PARA_SLOW;
+      const whole = (v) => Math.abs(v - Math.round(v)) < 1e-2;
+      if (!slow && rails.every((r) => whole(r.to / S))) return 1;
+      const turns = (r) => r.track.points.filter((p, i, all) => {
+        if (!i || i === all.length - 1) return false;
+        const [a, b] = [[p, all[i - 1]], [all[i + 1], p]].map(([q, o]) => [(q[1] - o[1]) * scale.x, (q[2] - o[2]) * scale.y]);
+        return a[0] * b[0] + a[1] * b[1] < -0.2 * Math.hypot(...a) * Math.hypot(...b);
+      }).map((p) => p[0]);
+      for (let n = Math.max(1, slow ? Math.ceil(counts / 2 - 1e-6) : Math.floor(counts)); n < counts - 1e-6; n++) {
+        const snap = n / counts, at = (r, t) => r.from + (t - r.from) * snap;
+        if (!rails.every((r) => whole(at(r, r.to) / S) && turns(r).every((t) => whole(at(r, t) * Math.max(1, k))))) continue;
+        const m = L.measure(D.expandPhrase({ steps: [Object.assign({ snap }, step)] }), scale, danceBpm);
+        if (!m.head && !m.gap && !m.eye && m.turns <= L.MAX_TURNS && m.vmax <= maxHandSpeed) return snap;
+      }
+      return 1;
     }
     const beatsOf = (st) => st.rest || (st.move ? D.moveIndex[st.move].beats * (st.stretch || 1) : st.beats || 1);
     // opts.para: what is danced on each count (null: nothing), a move with both hands the same as
@@ -845,8 +890,8 @@
     const pastOf = (steps) => ({ steps, counts: countsOf(steps), units: unitsOf(steps) });
     // ... and what a part danced again must keep at its first step at least: the row and the 8 beats
     const tooLong = (past, add) => PM.overrun(past.units, unitsOf(add), PM.USUAL_TURN);
-    const joinsLong = (past, add) => tooLong(past, add) || PM.turnsTooMuch(past.units, unitsOf(add), PM.TURN_WINDOWS.slice(0, 1));
-    const stale = (past, add) => dull(past.counts, countsOf(add)) || tooLong(past, add) || PM.crowded(past.units, unitsOf(add));
+    const joinsLong = (past, add) => tooLong(past, add) || PM.flowsOn(past.units, unitsOf(add)) || PM.turnsTooMuch(past.units, unitsOf(add), PM.TURN_WINDOWS.slice(0, 1));
+    const stale = (past, add) => dull(past.counts, countsOf(add)) || tooLong(past, add) || PM.flowsOn(past.units, unitsOf(add)) || PM.crowded(past.units, unitsOf(add));
     // the last thing danced, unless the hands have been at rest for longer than on the way
     function lastOn(steps) {
       let wait = 0;

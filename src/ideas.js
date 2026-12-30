@@ -19,9 +19,10 @@
   const items = [
     // the ones waiting for a decision come first
     ...I.combos.filter((c) => c.fresh).map((c) => ({ id: c.id, kind: 'combo', fresh: true, data: c, steps: c.steps, from: null })),
+    ...I.moves.filter((m) => m.fresh).map((m) => ({ id: m.id, kind: 'move', fresh: true, data: m, steps: [{ move: m.id }], from: D.moveIndex[m.from] })),
     ...I.poses.map((p) => ({ id: `idea_${p.id}`, kind: 'newpose', data: p, steps: [{ pose: p.id, prep: true, beats: 2 }], from: null })),
     ...I.review.flatMap((g) => g.items.map((x) => ({ id: x.id, kind: g.id, data: x, steps: x.steps, from: null }))),
-    ...I.moves.map((m) => ({ id: m.id, kind: 'move', data: m, steps: [{ move: m.id }], from: D.moveIndex[m.from] })),
+    ...I.moves.filter((m) => !m.fresh).map((m) => ({ id: m.id, kind: 'move', data: m, steps: [{ move: m.id }], from: D.moveIndex[m.from] })),
     ...I.combos.filter((c) => !c.fresh).map((c) => ({ id: c.id, kind: 'combo', data: c, steps: c.steps, from: null })),
   ];
   let decided = {};
@@ -132,7 +133,7 @@
   const visible = () => { const f = $('filter').value; return items.filter((it) => !f || (of(it).v || 'none') === f); };
   function renderList() {
     const box = $('list'), focused = box.contains(document.activeElement); box.textContent = '';
-    for (const [kind, title, fresh] of [['combo', '新しいコンビの候補', true], ['newpose', '新しいポーズの候補'], ...I.review.map((g) => [g.id, g.title]), ['move', '角度を変えた動き'], ['combo', '採用済みのコンビネーション']]) {
+    for (const [kind, title, fresh] of [['move', '新しい動きの候補', true], ['combo', '新しいコンビの候補', true], ['newpose', '新しいポーズの候補'], ...I.review.map((g) => [g.id, g.title]), ['move', '角度を変えた動き'], ['combo', '採用済みのコンビネーション']]) {
       const own = visible().filter((it) => it.kind === kind && !it.fresh === !fresh);
       if (!own.length) continue;
       const h = document.createElement('h3'); h.textContent = `${title} ${own.length}`; box.append(h);
