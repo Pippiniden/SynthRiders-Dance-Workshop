@@ -1039,7 +1039,7 @@
   const MIRROR_WALL = { right: 'left', left: 'right', angle_right: 'angle_left', angle_left: 'angle_right' };
 
   // steps: { move } | { pose, beats, prep } | { body } (a wall with hits) | { rest: beats }
-  // (any but a rest may also have mirror, stretch and size)
+  // (any but a rest may also have mirror, stretch and size; a move also snap)
   // lean: 'left' | 'right' on a pose or move (after its mirror): the body leans that way, with a
   // wall from the other side when the hands are farthest out that way, and the step's notes
   // reach that much farther (its tracks get lean: +1 right / -1 left, see DanceLayout.toObjects)
@@ -1066,6 +1066,11 @@
         const k = step.stretch;
         const st = (t) => ({ ...t, points: t.points.map((p) => [p[0] * k, p[1], p[2]]) });
         res = { ...res, R: res.R.map(st), L: res.L.map(st), B: res.B.map(st), beats: res.beats * k };
+      }
+      // snap: every rail is drawn in this share of its time, and the hands stay where it ends
+      if (step.snap && step.snap !== 1) {
+        const sn = (t) => (t.kind !== 'rail' ? t : { ...t, points: t.points.map((p) => [t.points[0][0] + (p[0] - t.points[0][0]) * step.snap, p[1], p[2]]) });
+        res = { ...res, R: res.R.map(sn), L: res.L.map(sn), B: res.B.map(sn) };
       }
       // size: smaller around the body center (a calmer part of the song danced smaller)
       if (step.size && step.size !== 1) {

@@ -98,15 +98,26 @@
     const m = D.moveIndex[id] || D.moveIndex[base(id)];
     return (KIND_OF[base(id)] = [byWords(m.name) || byWords(m.desc || '') || { circle: 'turn', trace: 'open' }[m.group] || 'reach']);
   }
-  // A step as units { id, kind, beats, hands, mirror }, k: beats of the song per count. A rest or a
-  // step of the body: id null. A move that does it on one side and then on the other is two units.
+  // the share of a move in which both hands are drawing a line (0: a hit, or one hand)
+  const drawn = {};
+  function drawnOf(id) {
+    if (drawn[id] == null) {
+      const ex = D.expandPhrase({ steps: [{ move: id }] }), of = (h) => ex[h].concat(ex.B).reduce((n, t) => n + (t.kind === 'rail' ? t.points[t.points.length - 1][0] - t.points[0][0] : 0), 0);
+      drawn[id] = Math.min(of('R'), of('L')) / ex.beats;
+    }
+    return drawn[id];
+  }
+  // A step as units { id, kind, beats, hands, mirror, flow }, k: beats of the song per count; flow:
+  // both hands draw a line all through it. A rest or a step of the body: id null. A move that does it
+  // on one side and then on the other is two units.
   function unitsOf(st, k = 1) {
     if (st.rest || st.body) return [{ id: null, beats: (st.rest || st.beats || 1) * k }];
     if (st.pose) return [{ id: `p:${st.pose}`, kind: st.pose === 'high_v' || st.pose === 'touchdown' ? 'raise' : st.pose === 'clap' ? 'clap' : 'set', beats: (st.beats || 1) * k, hands: 'both', mirror: !!st.mirror && !handsOf(st.pose, true).sym }];
     const m = D.moveIndex[st.move], { hands, sym } = handsOf(st.move), beats = m.beats * (st.stretch || 1) * k, kinds = kindsOf(st.move), mirror = !!st.mirror && !sym;
+    const flow = hands === 'both' && drawnOf(st.move) * (st.snap || 1) >= FLOWING;
     if (kinds.length > 1) return kinds.map((kind, i) => ({ id: `${base(st.move)}/${i}`, kind, beats: beats / kinds.length, hands, mirror }));
     if (hands === 'alt' && m.beats >= 4) return [mirror, !mirror].map((x) => ({ id: base(st.move), kind: kinds[0], beats: beats / 2, hands: 'one', mirror: x }));
-    return [{ id: base(st.move), kind: kinds[0], beats, hands: hands === 'alt' ? 'one' : hands, mirror }];
+    return [{ id: base(st.move), kind: kinds[0], beats, hands: hands === 'alt' ? 'one' : hands, mirror, flow }];
   }
 
   // ---- what comes after what -------------------------------------------------------------
@@ -163,6 +174,32 @@
   function overrun(past, add, mostTurn) {
     const from = past.reduce((s, u) => s + u.beats, 0);
     return rowsIn(past.concat(add)).some((r) => r.to > from + 1e-6 && (r.over > 1e-6 || (r.both && r.beats > (mostTurn || LONGEST_TURN) + 1e-6)));
+  }
+
+  // Both hands drawing lines without a stop, whatever the moves: 109 of 113 rows on the pages are over
+  // after LONGEST_FLOW beats. Without this a scoop up and the same way down again went on by turns for
+  // 10 beats in nearly every song, and lines of all kinds for up to 58.
+  const FLOWING = 0.7, LONGEST_FLOW = 4;
+  function flowsOn(past, add) {
+    const all = past.concat(add);
+    let run = 0;
+    for (let i = 0; i < all.length; i++) {
+      run = all[i].flow ? run + all[i].beats : 0;
+      if (i >= past.length && (run > LONGEST_FLOW + 1e-6 || (i && all[i].flow && all[i - 1].flow && goesBack(all[i - 1].id, all[i].id)))) return true;
+    }
+    return false;
+  }
+  // is a line of `b` the one of `a` the other way round? (up and down the same arc: twice in a row in 3
+  // places on the pages; swaying goes back on itself, so it comes once)
+  const goesCache = {};
+  function goesBack(a, b) {
+    const key = a + '/' + b;
+    if (goesCache[key] == null) {
+      const line = (id) => { const m = D.moveIndex[id], t = m && m.group === 'trace' ? D.expandPhrase({ steps: [{ move: id }] }).R.filter((x) => x.kind === 'rail') : []; return t.length === 1 ? t[0] : null; };
+      const at = (t, u) => { const from = t.points[0][0]; return D.railAt(t, from + (t.points[t.points.length - 1][0] - from) * u); }, p = line(a), q = line(b);
+      goesCache[key] = !!p && !!q && [0, 0.25, 0.5, 0.75, 1].every((u) => { const [x, y] = at(p, u), [z, w] = at(q, 1 - u); return Math.hypot(x - z, y - w) < 0.25; });
+    }
+    return goesCache[key];
   }
 
   // Would `add` bring too much of the same back too soon? Both hands turning: 8 of 10 songs never have
@@ -292,5 +329,5 @@
     return starts.length ? starts[starts.length - 1] : 0;
   }
 
-  return { NAMES_OF, PAGES_TOTAL, score, partsOf, beatAt, KINDS, NAMES, NEXT, NEXT_LENGTH, LENGTHS, LONGEST, LONGEST_TURN, PAGES, byWords, kindsOf, handsOf, unitsOf, follow, chance, overrun, USUAL_TURN, crowded, turning, turnsTooMuch, TURN_WINDOWS, pairsIn, rowsIn, PAUSE, habits, values, lengthOf };
+  return { NAMES_OF, PAGES_TOTAL, score, partsOf, beatAt, KINDS, NAMES, NEXT, NEXT_LENGTH, LENGTHS, LONGEST, LONGEST_TURN, PAGES, byWords, kindsOf, handsOf, unitsOf, follow, chance, overrun, USUAL_TURN, flowsOn, LONGEST_FLOW, crowded, turning, turnsTooMuch, TURN_WINDOWS, pairsIn, rowsIn, PAUSE, habits, values, lengthOf };
 });

@@ -818,7 +818,7 @@
     r.notes = r.base.slice();
     if (dance.pulled) r.notes.push(`届く距離を超えるノーツ ${dance.pulled}個を内側へ移動`);
     // the para para button: notes for the hand that waits while the other one dances
-    r.waits = r.comp.stats.para ? WN.fill(dance, { limits: r.scale.limits, scale: r.scale, secOfTick: state.grid.map.secOfTick, maxSpeed: settings().maxMoveSpeed }) : null;
+    r.waits = r.comp.stats.para ? WN.fill(dance, { limits: r.scale.limits, scale: r.scale, secOfTick: state.grid.map.secOfTick, maxSpeed: settings().maxMoveSpeed, phaseTick: r.phaseTick }) : null;
     if (r.waits) r.objects = r.waits.objects;
     r.problems = L.checkWalls(r.objects);
     r.dance = M.measure({ objects: dance, phrases: r.comp.phrases, danceStep: r.comp.danceStep, phaseTick: r.phaseTick, song: r.song });
