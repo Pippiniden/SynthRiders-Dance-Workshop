@@ -520,6 +520,8 @@
    *     part: true = a whole part of the song: with heads 'auto' phrases start at from and to
    *     (bar lines). chorus: true (level 2) = a chorus: the chorus hook is made in the first of
    *     them and opens each of them),
+   *   levelMap ([quiet, normal, loud]): the level danced wherever the song was found quiet, normal
+   *     or loud, in place of it (levels set by hand win),
    *   repeats ([{ from, to, of }]: phrases starting inside from..to dance the phrase starting
    *     (from - of) beats earlier, the same way; of = null: never a repeat, not even the
    *     chorus hook. Set by hand, they win over the repeats found in the song (song.lag)),
@@ -659,6 +661,7 @@
     };
     const edges = song.edges || null;
     const levelSet = (opts.levels || []).filter((e) => e && e.to > e.from && [-1, 0, 1, 2].includes(e.level));
+    const levelMap = opts.levelMap || [];
     const marked = levelSet.filter((e) => e.part), marks = new Set(marked.flatMap((e) => [e.from, e.to]));
     const markAt = (beat) => marked.find((e) => e.from <= beat && beat < e.to);
     const edgeAt = (beat) => (marks.has(beat) ? MARK_EDGE : (edges && edges[beat / 4]) || 0);
@@ -784,11 +787,13 @@
         for (const sl of slots) if (sl.level === 0 && sl.db != null && sl.db > loudRefDb - quietDb) { sl.level = 1; quietLifted++; }
       }
     }
-    // levels set by hand: they win over everything above (the last one set first)
+    // every level found above turned into another one (opts.levelMap), then the levels set by hand
+    // for a part: they win over everything above (the last one set first)
     let levelEdits = 0;
     for (const sl of slots) {
       const mid = sl.start + sl.len / 2, e = levelSet.slice().reverse().find((x) => x.from <= mid && mid < x.to);
-      if (e) { sl.auto = sl.level; sl.level = e.level; levelEdits++; }
+      const level = e ? e.level : sl.level >= 0 && [0, 1, 2].includes(levelMap[sl.level]) ? levelMap[sl.level] : sl.level;
+      if (e || level !== sl.level) { sl.auto = sl.level; sl.level = level; levelEdits++; }
       // the chorus marked by hand it is in (a phrase set louder or quieter by itself stays part of it)
       sl.chorus = levelSet.find((x) => x.chorus && x.from <= mid && mid < x.to) || null;
     }
@@ -1842,7 +1847,7 @@
     function formOf(i) {
       const p = groupPos % 4, c = form && form[p], q = p && c ? form.slice(0, p).toUpperCase().lastIndexOf(c.toUpperCase()) : -1;
       const src = q >= 0 ? phrases[phrases.length - (p - q)] : null, sl = slots[i];
-      if (!src || !(src.kind === 'move' || src.kind === 'copy') || src.level !== sl.level || src.beats !== sl.len / k || src.still || src.silenced) return null;
+      if (!src || !(src.kind === 'move' || src.kind === 'copy') || src.level !== sl.level || (sl.auto != null && src.danced !== sl.level) || src.beats !== sl.len / k || src.still || src.silenced) return null;
       return { src, whole: c === c.toUpperCase() };
     }
     // opts.para: something else to open with, where the first step of a repeat cannot be reached:
@@ -1889,7 +1894,9 @@
       if (para && groupPos % 4 === 0) { const f = PARA_FORMS[span >= 16 ? 16 : 8]; form = wpick(rng, Object.keys(f), (x) => f[x]); }
       const taken = para && !slot.short && slot.level >= 0 && !repeatAt(slot.start) ? formOf(i) : null;   // not where the repeats are set by hand
       const past = para ? pastOf(phrases.slice(-4).flatMap((p) => p.steps)) : null;
-      const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level,
+      // danced: the level its steps were made for (those of a repeat may be of another level);
+      // tune: the start of the first phrase with this music
+      const ph = { start: slot.start, beats: units, short: slot.short, level: slot.level, danced: slot.level, tune: slot.start, kind: 'move', steps: null, copyOf: null, autoLevel: slot.auto != null ? slot.auto : slot.level,
         accents: slot.level >= 0 ? standouts(song, slot.start * 2, (slot.start + slot.len) * 2) : [] };
       if (slot.level < 0) {
         ph.kind = 'rest'; ph.steps = [{ rest: units }]; prev = null; tail = [];
@@ -1899,8 +1906,15 @@
         const bar = slot.start / 4;
         const lag = song.lag && bar < song.lag.length ? song.lag[bar] : 0;
         const rep = repeatAt(slot.start);
-        const src = rep ? (rep.of == null ? null : byStart.get(slot.start - (rep.from - rep.of)) || null)
+        let src = rep ? (rep.of == null ? null : byStart.get(slot.start - (rep.from - rep.of)) || null)
           : lag > 0 ? byStart.get(slot.start - 4 * lag) : null;
+        if (src && !rep) ph.tune = src.tune;
+        // A level set by hand is danced at that level, also where the music comes again: not with the
+        // steps of a louder or quieter part, but with those of the last time this music was danced
+        // at this level, or with new ones.
+        if (src && !rep && slot.auto != null && src.danced !== slot.level) {
+          src = phrases.slice().reverse().find((q) => q.tune === ph.tune && q.danced === slot.level && q.beats === units) || null;
+        }
         if (rep) ph.repeatSet = rep.of == null ? 'none' : 'copy';
         const next = slots[i + 1];
         const before = phrases[phrases.length - 1];
@@ -1959,6 +1973,7 @@
         }
         // the first marked chorus dances an earlier part again: that is its hook then
         if (!hook && opens && hooky && ph.kind === 'copy' && !ph.wall && !still) hook = ph;
+        if (ph.kind === 'copy') ph.danced = byStart.get(ph.copyOf).danced;
         // silence inside the phrase: those steps become rests (a copy keeps the full steps of
         // its source for the next copy)
         const sc = silenceCut(ph.steps, at0);
@@ -1968,7 +1983,7 @@
         }
       }
       if (slot.level >= 0 && ph.steps.every((st) => st.rest)) {
-        ph.kind = 'rest'; ph.steps = [{ rest: units }]; prev = null; tail = [];
+        ph.kind = 'rest'; ph.danced = -1; ph.steps = [{ rest: units }]; prev = null; tail = [];
       } else if (slot.level >= 0) {
         // the opening step of a wall or repeated phrase was not chosen for where the hands are:
         // if it is a repeat of the same spot or too fast to reach, wait instead
