@@ -23,10 +23,12 @@
     tab: null,
     edits: {},             // difficulty -> parts swapped by hand: [{ start, si, steps, all }]
     open: null,            // the step whose swap list is shown: { pi, si }
-    sections: { levels: [], repeats: [] },   // song parts set by hand (beats), see Composer opts.levels / repeats
+    sections: { levels: [], repeats: [] },   // song parts set by hand (beats), see Composer opts.levels / repeats;
+                           // map: [quiet, normal, loud] -> the level danced there (opts.levelMap), if it was changed
                            // levels with part: true are the marked parts (setMark), also { same: true }: danced like the first chorus
     pick: null,            // the part being marked: { from, to } (beats, null = not chosen yet)
     openSec: null,         // the phrase (start beat) whose section editor is shown
+    like: null,            // the marked part whose like places are shown: { from, to, off: the ones not wanted, on: the unsure ones wanted }
   };
 
   // ---- settings ------------------------------------------------------------------
@@ -496,6 +498,7 @@
     if (a.set.genre !== b.set.genre) return '曲のジャンル';
     if (a.seed !== b.seed) return 'パターン';
     if (ne(a.edits, b.edits)) return '動きの入れ替え';
+    if (ne(a.sections.map, b.sections.map)) return '判定の一括変更';
     if (ne(a.sections, b.sections)) return ne(a.sections.levels.filter((e) => e.part), b.sections.levels.filter((e) => e.part)) ? '範囲の指定' : '区間の指定';
     const t = [['bpm', 'BPM'], ['nudge', '拍の微調整'], ['db', '1拍目の位置'], ['track', 'テンポの変化に合わせる'], ['phase', '半拍ずらす'], ['half', '半拍ずらす'], ['decided', '半拍ずらす']].filter(([k, n], i, all) => a.tempo[k] !== b.tempo[k] && !all.slice(0, i).some(([q, m]) => m === n && a.tempo[q] !== b.tempo[q])).map(([, n]) => n);
     for (const id of ['heads', 'silence']) if (a[id] !== b[id]) t.push(nameOf($('#' + id)));
@@ -528,7 +531,7 @@
     const h = copy(e.at);
     state.seed = h.seed; bank.clear(); for (const [n, ed] of h.edits) bank.set(n, Object.fromEntries(ed)); state.edits = bank.get(h.seed) || {};
     $('#seedOut').textContent = h.seed; $('#btnSeedBack').disabled = h.seed <= 1;
-    state.sections = h.sections; state.pick = state.open = state.openSec = null;
+    state.sections = h.sections; state.pick = state.open = state.openSec = state.like = null;
     applySettings(h.set); state.prefer = h.set.prefer; renderPrefers();
     for (const k of ['title', 'artist', 'mapper']) $('#' + k).value = h[k];
     checkAscii(); state.cover.use = h.cover[0]; state.cover.pick = state.cover.picks[h.cover[1]] || null; showCover();
@@ -606,9 +609,9 @@
   // What was set by hand for this song (sections, choruses, swapped parts) is only in this page:
   // ask before it goes, unless it was exported or handed to the editor as it is now.
   const byHand = () => {
-    const { levels, repeats } = state.sections, swaps = new Set([state.edits, ...bank.values()].flatMap((e) => Object.values(e || {}).flat()));
-    const n = levels.length + repeats.length + swaps.size;
-    return { n, key: n ? JSON.stringify([levels, repeats, [...swaps].map((e) => JSON.stringify(e)).sort()]) : '' };
+    const { levels, repeats, map } = state.sections, swaps = new Set([state.edits, ...bank.values()].flatMap((e) => Object.values(e || {}).flat()));
+    const n = levels.length + repeats.length + swaps.size + (map ? 1 : 0);
+    return { n, key: n ? JSON.stringify([levels, repeats, map, [...swaps].map((e) => JSON.stringify(e)).sort()]) : '' };
   };
   const kept = () => { state.kept = byHand().key; };
   const losing = () => { const h = byHand(); return h.key !== (state.kept || '') ? h.n : 0; };
@@ -632,7 +635,7 @@
       return;
     }
     state.an = an; state.file = { name, bytes, ext };
-    state.sections = { levels: [], repeats: [] }; state.pick = null; state.openSec = null; state.open = null;
+    state.sections = { levels: [], repeats: [] }; state.pick = state.like = null; state.openSec = null; state.open = null;
     state.edits = {}; bank.clear(); state.kept = ''; state.sawExport = state.askedAscii = false;      // parts swapped by hand belong to the last song
     // so are the wishes for more or less of a kind of move, and what can be taken back
     state.prefer = []; $('#preferOn').checked = false; $('#preferBody').hidden = true; renderPrefers();
@@ -786,7 +789,7 @@
       const pl = L.placement(L.BASE_SCALES[diff], st.adjust, st.limits);
       const scale = L.limitScale({ x: pl.x, y: pl.y, dy: pl.dy, shoulderY: pl.shoulderY, shoulderX: pl.shoulderX }, st.limits);
       if (st.eye !== EYE_DEFAULT) scale.eye = L.cm(st.eye);
-      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, songRhythm: st.songRhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, vary: st.vary, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, prefer: st.prefer, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, repeats: sameChorus().concat(state.sections.repeats) }, perDiff(diff)));
+      const comp = C.compose(song, Object.assign({ difficulty: diff, scale, seed: state.seed, walls: st.walls, minMove: st.minMove, maxMoveSpeed: st.maxMoveSpeed, leadIn: 2, freq: st.freq, answer: st.answer, kime: st.kime, groove: st.rhythm, songRhythm: st.songRhythm, contrast: st.contrast, accents: st.accents, phrasing: st.phrasing, vary: st.vary, stops: st.stops, finale: st.finale, genre: st.genre, para: st.para, exclude: st.exclude, offStyles: st.offStyles, prefer: st.prefer, quietDb: st.quietDb, heads: st.heads, steady: st.steady, levels: state.sections.levels, levelMap: state.sections.map, repeats: sameChorus().concat(state.sections.repeats) }, perDiff(diff)));
       // parts swapped by hand stay, where the same spot still has a part of the same length
       const kept = [];
       for (const e of state.edits[diff] || []) {
@@ -831,6 +834,7 @@
   // Kept in beats, so they hold for every difficulty (a phrase there takes the level of the
   // part its middle is in, and repeats when it starts in the part).
   const LEVELS_JA = [[-1, '休み'], [0, '静か'], [1, '普通'], [2, '盛り上がり']];
+  const COLORS = { 静か: '--quiet', 普通: '--normal', 盛り上がり: '--loud', くり返し: '--copy', 壁: '--wall', 休み: '--rest' };
   function setSection(kind, from, to, value) {
     state.sections[kind] = state.sections[kind].filter((e) => e.part || !(e.from === from && e.to === to));
     if (value) state.sections[kind].push(Object.assign({ from, to }, value));
@@ -847,7 +851,7 @@
     // level
     const lab1 = document.createElement('label'); lab1.textContent = '強さ';
     const lv = document.createElement('select');
-    lv.innerHTML = `<option value="auto">${mark ? `範囲の指定：${markName(mark)}` : `自動：${name(ph.autoLevel)}`}</option>` + LEVELS_JA.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+    lv.innerHTML = `<option value="auto">${mark ? `範囲の指定：${markName(mark)}` : `自動：${name(ph.autoLevel)}${mapped(ph.autoLevel) !== ph.autoLevel ? ` → 一括で${name(mapped(ph.autoLevel))}` : ''}`}</option>` + LEVELS_JA.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
     lv.value = lvEdit ? String(lvEdit.level) : 'auto';
     lv.addEventListener('change', () => setSection('levels', from, to, lv.value === 'auto' ? null : { level: +lv.value }));
     lab1.appendChild(lv); box.appendChild(lab1);
@@ -873,6 +877,9 @@
     const hint = document.createElement('div'); hint.className = 'hint';
     hint.textContent = '「同じ振り」を選ぶと、強さの指定より元の区間の振りが優先されます。';
     box.appendChild(hint);
+    const many = document.createElement('button'); many.textContent = '曲全体でまとめて決める';
+    many.addEventListener('click', () => { $('#markBox').open = true; $('#markBox').scrollIntoView({ block: 'nearest' }); $('#markBox summary').focus({ preventScroll: true }); });
+    box.appendChild(many);
     return box;
   }
 
@@ -904,6 +911,77 @@
     state.sections.levels = out;
     renderMarks(); drawStrip(); schedule();
   }
+  // ---- every part judged quiet, normal or loud turned into another one -----------------------
+  const mapped = (level) => (state.sections.map && level >= 0 ? state.sections.map[level] : level);
+  function setMap(map) {
+    if (map.some((v, i) => v !== i)) state.sections.map = map; else delete state.sections.map;
+    renderMap(); schedule();
+  }
+  const mapNow = () => state.sections.map || [0, 1, 2];
+  {
+    const box = $('#mapRow'), names = LEVELS_JA.filter(([v]) => v >= 0);
+    for (const [v, name] of names) {
+      const lab = document.createElement('label'), sel = document.createElement('select');
+      sel.dataset.from = v; sel.setAttribute('aria-label', `自動で「${name}」になった所`);
+      sel.innerHTML = names.map(([to, n]) => opt(to, to === v ? 'そのまま' : `${n}にする`, v)).join('');
+      sel.addEventListener('change', () => setMap(mapNow().map((x, i) => (i === v ? +sel.value : x))));
+      lab.innerHTML = `<i style="background:var(${COLORS[name]})"></i>${name}は`; lab.appendChild(sel); box.appendChild(lab);
+    }
+    const b = document.createElement('button'); b.id = 'mapSwap'; b.className = 'toggle'; b.textContent = '普通と盛り上がりを入れ替える';
+    b.addEventListener('click', () => { const m = mapNow(); setMap(m[1] === 2 && m[2] === 1 ? [m[0], 1, 2] : [m[0], 2, 1]); });
+    box.appendChild(b);
+  }
+  function renderMap() {
+    const m = mapNow();
+    $('#mapRow').querySelectorAll('select').forEach((s) => { s.value = m[s.dataset.from]; });
+    $('#mapSwap').setAttribute('aria-pressed', m[1] === 2 && m[2] === 1);
+  }
+
+  // ---- the places like a marked part (SongAnalysis.likeParts): shown to choose from ----------
+  const LIKE_SURE = 0.6;
+  let likeOf = { F: null, all: new Map() };
+  // in beats, without what is marked already: a place mostly marked is left out, one that a marked
+  // part only touches gives way to it
+  function likePlaces(e) {
+    if (likeOf.F !== state.grid.F) likeOf = { F: state.grid.F, all: new Map() };
+    const key = e.from + '-' + e.to, all = marks(), out = [];
+    if (!likeOf.all.has(key)) likeOf.all.set(key, S.likeParts(state.grid.F, e.from / 4, e.to / 4));
+    for (const p of likeOf.all.get(key)) {
+      let from = p.from * 4, to = p.to * 4; const n = to - from;
+      for (const m of all) { if (m.to <= from || m.from >= to) continue; if (m.from <= from) from = m.to; else if (m.to >= to) to = m.from; else to = from; }
+      if (to - from > n / 2) out.push({ id: p.from, from, to, sure: p.score >= LIKE_SURE, key: p.key });
+    }
+    return out;
+  }
+  const likeOn = (p) => (p.sure ? !state.like.off.includes(p.id) : state.like.on.includes(p.id));
+  const isLike = (e) => !!state.like && state.like.from === e.from && state.like.to === e.to;
+  const openLike = (e) => { state.like = e && { from: e.from, to: e.to, off: [], on: [] }; };
+  function likePanel(e) {
+    const box = document.createElement('div'), list = likePlaces(e), name = markName(e); box.className = 'like';
+    const short = e.to - e.from < 16;
+    box.innerHTML = `<div class="hint">${short ? '4小節より短い範囲では探せません。' : list.length ? `似た所です。聴いて確かめ、${name}にする所を選びます。` : 'ほかに似た所は見つかりませんでした。'}</div>`;
+    for (const p of list) {
+      const row = document.createElement('div');
+      row.innerHTML = `<label><input type="checkbox"${likeOn(p) ? ' checked' : ''}> ${markSpan(p)}</label><span class="hint">${p.sure ? 'よく似ている' : '少し似ている'}${p.key ? '・キーが違う' : ''}${p.to - p.from < (e.to - e.from) * 0.75 ? '・一部だけ' : ''}</span><button data-hear>聴く</button>`;
+      row.querySelector('input').addEventListener('change', (ev) => {
+        const l = state.like[p.sure ? 'off' : 'on'], put = ev.target.checked !== p.sure;
+        state.like[p.sure ? 'off' : 'on'] = l.filter((x) => x !== p.id).concat(put ? [p.id] : []);
+        renderMarks(); drawStrip();
+        document.querySelectorAll('.like input')[list.indexOf(p)].focus();
+      });
+      row.querySelector('[data-hear]').addEventListener('click', () => hear(p));
+      box.appendChild(row);
+    }
+    const on = list.filter(likeOn);
+    if (list.length) {
+      const row = document.createElement('div'), b = document.createElement('button'); b.dataset.put = ''; b.disabled = !on.length;
+      b.textContent = on.length ? `選んだ ${on.length}か所も「${name}」にする` : `選んだ所も「${name}」にする`;
+      b.addEventListener('click', () => { state.like = null; for (const p of on) setMark(p.from, p.to, kindOf(e)[2]); });
+      row.appendChild(b); box.appendChild(row);
+    }
+    return box;
+  }
+  const hear = (e) => { if (P.loop) setLoop(false); seek(secOfBeat(e.from)); if (!P.src) play(); };
   const dropMark = (e) => { state.sections.levels = state.sections.levels.filter((x) => x !== e); };
   function setPick(p) { state.pick = p; renderMarks(); drawStrip(); }
   function pickEnd(end) {
@@ -920,7 +998,7 @@
   for (const [id, name, value] of [...KINDS, ['auto', '自動に戻す', null]]) {
     const b = document.createElement('button');
     b.textContent = name; b.dataset.kind = id; b.disabled = true;
-    b.addEventListener('click', () => { const p = state.pick; state.pick = null; setMark(p.from, p.to, value); });
+    b.addEventListener('click', () => { const p = state.pick; state.pick = null; openLike(value && p.to - p.from >= 16 ? p : null); setMark(p.from, p.to, value); });
     $('#markKinds').appendChild(b);
   }
   function renderMarks() {
@@ -930,22 +1008,26 @@
     $('#markCount').textContent = all.length || '';
     const box = $('#marks'); box.innerHTML = '';
     const first = all.find((e) => e.chorus);
+    if (state.like && !all.some(isLike)) state.like = null;
+    renderMap();
     for (const e of all) {
       const row = document.createElement('div'); row.className = 'mark';
       row.innerHTML = `<select aria-label="この範囲の種類">${KINDS.map(([id, name]) => opt(id, name, kindOf(e)[0])).join('')}</select>` +
         ['from', 'to'].map((end) => `<span class="end"><button data-end="${end}" data-d="-4" aria-label="${end === 'from' ? '始まり' : '終わり'}を1小節前へ">◀</button><b>${mmss(secOfBeat(e[end]))}</b><button data-end="${end}" data-d="4" aria-label="${end === 'from' ? '始まり' : '終わり'}を1小節後ろへ">▶</button></span>`).join('〜') +
-        '<button data-play>聴く</button><button data-del aria-label="この範囲の指定を消す">×</button>' +
+        `<button data-play>聴く</button><button data-like aria-expanded="${isLike(e)}">似た所</button>` + '<button data-del aria-label="この範囲の指定を消す">×</button>' +
         (e.chorus && e !== first ? `<label class="hint"><input type="checkbox"${e.same ? ' checked' : ''}> ${mmss(secOfBeat(first.from))} のサビと同じ振りにする</label>` : '');
       row.querySelector('select').addEventListener('change', (ev) => { dropMark(e); setMark(e.from, e.to, Object.assign({ same: !!e.same }, KINDS.find(([id]) => id === ev.target.value)[2])); });
       row.querySelectorAll('[data-end]').forEach((b) => {
         const v = e[b.dataset.end] + +b.dataset.d, n = Object.assign({}, e, { [b.dataset.end]: v });
         b.disabled = v < 0 || v > lastBar() || n.to - n.from < 4;
-        b.addEventListener('click', () => { dropMark(e); setMark(n.from, n.to, n); });
+        b.addEventListener('click', () => { dropMark(e); if (isLike(e)) openLike(n); setMark(n.from, n.to, n); });
       });
-      row.querySelector('[data-play]').addEventListener('click', () => { if (P.loop) setLoop(false); seek(secOfBeat(e.from)); if (!P.src) play(); });
+      row.querySelector('[data-play]').addEventListener('click', () => hear(e));
+      row.querySelector('[data-like]').addEventListener('click', () => { openLike(isLike(e) ? null : e); renderMarks(); drawStrip(); });
       row.querySelector('[data-del]').addEventListener('click', () => { dropMark(e); renderMarks(); drawStrip(); schedule(); });
       const same = row.querySelector('input');
       if (same) same.addEventListener('change', () => { e.same = same.checked; schedule(); });
+      if (isLike(e)) row.appendChild(likePanel(e));
       box.appendChild(row);
     }
   }
@@ -1020,7 +1102,6 @@
   }
 
   const secOfBeat = (b) => state.grid.map.sec(b);
-  const COLORS = { 静か: '--quiet', 普通: '--normal', 盛り上がり: '--loud', くり返し: '--copy', 壁: '--wall', 休み: '--rest' };
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
   function renderResult() {
@@ -1138,11 +1219,12 @@
     }
     if (!warns.querySelector('.warn')) add('頭の前・目の高さ・両手の間隔・速さ・壁のチェック：問題なし', 'ok');
     const nm = marks().length, nl = state.sections.levels.length - nm, nr = state.sections.repeats.length;
-    if (nm || nl || nr) {
+    const map = state.sections.map;
+    if (nm || nl || nr || map) {
       const li = document.createElement('li');
-      li.textContent = `手で決めた区間：${[nm ? `範囲 ${nm}` : '', nl ? `強さ ${nl}` : '', nr ? `くり返し ${nr}` : ''].filter(Boolean).join('・')}`;
+      li.textContent = `手で決めた区間：${[nm ? `範囲 ${nm}` : '', nl ? `強さ ${nl}` : '', nr ? `くり返し ${nr}` : '', map ? '判定の一括変更' : ''].filter(Boolean).join('・')}`;
       const b = document.createElement('button'); b.textContent = '全部自動に戻す';
-      b.addEventListener('click', () => { state.sections = { levels: [], repeats: [] }; state.pick = null; state.openSec = null; build(); });
+      b.addEventListener('click', () => { state.sections = { levels: [], repeats: [] }; state.pick = state.like = null; state.openSec = null; build(); });
       li.className = 'note'; li.appendChild(b); warns.appendChild(li);
     }
     const edits = (state.edits[state.tab] || []).length;
@@ -1202,6 +1284,8 @@
       const a = secOfBeat(ph.start), b = secOfBeat(ph.start + ph.beats * k);
       g.fillStyle = cssVar(COLORS[ph.label] || '--rest');
       g.fillRect(x(a) + 0.5, 8, Math.max(1, x(b) - x(a) - 1), h - 16);
+      // a repeat: how strong it is, below
+      if (ph.kind === 'copy' && ph.label === 'くり返し') { g.fillStyle = cssVar(COLORS[(LEVELS_JA.find(([v]) => v === ph.level) || [])[1]] || '--copy'); g.fillRect(x(a) + 0.5, h - 18, Math.max(1, x(b) - x(a) - 1), 10); }
     }
     // silent beats (no dancing there): grey, and after the end of the sound
     const gr = state.grid;
@@ -1218,6 +1302,12 @@
       if (g.measureText(name).width + 8 > b - a) continue;
       g.fillStyle = 'rgba(31,35,40,.78)'; g.fillRect(a + 2, 15, g.measureText(name).width + 6, 16);
       g.fillStyle = '#fff'; g.fillText(name, a + 5, 23.5);
+    }
+    const src = state.like && !$('#resultSec').hidden && marks().find(isLike);
+    if (src) for (const p of likePlaces(src)) {
+      const a = x(secOfBeat(p.from)), b = x(secOfBeat(p.to));
+      if (likeOn(p)) { g.fillStyle = 'rgba(194,65,12,.25)'; g.fillRect(a, 3, b - a, h - 6); }
+      g.strokeStyle = cssVar('--accent'); g.lineWidth = 1.5; g.setLineDash([2, 3]); g.strokeRect(a + 1, 4, Math.max(1, b - a - 2), h - 8); g.setLineDash([]);
     }
     if (state.pick) {
       const p = state.pick, a = x(secOfBeat(p.from != null ? p.from : p.to)), b = x(secOfBeat(p.to != null ? p.to : p.from));

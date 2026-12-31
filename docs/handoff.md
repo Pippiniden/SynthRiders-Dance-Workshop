@@ -61,7 +61,7 @@
 | 入れたもの | 主なファイル | 譜面は変わるか |
 |---|---|---|
 | 再生の速さ（0.5〜1.5倍、画面での再生だけ） | `src/slow-play.js`、`src/app.js`、`src/editor.js` | 変わらない |
-| サビなどの範囲を決める | `src/composer.js`（`levels` の `part`・`chorus`、`MARK_EDGE`）、`src/app.js`（`setMark`） | 範囲を決めたときだけ**変わる** |
+| サビや盛り上がりをまとめて決める：範囲を選んで決める（前の名前は「サビなどの範囲を決める」） | `src/composer.js`（`levels` の `part`・`chorus`、`MARK_EDGE`）、`src/app.js`（`setMark`） | 範囲を決めたときだけ**変わる** |
 | 身長か体の長さで合わせる：身長を入れると、腕の長さ・肩幅・目から肩までが決まる。1つずつ直せる。ほかに体の伸び。測定用の譜面（`calibration/`・`tools/make-calibration.js`）と番号を選ぶ欄は消した | `src/calibration.js`（`BODY`・`fromHeight`・`bodyValues`・`fitBody`）、`index.html`、`src/app.js`、`src/help.js` | 「この長さで合わせる」を押したときだけ**変わる** |
 | 届くかを試すテスト用譜面：「体に合わせる」の数値で、腕を伸ばし切った位置を3段階で置く。クリック音だけで約2分半 | `src/reach-test.js`、`tools/make-reach-test.js`、`index.html`、`src/app.js`（`reachTest`）、`src/help.js` | 変わらない |
 | 元に戻す・やり直す。全部のページの上にボタンを置き、<kbd>Ctrl</kbd>+<kbd>Z</kbd>・<kbd>Ctrl</kbd>+<kbd>Y</kbd> でも使える | `src/ui.js`（`DanceUI.history`）、`src/app.js`（`capture`・`changeName`・`travel`）、`src/editor.js`・`src/merge.js`・`src/move-editor.js`・`src/ideas.js` | 変わらない |
@@ -74,6 +74,15 @@
 | Quest に直接送る（実物の Quest で転送できた。続けて送ると切れる問題を直したあとは未確認） | `src/quest-send.js`、`tools/test-quest-send.js` | 変わらない |
 | 曲なしの譜面と「曲を合わせる」ページ（Quest ではまだ確かめていない） | `merge.html`、`src/merge.js`、`src/share-map.js`、`src/song-print.js`、`tools/test-merge.js` | 変わらない |
 | 全部のページの画面をそろえた（ページ一覧・メッセージ・手直しを守る確認・変えた設定の印） | `src/ui.css`、`src/ui.js`、各ページ | 変わらない |
+
+12月31日に入れたもの：
+
+| 入れたもの | 主なファイル | 譜面は変わるか |
+|---|---|---|
+| 似た所の候補：範囲を決めると、曲の中の似た所を出し、選んだ所をまとめて同じ種類にする | `src/audio-analysis.js`（`likeParts`）、`src/app.js`（`likePanel`）、`tools/test-sections.js` | 候補を選んだときだけ**変わる** |
+| 自動の判定をまとめて変える：静か・普通・盛り上がりを、曲全体で別の強さにする | `src/composer.js`（`levelMap`）、`src/app.js`（`setMap`） | 使ったときだけ**変わる** |
+| くり返しの所の強さを手で変えても、元の強さの振りのまま残る不具合を直した | `src/composer.js`（`danced`・`tune`） | 強さを手で変えた所だけ**変わる** |
+| 帯のくり返しの所に、下側の色で強さを出す | `src/app.js`（`drawStrip`） | 変わらない |
 
 使い方の説明は README、仕組み全体のまとめは [manual.md](manual.md)（説明書）、パーツ1つずつの動きは [parts.md](parts.md)（パーツ辞典）、動きの由来と決まりは [dictionary.md](dictionary.md) にあります。組み立て・設定の名前・辞書を変えたら、説明書とパーツ辞典も直します。
 
@@ -133,10 +142,11 @@
 
 | コマンド | 見ること | 今の結果 |
 |---|---|---|
-| `node tools/check-ideas.js` | 候補と採用した動きが、辞書の決まりを守っているか | 107行すべて ok |
+| `node tools/check-ideas.js` | 候補と採用した動きが、辞書の決まりを守っているか | 113行すべて ok |
 | `node tools/measure-dance.js` | 仮の曲で作った120譜面の特徴。難易度を付けると1つだけ測れる（例：`node tools/measure-dance.js Normal`） | [dance-system.md](dance-system.md) の5章の「腕を伸ばし切るようにしたとき」の表と同じ |
 | `node tools/test-quest-send.js` | 「Quest に送る」の通信 | all ok |
 | `node tools/test-merge.js` | 曲なしの譜面と、曲との照合 | all ok |
+| `node tools/test-sections.js` | 手で決めた強さ・一括変更・似た所の候補 | all ok |
 | `node tools/make-load-test.js --check` | 往復の負担を比べる譜面の位置と速さ | 2つとも ok |
 | `node tools/make-reach-test.js --check` | テスト用譜面の位置。身長120〜210cm、体の伸び80・100・120% | all ok (57 bodies) |
 

@@ -465,6 +465,53 @@ function computeLag(F,thr,minLag){
   return {lag,nb,bE};
 }
 
+/* ---------- the places like a part marked by hand ---------- */
+// Where else in the song the bars from..to (to not included) come: [{ from, to, score, key }] in
+// bars, in the order of the song; none overlap each other or the part itself. As computeLag it
+// compares the harmony and the tone beat by beat, but over the whole part: unrelated places score
+// around 0, the same music mostly 0.6 and more. key: how many semitones higher the place is (a last
+// chorus often is); a turned harmony fits by chance more often, so it has to fit better.
+// A place may run past the end of the song by a quarter of its length (a chorus that fades out).
+// Each half of a long part is also looked for by itself: a last chorus can be cut short, or go up
+// in the middle.
+const LIKE_BARS=4,LIKE_HALF=8,LIKE_MIN=0.45,LIKE_KEY=0.15,LIKE_NOT=0.25;
+function likeParts(F,from,to){
+  const nb=Math.floor(F.K/4);
+  if(to-from<LIKE_BARS||from<0||to>nb)return [];
+  const quiet=Array.from({length:nb},(_,a)=>{let s=0;for(let i=0;i<4;i++)s+=F.silent[4*a+i];return s>=2});
+  const apart=(p,q)=>p.to<=q.from||p.from>=q.to,part={from,to};
+  // the best places first; what overlaps a better one goes
+  const pick=(list)=>{const out=[];for(const p of list)if(out.every(q=>apart(p,q)))out.push(p);return out};
+  const find=(a0,a1)=>{
+    const n=a1-a0,all=[];
+    for(let s=0;s+n<=nb+Math.floor(n/4);s++){
+      const p={from:s,to:Math.min(nb,s+n),score:-1,key:0};
+      if(!apart(p,part))continue;
+      let m=0,tone=0;const harm=new Float64Array(12);
+      for(let i=0;i<n&&s+i<nb;i++){
+        if(quiet[a0+i]||quiet[s+i])continue;
+        m++;
+        for(let k=0;k<4;k++){const x=(4*(a0+i)+k)*12,y=(4*(s+i)+k)*12;
+          for(let j=0;j<12;j++){tone+=F.tb[x+j]*F.tb[y+j];for(let r=0;r<12;r++)harm[r]+=F.ch[x+j]*F.ch[y+(j+r)%12]}}
+      }
+      if(m<n*0.6)continue;
+      for(let r=0;r<12;r++){const v=(0.65*harm[r]+0.35*tone)/(4*m);if(v-(r?LIKE_KEY:0)>p.score-(p.key?LIKE_KEY:0)){p.score=v;p.key=r}}
+      if(p.score>=LIKE_MIN+(p.key?LIKE_KEY/2:0))all.push(p);
+    }
+    return pick(all.sort((p,q)=>q.score-p.score));
+  };
+  let out=find(from,to);
+  if(to-from>=2*LIKE_HALF){
+    const mid=from+Math.floor((to-from)/2),one=find(from,mid),two=find(mid,to),both=[];
+    for(const p of one){const q=two.find(x=>x.from===p.to);if(q)both.push({from:p.from,to:q.to,score:(p.score+q.score)/2,key:p.key||q.key})}
+    // only one half is there and the other is something else (LIKE_NOT): that half, not the whole
+    const there=(list,at)=>(list.find(x=>x.from===at)||{score:0}).score;
+    out=out.filter(p=>{const a=there(one,p.from),b=there(two,p.from+mid-from);return (a>0)===(b>0)||2*p.score-Math.max(a,b)>=LIKE_NOT});
+    out=pick(out.concat(both.sort((p,q)=>q.score-p.score),one.concat(two).sort((p,q)=>q.score-p.score)));
+  }
+  return out.sort((p,q)=>p.from-q.from);
+}
+
 /* ---------- where the parts of the song change ---------- */
 // For every bar line, how clearly the song changes there, 0 (not at all) .. 1 (as clear as a
 // change every 16 bars or so): the tone, the harmony and the loudness of the 4 and 8 bars after
@@ -569,5 +616,5 @@ function beatGrid(A, snd, bpm, phaseFrames, nudgeMs = 0, db = null, beats = null
 }
 // beat phase for a tempo typed by hand: { phase (in analysis frames), half, unsure }
 function phaseFor(A, bpm) { return settleHalf(A, bpm, combBest(A.env.combS, A.fps, bpm, 0.1).phase); }
-root.SongAnalysis = { analyzeFile, beatGrid, soundRange, detectTempo, roughTempos, refineBpm, phaseToSec, phaseFor, halfOff, tempoMisfit, trackBeats, pickFollowed, halfBeats, SR };
+root.SongAnalysis = { analyzeFile, beatGrid, soundRange, detectTempo, roughTempos, refineBpm, phaseToSec, phaseFor, halfOff, tempoMisfit, trackBeats, pickFollowed, halfBeats, likeParts, SR };
 })(typeof self !== 'undefined' ? self : this);
