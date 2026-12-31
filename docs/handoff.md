@@ -28,6 +28,7 @@
 | 採用した動き31個（ほかにコンビの中だけで使う動き6個）、コンビネーション11個、ダガーと弓矢を決めに使う | `dictionary/dance-dictionary.js`（`COMBO_ONLY`・`TOO_ALIKE`）、`src/composer.js` | **変わる** |
 | 片腕だけ・両腕が同じ側のときに腕を伸ばし切るつまみ（初期値100%） | `src/layout.js`（`oneWay`・`settle`・`leanFor`）、`src/mannequin.js`（`leanWith`）、`index.html`、`src/app.js`、`src/editor.js` | **変わる**（0にすると前の位置） |
 | パラパラの動画を参考にして採用したポーズ5・動き6・コンビ4 | `dictionary/dance-dictionary.js`（`set: 'web'`）、`src/composer.js`（`KIME_POSES`・`FRAG_POSES`・`meanSource`） | **変わる** |
+| 5回目・6回目の候補から採用したコンビ6・動き2・ポーズ1（ポーズはコンビの中だけ）。腕を真上へ伸ばすL・パンチ・タッチダウンは、伸ばし切る前の位置に戻した | `dictionary/dance-dictionary.js`（`ears`・`head_open`・`one_flap`・`close`）、`dictionary/ideas.js`、`src/layout.js`、`src/composer.js`（`PARA_MOVE`） | **変わる** |
 | ダンスの種類のタグと、種類ごとに外す設定（初期値は全部使う） | `dictionary/dance-dictionary.js`（`STYLES`・`also`・`stylesOf`・`styleUsed`）、`src/composer.js`（`offStyles`）、`index.html`、`src/app.js` | 種類を外したときだけ**変わる** |
 | 動きのつなぎ目でも、両手が近すぎないかを見る | `src/composer.js`（`joinFast`） | 約3%の譜面で**変わる**（初期設定で498譜面中14） |
 | 「こだわり指定」：曲の場所ごとに、分類の付いた動きを増減する（初期値はオフ） | `dictionary/dance-dictionary.js`（`TAGS`・`tagsOf`）、`src/composer.js`（`PREFER`・`preferTable`）、`index.html`、`src/app.js` | 切っていれば変わらない |
@@ -101,7 +102,7 @@
 **決めてもらうこと**
 
 - 待つ手を腰の横に下ろす形と、さっと動いて止まる動き方でよいか。`out/wait-test/` の B と C を Quest で比べる（[理論9](movement-theory.md)）。
-- 「フリの候補」の一番上にある動き3個・コンビ6個・ポーズ1個を採用するか（[中身](dictionary.md)）。
+- 「フリの候補」の一番上にある動き「カモメ」を採用するか（[中身](dictionary.md)）。
 - 「パラパラ度」の初期値。どちらもパラパラらしくはなるが、作り直す前の「パラパラの割合を優先」との違いは分からないとの感想（1人）。今は0（[数字](dance-system.md)）。
 - 「ビート合わせ度」の初期値。Quest ではまだ比べていない。今は0（[数字](dance-system.md)）。
 - 「パラパラにする」の初期値。今はオフ（[数字](movement-theory.md)の理論8・9）。中身を作り直したあとは、まだ Quest で比べていない。
@@ -113,7 +114,7 @@
 
 - 「曲を合わせる」で作った譜面が、いつもの譜面と同じように遊べるか。
 - 「曲を合わせる」に、別の店や CD の音源を入れたとき、「同じ曲」と出て、クリック音が合うか。
-- 腕を伸ばし切るようにした K・L・弓矢・振り子が、気持ちよく伸びるか、遠すぎないか。
+- 腕を伸ばし切るようにした K・弓矢・振り子が、気持ちよく伸びるか、遠すぎないか。
 - 新しい曲を入れたとき：拍が半拍ずれていないか、テンポが倍や半分でないか。外れた曲名を教えてもらう。
 - ノリ：曲を流しながら入れたり切ったりして、大きすぎないか。動きの大きさは仮の値で、本物の曲では見ていない。
 - 新しい動きとコンビ（[dictionary.md](dictionary.md) の「ダンスゲームのパーツ」「角度を変えた動きとコンビネーション」「ネットで見つけた動き」）：何をしているか分かるか、動きやすいか、コンビの出る割合（新しく組むフレーズの約2割）がちょうど良いか。
