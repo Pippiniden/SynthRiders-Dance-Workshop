@@ -63,8 +63,8 @@
     lower: ['pull_down', 'diagonal_slash', 'shoulder_drop', 'chop_down', 'cross_fall', 'claw_pull'],
     set: ['kazasu', 'guts', 'knee_shoulder', 'bow_switch', 's_switch'],
     raise: ['push_up', 'alt_up_down', 'scoop', 'shoulder_push_up', 'y_up', 'long_rise', 'cross_rise', 'low_join_rise', 'scoop_over'],
-    open: ['open_close', 'open_one', 'flow_side', 'draw_z', 'draw_triangle', 'draw_heart', 'open_3steps', 'elbow_fan'],
-    reach: ['push_side', 'extend_fold', 'point_twice', 'point_side_low', 'throw_diag', 'diag_alt_112', 'point_opposite', 'diag_open', 'side_triangle'],
+    open: ['open_close', 'open_one', 'flow_side', 'draw_z', 'draw_triangle', 'draw_heart', 'open_3steps', 'elbow_fan', 'head_open'],
+    reach: ['push_side', 'extend_fold', 'point_twice', 'point_side_low', 'throw_diag', 'diag_alt_112', 'point_opposite', 'diag_open', 'side_triangle', 'one_flap'],
   };
   const PARTS = { circle_meet_open: ['turn', 'open'], y_join: ['raise', 'lower'], open_join: ['open', 'cross'], wave2_clap: ['wave', 'clap'], cross_strike_down: ['lower', 'open'], clap_high_down: ['clap', 'lower'], prayer_up: ['join', 'lower'] };
   const KIND_OF = {};

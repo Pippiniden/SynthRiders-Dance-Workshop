@@ -475,14 +475,15 @@
         let q = OTHER[hand] ? oppositeClamp(gx, gy, other, lim) : [gx, gy];
         const f = armFactor(q[0], q[1], hand, lim); q = [q[0] * f, q[1] * f];
         near = q;
-        if (w.free > 0) {
+        // close: a pose with an arm straight up keeps the closer limits too (chosen on the ideas page)
+        if (w.free > 0 && !tr.close) {
           let p = reachWith(rx, ry, hand, lim, w.most);
           pull = Math.hypot(p[0] - rx, p[1] - ry) > 1e-6;
           // shapes (a pivot) keep their form; a yellow note is met by both hands
           if (OTHER[hand] && !tr.pivot) p = stretched(p[0], p[1], hand, lim, w.lean);
           q = [q[0] + (p[0] - q[0]) * w.free, q[1] + (p[1] - q[1]) * w.free];
         }
-        if (w.free < 1 && Math.hypot(q[0], q[1]) < Math.hypot(rx, ry) - 1e-6) pull = true;
+        if ((w.free < 1 || tr.close) && Math.hypot(q[0], q[1]) < Math.hypot(rx, ry) - 1e-6) pull = true;
         [gx, gy] = q;
       } else if (scale.limits && !tr.free && tr.lean) {
         // the body leans toward the wall's far side: the reach moves with it (LEAN_CM). A

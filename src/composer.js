@@ -117,7 +117,8 @@
   // here they were the turn that came most (2-3%). Used twice, for the draw and for the choice.
   // So are both hands going up or down in a wide arc (0.5% of the beats, here 8-10%) and both hands
   // swaying (0.4-1.5%, here 6-7%). The slow fan of the elbows must not take the place of these.
-  const PARA_MOVE = { gassho_circle: 0.25, scoop: 0.1, pull_down: 0.1, sway_both: 0.1, diag_sway: 0.1, growing_pendulum: 0.1, pendulum: 0.1, elbow_fan: 0.4 };
+  // The flap of one hand is on none of the pages (one lesson video has it; without this 3%).
+  const PARA_MOVE = { gassho_circle: 0.25, scoop: 0.1, pull_down: 0.1, sway_both: 0.1, diag_sway: 0.1, growing_pendulum: 0.1, pendulum: 0.1, elbow_fan: 0.4, one_flap: 0.15 };
   // A line is drawn quickly and the hands stay where it ends: in the videos an arm takes 0.1-0.6 s to
   // get there and then waits for its next count. So these lines take one count in place of two, and
   // where a count is two beats long (Easy, the calm parts of Normal) every line of two counts and more

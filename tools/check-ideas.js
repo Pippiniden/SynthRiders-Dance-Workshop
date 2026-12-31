@@ -11,7 +11,7 @@ require('../dictionary/ideas.js');
 const { check, scaleOf } = require('../src/idea-check.js');
 const I = globalThis.DanceIdeas, D = globalThis.DanceDictionary;
 // alternating moves, danced again as they are (a mirror would hit the spot just hit)
-const AS_IS = new Set(['low_punch', 'fan_punch', 'rising_punch', 'l_switch', 'bow_switch', 's_switch', 'stack_slash', 'prayer_up', 'claw_pull']);
+const AS_IS = new Set(['low_punch', 'fan_punch', 'rising_punch', 'l_switch', 'bow_switch', 's_switch', 'stack_slash', 'prayer_up', 'claw_pull', 'head_open']);
 const asIs = (x) => x.answer === false || AS_IS.has(x.id);
 const flip = (steps) => steps.map((s) => ({ ...s, mirror: !s.mirror, ...(s.lean ? { lean: s.lean === 'right' ? 'left' : 'right' } : {}) }));
 let bad = 0;

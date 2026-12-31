@@ -176,7 +176,14 @@
     { id: 'elbow_up', set: 'web', name: '肘を支えて前腕を立てる', source: 'parapara', level: 1,
       desc: '片方の前腕を顔の横に立て、反対の手をその肘に添える。',
       R: [0.45, 0.6], L: [0.15, -0.02], prep: { R: [0.5, -0.3], L: [-0.45, 0.1] } },
+    // danced in combinations only (round 5): the hands are about 15 cm from the daggers
+    { id: 'ears', set: 'web', name: '両手を頭の横', source: 'parapara', level: 1,
+      desc: '肘を曲げて、両手を頭の左右に構える。コンビネーションの中だけで使う。',
+      R: [0.5, 0.65], L: 'mirror', prep: { R: [0.2, 0], L: 'mirror' } },
   ];
+  // Arms straight up are not stretched out any farther (DanceLayout.oneWay): looked at beside how
+  // they were on the ideas page, and put back (2026-12-31).
+  for (const p of poses) if (['l', 'punch', 'touchdown'].includes(p.id)) p.close = true;
 
   // ---- moves --------------------------------------------------------------
   // groups used to sort moves (and to split trial maps)
@@ -733,6 +740,14 @@
     { id: 'elbow_fan', set: 'web', group: 'trace', name: '肘を支えて扇を開く', source: 'parapara', beats: 4, level: 1, energy: 'low',
       desc: '片手で反対の肘を支え、支えられた前腕を胸の前から外へゆっくり開く。',
       R: rail([[0, -0.2, -0.3], [0.75, 0.2, -0.05], [1.5, 0.55, 0.1], [2.5, 0.85, 0.4]]), L: notes([[0, 0.2, -0.5]]) },
+    // after lesson videos, chosen on the ideas page (round 6)
+    { id: 'head_open', set: 'web', group: 'trace', name: '頭に手を添えて、反対を開く', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+      desc: '右手を頭の横に添えて2回軽く弾ませ、その間に左手を胸の前から真横へ開く。2拍ごとに左右を入れ替える。',
+      R: [notes([[0, 0.42, 0.62], [1, 0.5, 0.78]]), rail([[2, 0.2, 0.05], [3, 0.95, 0.2]])],
+      L: [rail([[0, -0.2, 0.05], [1, -0.95, 0.2]]), notes([[2, -0.42, 0.62], [3, -0.5, 0.78]])] },
+    { id: 'one_flap', set: 'web', group: 'trace', name: '片手で2回羽ばたいて伸ばす', source: 'parapara', beats: 4, level: 2, energy: 'mid',
+      desc: '右手を肩の前から外の下へ、1拍ずつ2回羽ばたかせる。4拍目に斜め上へ伸ばす。左手は休み。',
+      R: [rail([[0, 0.42, 0.4], [0.5, 0.8, 0.02], [1, 0.42, 0.4], [1.5, 0.8, 0.02], [2, 0.42, 0.4]]), notes([[3, 0.85, 0.8]])] },
   ];
 
   // ---- movement qualities ---------------------------------------------------
@@ -792,6 +807,7 @@
     romance: ['percussive'], waack_lines: ['percussive'], hitch_hike: ['percussive'],
     stack_slash: ['percussive'], slash_up_down: ['percussive'], prayer_up: ['percussive', 'suspended'],
     scoop_over: ['swinging', 'sustained'], claw_pull: ['percussive', 'collapse'], elbow_fan: ['sustained'],
+    head_open: ['sustained'], one_flap: ['swinging'],
   };
   for (const m of moves) m.quality = QUALITY[m.id] || [];
 
@@ -933,6 +949,26 @@
     { id: 'scoop_punch', name: 'すくって、高く決める', level: 2, energy: 'mid',
       desc: '両手ですくい上げ、反対の斜め上へ両腕を振り、最後は片腕を真上に、反対の手は腰。',
       steps: [{ move: 'scoop_over' }, { pose: 'up_pair', prep: true, beats: 2, mirror: true }, { pose: 'punch', prep: true, beats: 2 }] },
+    // round 5, adopted 2026-12-31: what para para videos have often and our maps hardly (beside
+    // the head, a high V, a T), finer first and slower at the end
+    { id: 'ears_v_t', name: '頭の横から V、T', level: 1, energy: 'high',
+      desc: '頭の横、大きなV と1拍ずつ動き、T で2拍止める。2回目は下に開いて止める。',
+      steps: [{ pose: 'ears', beats: 1 }, { pose: 'high_v', beats: 1 }, { pose: 't', beats: 2 }, { pose: 'ears', beats: 1 }, { pose: 'high_v', beats: 1 }, { pose: 'low_v', beats: 2 }] },
+    { id: 'up_guard', name: '真上から交差、構えて V', level: 1, energy: 'mid',
+      desc: '真上、頭の横、胸で交差、横に開く、を1拍ずつ。肩の横で2拍構え、大きなV で2拍止める。',
+      steps: [{ pose: 'touchdown', beats: 1 }, { pose: 'ears', beats: 1 }, { move: 'cross_open' }, { pose: 'broken_t', beats: 2 }, { pose: 'high_v', beats: 2 }] },
+    { id: 'flap_v', name: 'はばたいて、V で止める', level: 1, energy: 'high',
+      desc: '頭の横と T を1拍ずつ2回くり返す。大きなV で2拍、肩の横で2拍止める。',
+      steps: [{ move: 'jd_elbow_flap' }, { pose: 'high_v', beats: 2 }, { pose: 'broken_t', beats: 2 }] },
+    { id: 'kazasu_v', name: 'かざして、V、T', level: 2, energy: 'mid',
+      desc: '右手、左手の順に、反対側の腰から頭の横へ2拍ずつなぞり上げる。大きなV、T と2拍ずつゆっくり開く。',
+      steps: [{ move: 'kazasu' }, { pose: 'high_v', beats: 2 }, { pose: 't', beats: 2 }] },
+    { id: 'cross_up', name: '胸で重ねて、上へ開く', level: 1, energy: 'mid',
+      desc: '右、左と1拍ずつ横に開き、胸で重ねて2拍止める。頭の横、真上と1拍ずつ動き、大きなV で2拍止める。',
+      steps: [{ move: 'open_join' }, { pose: 'ears', beats: 1 }, { pose: 'touchdown', beats: 1 }, { pose: 'high_v', beats: 2 }] },
+    { id: 'three_lines', name: '線を3つつなぐ', level: 2, energy: 'mid',
+      desc: '右手、左手の順に、頭の横から下へ1拍ずつ落とす。1拍待ち、両手で下から斜め上へ3拍かけて大きく広げる。',
+      steps: [{ move: 'jd_drop_turns' }, { move: 'rising_wave' }] },
   ];
 
   // ---- expansion ----------------------------------------------------------
@@ -963,7 +999,7 @@
       const out = [];
       if (from && at) out.push([0, from[0], from[1]]);
       if (xy) out.push([at, xy[0], xy[1]]);
-      return out.length ? notes(out) : null;
+      return out.length ? Object.assign(notes(out), pose.close ? { close: true } : {}) : null;
     };
     const pr = prep && pose.prep ? { R: pose.prep.R, L: left(pose.prep) } : {};
     return resolveMove({ beats, R: pts(pose.R, pr.R), L: pts(left(pose), pr.L), B: pts(pose.B) }, mirror);
